@@ -90,8 +90,10 @@ await scenario('modes-effort', { env: codex.env }, async ({ app, browser, step, 
   const calls = codex.calls();
   assert.equal(calls.length, 2, 'the checker judged twice');
   for (const args of calls) {
-    assert.ok(args.includes('model_reasoning_effort="low"'), `effort on the command line: ${args.join(' ')}`);
-    assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only', 'a checker only reads');
+    // The switches before `--` (behind it stands the prompt).
+    const line = args.slice(0, args.indexOf('--')).join(' ');
+    assert.match(line, /model_reasoning_effort="low"/, 'the effort on the command line');
+    assert.match(line, /--sandbox[ =]read-only/, 'a checker only reads');
   }
   assert.ok(!calls[0].includes('resume') && calls[1].includes('resume'), 'the second verdict continues the conversation');
 

@@ -14,8 +14,8 @@
   padding: var(--s5);
   border-radius: var(--r-lg);
 }
-.modes:focus {
-  outline: none;
+.dialog.modes:focus-visible {
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
 }
 .modes-head p {
   margin-top: var(--s1);
@@ -37,8 +37,9 @@
   border-radius: var(--r-md);
   background: var(--glass-inset);
 }
-.modes-list:focus {
-  outline: none;
+/* The list holds the focus; the ring belongs to the row that is chosen. */
+.modes-list:focus-visible {
+  box-shadow: none;
 }
 .modes-item {
   display: grid;
@@ -120,11 +121,12 @@
   fill: var(--text-2);
   font-family: var(--font-mono);
 }
+/* The words that decide, tinted by their meaning but dark enough to read at this size in every world. */
 .fs-edge[data-when='PASS'] text {
-  fill: var(--ok);
+  fill: color-mix(in oklab, var(--ok) 70%, var(--text));
 }
 .fs-edge[data-when='FAIL'] text {
-  fill: var(--warn);
+  fill: color-mix(in oklab, var(--warn) 70%, var(--text));
 }
 .fs-edge .fs-note {
   fill: var(--text-3);
@@ -207,7 +209,7 @@
 }
 .modes-picks {
   display: grid;
-  grid-template-columns: 1fr 1.1fr 1fr 1.25fr;
+  grid-template-columns: 1fr 1.05fr 0.9fr 1.3fr;
   gap: var(--s2);
 }
 .modes-picks label {

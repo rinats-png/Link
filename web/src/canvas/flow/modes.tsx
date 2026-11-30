@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import type { EffortLevel, FlowTemplate, FlowTemplateRole, PermissionMode, ProviderInfo, RoleSetup } from '@shared/types';
 import { api } from '../../lib/api';
@@ -115,7 +115,11 @@ function ModesDialog({ target, close }: { target?: ModesTarget; close: () => voi
   const ready = kis.filter((p) => p.available);
   const onlyDemo = ready.length > 0 && ready.every((p) => p.id === 'demo');
   const allDemo = !onlyDemo && roles.length > 0 && roles.every((r) => r.provider === 'demo');
-  const firstOther = useMemo(() => templates?.find((t) => !isCast(t))?.id, [templates]);
+  const firstOther = templates?.find((t) => !isCast(t))?.id;
+  /** Why the server did not take a role's first KI. Moot once the user chose one; with only the demo agent ready, one sentence says it for all. */
+  const noteOf = (r: FlowTemplateRole) => (r.note && !onlyDemo && pickOf(r).provider === preset(r).provider ? r.note : undefined);
+  // KIs that cannot be chosen, with what to do about it — unless a role's note says exactly that already.
+  const unready = kis.filter((p) => !p.available && !roles.some((r) => p.hint && noteOf(r)?.includes(p.hint)));
 
   useEffect(() => {
     if (id) document.getElementById(`mode-${id}`)?.scrollIntoView({ block: 'nearest' });
@@ -140,43 +144,47 @@ function ModesDialog({ target, close }: { target?: ModesTarget; close: () => voi
     if (!tpl || busy) return;
     setBusy(true);
     setError(null);
+    const chosen: Record<string, RoleSetup> = {};
+    for (const r of roles) {
+      const [p, was] = [pickOf(r), preset(r)];
+      if (same(p, was)) continue;
+      // The KI only when it is another one: a role that keeps its KI keeps the server's note about it.
+      chosen[r.key] = { model: p.model, permission: p.permission, ...(p.provider !== was.provider ? { provider: p.provider } : {}), ...(p.effort ? { effort: p.effort } : {}) };
+    }
+    let canvas = target?.canvas ?? made.current;
+    let flow: Awaited<ReturnType<typeof api.flows.fromTemplate>>;
     try {
-      const chosen: Record<string, RoleSetup> = {};
-      for (const r of roles) {
-        const p = pickOf(r);
-        if (!same(p, preset(r))) chosen[r.key] = { provider: p.provider, model: p.model, permission: p.permission, ...(p.effort ? { effort: p.effort } : {}) };
-      }
-      let canvas = target?.canvas ?? made.current;
       if (!canvas) {
         const vault = useVault.getState();
         const folder = (await vault.create('', 'folder', tpl.name)).path;
         canvas = made.current = (await vault.create(folder, 'canvas', tpl.name)).path;
       }
       const at = target?.at ?? { x: 0, y: 0 };
-      const flow = await api.flows.fromTemplate(canvas, tpl.id, Math.round(at.x), Math.round(at.y), chosen);
+      flow = await api.flows.fromTemplate(canvas, tpl.id, Math.round(at.x), Math.round(at.y), chosen);
       // "Aufwand: Automatisch" cannot be said in `roles` (a role without effort gets the template's): set it afterwards.
-      await Promise.all(
-        flow.roles
-          .filter((r) => chosen[r.key] && !chosen[r.key]!.effort && r.effort)
-          .map((r) => api.chats.setMeta(r.path, { effort: '' as EffortLevel }).catch(() => undefined)),
-      );
-      close();
-      if (!target) revealInSidebar(canvas);
-      useTabs.getState().open(canvas);
-      showFrame(canvas, flow.groupId);
-      markStep('connect');
-      const notes = flow.roles.filter((r) => r.note).map((r) => `${r.name}: ${r.note}`);
-      if (notes.length) toast(notes.join(' · ').replace(/`/g, ''), { ms: 12000 });
-      const text = task.trim();
-      if (!text) return useFlowUi.setState({ start: { canvas, groupId: flow.groupId } });
-      await api.flows.start(canvas, flow.groupId, text).then(
-        () => refreshFlow(canvas, flow.groupId),
-        (err) => reportError(err, 'Start ging nicht'),
-      );
+      const auto = flow.roles.filter((r) => chosen[r.key] && !chosen[r.key]!.effort && r.effort);
+      const failed = (r: { name: string }) => (err: Error) => toast(`${r.name}: Aufwand „Automatisch“ ließ sich nicht setzen (${err.message})`);
+      await Promise.all(auto.map((r) => api.chats.setMeta(r.path, { effort: '' as EffortLevel }).catch(failed(r))));
     } catch (err) {
       setError(`Anlegen ging nicht: ${(err as Error).message}`);
       setBusy(false);
+      return;
     }
+    close();
+    if (!target) revealInSidebar(canvas);
+    useTabs.getState().open(canvas);
+    showFrame(canvas, flow.groupId);
+    markStep('connect');
+    // What the server cast differently, as a reminder: the first reason of each note (the dialog showed all of them).
+    const notes = flow.roles.filter((r) => r.note).map((r) => `${r.name}: ${r.note!.replace(/ · [^;]*/, '')}`);
+    if (notes.length) toast(onlyDemo ? 'Alle Rollen spielt der Demo-Agent: Keine andere KI ist bereit.' : notes.join(' · ').replace(/`/g, ''), { ms: 12000 });
+    const text = task.trim();
+    const { groupId } = flow;
+    if (!text) return useFlowUi.setState({ start: { canvas, groupId } });
+    api.flows.start(canvas, groupId, text).then(
+      () => refreshFlow(canvas, groupId),
+      (err) => reportError(err, 'Start ging nicht'),
+    );
   };
 
   return (
@@ -230,35 +238,34 @@ function ModesDialog({ target, close }: { target?: ModesTarget; close: () => voi
               {onlyDemo || allDemo ? (
                 <p className="modes-say">
                   <Info size={14} strokeWidth={1.75} aria-hidden />
-                  <span>
-                    {onlyDemo
-                      ? 'Gerade ist nur der Demo-Agent bereit. Mit ihm kannst du jede Arbeitsweise ohne Konto ausprobieren: Er antwortet mit vorbereiteten Texten, und ein Prüfer bemängelt einmal etwas, bevor er abnimmt. '
-                      : 'Der Demo-Agent ist deine Standard-KI, darum spielt er hier jede Rolle. Stell einzelne Rollen auf eine andere KI um, wenn du magst. '}
-                    {onlyDemo ? (
+                  {onlyDemo ? (
+                    <span>
+                      Gerade ist nur der Demo-Agent bereit. Mit ihm kannst du jede Arbeitsweise ohne Konto ausprobieren: Er antwortet mit vorbereiteten Texten, und ein
+                      Prüfer bemängelt einmal etwas, bevor er abnimmt.{' '}
                       <button className="modes-link" onClick={() => (close(), openSettings('providers'))}>
                         KIs einrichten
                       </button>
-                    ) : null}
-                  </span>
+                    </span>
+                  ) : (
+                    <span>Der Demo-Agent ist deine Standard-KI, darum spielt er hier jede Rolle. Stell einzelne Rollen auf eine andere KI um, wenn du magst.</span>
+                  )}
                 </p>
               ) : null}
               <div className="modes-roles">
                 {roles.map((r) => (
-                  <Role key={r.key} role={r} pick={pickOf(r)} set={(patch) => setPick(r, patch)} />
+                  <Role key={r.key} role={r} pick={pickOf(r)} set={(patch) => setPick(r, patch)} note={noteOf(r)} />
                 ))}
               </div>
-              {kis.some((p) => !p.available) ? (
+              {unready.length ? (
                 <ul className="modes-unready" aria-label="Nicht bereit">
-                  {kis
-                    .filter((p) => !p.available)
-                    .map((p) => (
-                      <li key={p.id}>
-                        <span className="modes-tone" style={{ background: toneVar(p.id) }} aria-hidden />
-                        <span>
-                          {p.name} – {p.hint ? code(p.hint) : READINESS_LABEL[readiness(p)]}
-                        </span>
-                      </li>
-                    ))}
+                  {unready.map((p) => (
+                    <li key={p.id}>
+                      <span className="modes-tone" style={{ background: toneVar(p.id) }} aria-hidden />
+                      <span>
+                        {p.name} – {p.hint ? code(p.hint) : READINESS_LABEL[readiness(p)]}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               ) : null}
             </section>
@@ -302,7 +309,7 @@ function ModesDialog({ target, close }: { target?: ModesTarget; close: () => voi
   );
 }
 
-function Role({ role, pick, set }: { role: FlowTemplateRole; pick: Choice; set: (patch: Partial<Choice>) => void }) {
+function Role({ role, pick, set, note }: { role: FlowTemplateRole; pick: Choice; set: (patch: Partial<Choice>) => void; note?: string }) {
   const was = preset(role);
   const ki = role.allowed.find((p) => p.id === pick.provider);
   const models = (ki?.models ?? []).filter((m) => m.id !== 'default');
@@ -317,8 +324,7 @@ function Role({ role, pick, set }: { role: FlowTemplateRole; pick: Choice; set: 
           {firstSentence(role.job)}
         </span>
       </div>
-      {/* Why the server did not take the first KI of this role; moot once the user has chosen one. */}
-      {role.note && pick.provider === was.provider ? <p className="modes-note">{code(role.note)}</p> : null}
+      {note ? <p className="modes-note">{code(note)}</p> : null}
       <div className="modes-picks">
         <label>
           <span>KI</span>

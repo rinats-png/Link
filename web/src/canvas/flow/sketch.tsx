@@ -1,37 +1,11 @@
 import type { EdgeMode, FlowTemplate } from '@shared/types';
+import { SHAPES, type Shape } from './shapes';
 
 /**
  * A small drawing of how a template runs: its roles as boxes in columns, its arrows between them, the words that
- * decide (PASS, FAIL) on the arrows. Drawn from the template's roles; no picture files.
+ * decide (PASS, FAIL) on the arrows. Drawn from the template's roles and its shape (shapes.ts); no picture files.
+ * A template without a known shape gets no drawing.
  */
-
-interface Shape {
-  /** Role keys per column, left to right. A key without a chat role is a note. */
-  cols: string[][];
-  edges: { from: string; to: string; when?: string; mode?: EdgeMode }[];
-}
-
-const e = (from: string, to: string, when?: string, mode?: EdgeMode) => ({ from, to, ...(when ? { when } : {}), ...(mode ? { mode } : {}) });
-const loop = (a: string, b: string): Shape => ({ cols: [[a], [b], ['erg']], edges: [e(a, b), e(b, a, 'FAIL'), e(b, 'erg', 'PASS')] });
-const gather = (from: string[], to: string): Shape => ({ cols: [from, [to], ['erg']], edges: [...from.map((f) => e(f, to, undefined, 'wait-all')), e(to, 'erg')] });
-
-/**
- * Columns and arrows of the built-in templates. `GET /api/flows/templates` names the roles but not the arrows;
- * tests/modes.test.ts keeps this in step with server/flows/templates.ts. An unknown template gets no drawing.
- */
-export const SHAPES: Record<string, Shape> = {
-  'ping-pong': loop('bau', 'pruef'),
-  direction: { cols: [['richtung'], ['bau'], ['erg']], edges: [e('richtung', 'bau', 'FAIL'), e('bau', 'richtung'), e('richtung', 'erg', 'PASS')] },
-  'two-drafts': gather(['a', 'b'], 'schied'),
-  'bug-hunt': { cols: [['tester'], ['fix'], ['lauf'], ['erg']], edges: [e('tester', 'fix'), e('fix', 'lauf'), e('lauf', 'fix', 'FAIL'), e('lauf', 'erg', 'PASS')] },
-  council: gather(['b1', 'b2', 'b3'], 'zus'),
-  frugal: loop('bau', 'pruef'),
-  'expert-review': gather(['sich', 'tests', 'lesb'], 'zus'),
-  'plan-build-review': { cols: [['plan'], ['bau'], ['pruef'], ['erg']], edges: [e('plan', 'bau'), e('bau', 'pruef'), e('pruef', 'bau', 'FAIL'), e('pruef', 'erg', 'PASS')] },
-  'build-test-loop': loop('bau', 'test'),
-  team: { cols: [['bau1', 'bau2', 'bau3'], ['pruef'], ['ok']], edges: [e('bau1', 'pruef'), e('bau2', 'pruef'), e('bau3', 'pruef'), e('pruef', 'ok', undefined, 'ask-first')] },
-  pipeline: { cols: [['rech'], ['text'], ['lekt'], ['erg']], edges: [e('rech', 'text'), e('text', 'lekt'), e('lekt', 'erg')] },
-};
 
 /** What an arrow's way of carrying means for the one it reaches. */
 const MODE_NOTE: Partial<Record<EdgeMode, string>> = { 'wait-all': 'wartet auf alle', 'ask-first': 'erst nach deiner Freigabe' };
@@ -86,12 +60,13 @@ export function FlowSketch({ template, mini }: { template: FlowTemplate; mini?: 
         const b = box.get(ed.to)!;
         const d = span(ed);
         let path: string;
-        let tip: [number, number, number]; // x, y, direction in degrees
+        let tip: [x: number, y: number, turn: number]; // where the head sits and which way it points (degrees)
         let label: [number, number];
         if (d === 1) {
+          // Into the left side; arrows from boxes stacked in one column meet there.
           const [x1, y1, x2, y2] = [a.x + g.w, a.y + g.h / 2, b.x, b.y + g.h / 2];
           path = `M${x1} ${y1}L${x2} ${y2}`;
-          tip = [x2, y2, (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI];
+          tip = [x2, y2, 0];
           label = [(x1 + x2) / 2, (y1 + y2) / 2 - 5];
         } else {
           // Back below the boxes, or forward over the ones in between.
@@ -106,12 +81,13 @@ export function FlowSketch({ template, mini }: { template: FlowTemplate; mini?: 
         const note = !mini && ed.mode && !said.has(ed.to) ? MODE_NOTE[ed.mode] : undefined;
         if (note) said.add(ed.to);
         // Several arrows into the same side of a box share one head.
-        const head = !headed.has(`${ed.to} ${tip[2] === 90 || tip[2] === -90 ? tip[2] : 0}`);
-        headed.add(`${ed.to} ${tip[2] === 90 || tip[2] === -90 ? tip[2] : 0}`);
+        const side = `${ed.to} ${tip[2]}`;
+        const head = !headed.has(side);
+        headed.add(side);
         return (
           <g key={i} className="fs-edge" data-when={ed.when}>
             <path d={path} />
-            {head ? <path className="fs-head" d={`M0 0L${-g.head * 1.6} ${-g.head}L${-g.head * 1.6} ${g.head}Z`} transform={`translate(${tip[0]} ${tip[1]}) rotate(${head && d === 1 ? 0 : tip[2]})`} /> : null}
+            {head ? <path className="fs-head" d={`M0 0L${-g.head * 1.6} ${-g.head}L${-g.head * 1.6} ${g.head}Z`} transform={`translate(${tip[0]} ${tip[1]}) rotate(${tip[2]})`} /> : null}
             {!mini && ed.when ? (
               <text x={label[0]} y={label[1]} textAnchor="middle">
                 {ed.when}

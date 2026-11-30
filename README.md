@@ -35,7 +35,7 @@ einem kleinen Beispiel gefüllt.
 5. Rechtsklick auf einen Ordner → „Arbeitsordner verknüpfen …“: Chats in diesem Ordner arbeiten ab jetzt in deinem Repo.
 6. Nach einem Zug steht unter der Antwort, was sich geändert hat. Ein Klick öffnet den Diff; dort kommentierst du
    Zeilen und schickst die Anmerkungen an den Agenten zurück, oder machst den Zug rückgängig.
-7. Rechtsklick auf die Canvas → „Neuer Flow“ → „Plan → Bau → Prüfung“: drei Chats, verbunden durch Pfeile.
+7. Rechtsklick auf die Canvas → „Neuer Flow“ → „Arbeitsweise wählen …“ → „Plan → Bau → Prüfung“ → „Anlegen“: drei Chats, verbunden durch Pfeile.
 8. Bitte den Chat „Assistent“ um eine Karte („Bau mir einen Countdown bis …“). Sie erscheint auf der Canvas.
 9. Strg+K öffnet die Befehlspalette: Dateien, Befehle, Volltextsuche, Papierkorb.
 
@@ -48,7 +48,7 @@ einem kleinen Beispiel gefüllt.
 | Chats | Jeder Chat ist ein Agent mit eigener KI, eigenem Modell und eigenen Rechten. Schritte gefaltet mit Ein- und Ausgabe, Rückfragen als Karte, Warteschlange, `/`-Befehle, `@`-Verweise, Anhänge, Rollen. Der ganze Verlauf steht in der Datei. |
 | Rechte | Nur lesen · Erst fragen · Änderungen erlaubt · Alles erlaubt. „Immer erlauben“ gilt je Chat. Geschützte Pfade (`.git`, `.claude`, `.tessera`) fragen immer. |
 | Änderungen | Schattenkopie vor und nach jedem Zug (auch ohne Git-Repo), Diff mit Zeilenkommentaren, Zug oder einzelne Datei rückgängig, eigene Kopie per Git-Worktree. |
-| Flows | Rahmen mit Pfeilen: jede Antwort · ein freier Chat · auf alle warten · erst fragen; Bedingungen (PASS/FAIL), Versuchs- und Kostengrenzen, Zeitplan, Protokoll. Fünf Vorlagen. |
+| Flows | Rahmen mit Pfeilen: jede Antwort · ein freier Chat · auf alle warten · erst fragen; Bedingungen (PASS/FAIL), Versuchs- und Kostengrenzen, Zeitplan, Protokoll. Elf Vorlagen, sieben davon als Arbeitsweisen mit besetzten Rollen („Agenten zusammenarbeiten lassen“). |
 | Modell-Routing | Vorlagen besetzen Planer, Bauer und Prüfer mit verschiedenen Modellen; Modell „Automatisch“ wählt je Nachricht eine Stufe (Einstellungen → Modell-Routing). |
 | Fokus | Kacheln, Bühne, Wand; „An alle senden“; letzte Antworten nebeneinander vergleichen. |
 | Karten | Mini-Apps als eine HTML-Datei, in einer Sandbox ohne Netz, mit eigenem Datenspeicher. |

@@ -249,7 +249,7 @@ describe('casting roles with a fallback chain', () => {
 
 describe('what the dialog of the ways of working knows by itself', () => {
   it('draws every template with the columns and arrows the server lays out', async () => {
-    const { SHAPES } = await import('../web/src/canvas/flow/sketch');
+    const { SHAPES } = await import('../web/src/canvas/flow/shapes');
     expect(Object.keys(SHAPES).sort()).toEqual(TEMPLATES.map((t) => t.id).sort());
     for (const t of TEMPLATES) {
       const items = [...t.chats, ...t.notes];

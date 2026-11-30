@@ -25,7 +25,7 @@ entlang seiner Pfeile weiter: in den nächsten Chat, ans Ende einer Notiz oder i
 - **Verschiedene KIs.** „Rollen …“ legt je Chat Auftrag, KI und Modell fest (z. B. A = Claude/Opus, B = Codex). Ist die
   KI eines Partners nicht verfügbar oder nicht angemeldet, wartet ein Eintrag „Fehlgeschlagen“ mit dem, was zu tun ist
   (z. B. „Codex ist nicht angemeldet: im Terminal `codex login` ausführen“), mit Nochmal senden / Überspringen.
-  Vorlage „Zwei KIs im Wechsel“ (`ping-pong`): Autor auf der Standard-KI, Gegenleser auf einer zweiten.
+  Vorlage „Bauen und prüfen“ (`ping-pong`): Erbauer auf der ersten bereiten KI, Prüfer auf einer zweiten.
 
 ## So steht er in der `.canvas`-Datei
 ```json
@@ -98,7 +98,10 @@ bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?
   nur noch auf dich wartet) in einem neuen – mit frischen Runden und Versuchen. Ein Flow muss dafür nie gestartet worden sein.
 
 ## Wartet auf dich
-`GET /api/flows/waiting` liefert die Einträge, `POST /api/flows/decide { canvas, groupId, itemId, decision, text? }` beantwortet sie:
+`GET /api/flows/waiting?canvas=&groupId=` liefert die Einträge eines Flows, `GET /api/flows/waiting/all` jeden Flow der
+Vault, in dem etwas wartet (`WaitingFlow[]`: `canvas`, `groupId`, `name` des Rahmens, `items`; ältester zuerst; Flows,
+deren Canvas oder Rahmen es nicht mehr gibt, fehlen) – daraus füllt die Oberfläche „Braucht dich“ nach dem Verbinden.
+`POST /api/flows/decide { canvas, groupId, itemId, decision, text? }` beantwortet einen Eintrag:
 
 | `kind` | `keep` | `drop` | sonst |
 |---|---|---|---|
@@ -120,6 +123,15 @@ Laufzustand: `<vault>/.tessera/flows/<hash>.json`. Nach einem Neustart: fertige 
 nachholen, außer der nächste Termin ist näher als 10 Minuten; läuft der vorige Lauf noch → ausgelassen und protokolliert.
 
 ## Vorlagen (Arbeitsweisen)
+**In der Oberfläche:** „Agenten zusammenarbeiten lassen“ (Kachel der Startansicht, leere Canvas, Rechtsklick → Neuer Flow →
+„Arbeitsweise wählen …“, Befehlspalette; `web/src/canvas/flow/modes.tsx`). Ein Dialog: links die Arbeitsweisen mit
+„wofür“ und einer kleinen Skizze des Ablaufs, rechts je Rolle KI, Modell, Aufwand und Rechte mit der Besetzung des
+Servers (`setup`), unten die Aufgabe. Mit Aufgabe legt er an und startet (`from-template`, dann `start`), ohne Aufgabe
+öffnet er das Startfeld. Angelegt wird auf der offenen Canvas, sonst in einem neuen Ordner mit eigener Canvas. Rollen,
+die der Nutzer nicht anfasst, gehen nicht in `roles` mit und behalten die Besetzung samt `note`. Die Skizze kennt
+Spalten und Pfeile der Vorlagen aus `web/src/canvas/flow/shapes.ts` (die Route nennt die Pfeile nicht;
+`tests/modes.test.ts` hält beides gleich).
+
 `GET /api/flows/templates` → je Vorlage `name`, `purpose` („wofür“), `steps` („so läuft es ab“), `roles` (Kurzform) und
 `setup`: je Chat-Rolle `key`, `name`, `job`, `prefer` (Rückfallkette), die jetzt gewählte Besetzung (`provider`, `model`,
 `effort`, `permission`), `note` (warum nicht die erste KI) und `allowed` (jede KI mit `models` und `efforts`).

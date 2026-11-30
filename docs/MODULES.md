@@ -16,7 +16,7 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 
 ## Server (`server/`)
 `index.ts` baut mit `createTessera()` App und Kontext und registriert die Module. `ServerContext` (`context.ts`) =
-`{ config, vault, hub, projects, settings, bus, health, chats, onClose }`. Fehler: `throw new HttpError(status, 'Text')` → `{ error }`.
+`{ config, vault, hub, projects, settings, bus, health, auth, chats, onClose, startFlow? }`. Fehler: `throw new HttpError(status, 'Text')` → `{ error }`.
 
 | Modul | Aufgabe | Routen |
 |---|---|---|
@@ -47,7 +47,10 @@ ctx.chats.onTurn({ context?(info), before?(info), after?(info & { status, text }
 `send` liefert die messageId der Assistant-Nachricht. `context`-Haken landen im verborgenen Kontext jedes Zugs.
 Eingereihte Nachrichten überleben einen Neustart (`<appDir>/chat-queue.json`). Bus: `chat.started`, `chat.finished`,
 `vault.changed`, `vault.moved`, `vault.deleted`, `settings.changed`. Provider und Rechte: `docs/PROVIDERS.md`.
-Kommandozeile für Agenten und Skripte: `bin/tessera-ctl.mjs help`.
+„Immer erlauben“ je Chat (`<appDir>/permission-rules.json`, an die Register-Kennung des Chats gebunden): ansehen und
+zurücknehmen über `GET /api/chats/rules?path=` → `{ rules: [{ rule, text }] }` und `POST /api/chats/rules/remove { path, rule? }`
+(ohne `rule` alle; für Geräte gesperrt). Kommandozeile für Agenten: `bin/tessera-ctl.mjs help` (braucht `AETHER_TOKEN`,
+das jeder Agent für seinen Zug bekommt; siehe „Sicherheit“).
 
 ## Web (`web/src/`)
 | Ordner | Inhalt |
