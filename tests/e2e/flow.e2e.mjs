@@ -137,7 +137,7 @@ await scenario('flow', async ({ app, browser, step }) => {
   const pop = page.locator('.flow-waiting');
   await pop.waitFor();
   await pop.locator('.fw-item').nth(0).getByRole('button', { name: 'Weitergeben' }).click();
-  await pop.getByRole('button', { name: 'Weiter als FAIL' }).click();
+  await pop.getByRole('button', { name: /Als nicht bestanden zurück/ }).click();
   const third = pop.locator('.fw-item', { hasText: 'Antwort von Bauer' });
   await third.getByRole('button', { name: 'Zurückgeben …' }).click();
   await third.getByRole('textbox', { name: 'Was soll anders werden?' }).fill('Mit Tests bitte');

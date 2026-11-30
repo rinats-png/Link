@@ -29,6 +29,7 @@ import { useTabs } from '../../store/tabs';
 import { Markdown, inlineCode } from './markdown';
 import { Tile } from './Tile';
 import {
+  changesLabel,
   copyText,
   fmtClock,
   fmtCost,
@@ -37,7 +38,6 @@ import {
   fmtTokens,
   isRunning,
   noUndoText,
-  plural,
   splitUserText,
   stepCounts,
   viaLabel,
@@ -244,8 +244,6 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
   const add = ch.files.reduce((n, f) => n + f.added, 0);
   const rem = ch.files.reduce((n, f) => n + f.removed, 0);
   const [why, setWhy] = useState(false);
-  // "1 Datei angelegt" says more than "geändert +0 −0" when every file is new (or gone).
-  const verb = ch.files.every((f) => f.status === 'added') ? 'angelegt' : ch.files.every((f) => f.status === 'deleted') ? 'gelöscht' : 'geändert';
   const noUndo = noUndoText(path, ch.skipped);
   const act = async (fn: () => Promise<UndoResult>, what: string) => {
     setBusy(true);
@@ -269,9 +267,7 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
           }}
         >
           <ChevronRight size={13} strokeWidth={1.75} className="chev" data-open={open} />
-          <span>
-            {plural(ch.files.length, 'Datei', 'Dateien')} {verb}
-          </span>
+          <span>{changesLabel(ch.files)}</span>
           {add || rem ? (
             <span className="diffstat">
               <span className="plus">+{add}</span> <span className="minus">−{rem}</span>

@@ -1,4 +1,4 @@
-// Change view in the real app: a demo turn in a linked Git repo writes a file; the "1 Datei geändert" row under the turn
+// Change view in the real app: a demo turn in a linked Git repo writes a file; the "1 Datei angelegt" row under the turn
 // opens the panel, which shows the file, takes a line comment (draft survives closing) and sends it as a review.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -30,7 +30,7 @@ await scenario('diff', { demoSpeed: 6 }, async ({ app, browser, step }) => {
   step('Änderungszeile öffnet das Panel');
   const changesRow = page.locator('.changes-main');
   await changesRow.waitFor();
-  assert.match(await changesRow.innerText(), /1 Datei geändert\s+\+3 −0/);
+  assert.match(await changesRow.innerText(), /1 Datei angelegt\s+\+3 −0/);
   await changesRow.click();
   await page.waitForSelector('.dv-panel');
   await page.click('.dv-file[data-path="demo-notiz.md"]');

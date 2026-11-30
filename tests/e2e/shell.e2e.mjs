@@ -217,7 +217,7 @@ await scenario('shell', async ({ app, browser, step }) => {
 
   // Search everywhere finds the note's text (full-text search over notes and chats).
   await page.keyboard.press('Control+k');
-  await palette.getByRole('combobox').fill('Willkommen in Tessera');
+  await palette.getByRole('combobox').fill('Willkommen in Aether');
   await page.keyboard.press('Shift+Enter');
   await palette.getByRole('option').filter({ hasText: 'Willkommen' }).first().waitFor();
   assert.ok(!/noch nicht verfügbar|Suche fehlgeschlagen/.test(await palette.locator('.palette-list').innerText()));
@@ -270,7 +270,7 @@ await scenario('shell', async ({ app, browser, step }) => {
   await settings.getByRole('button', { name: 'Seegrün' }).click();
   await eventually(async () => (await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))) === '#62b59c', 3000, 'accent applied');
   await settings.getByRole('button', { name: 'Neue Chats' }).click();
-  await settings.getByRole('radio', { name: /Immer fragen/ }).waitFor();
+  await settings.getByRole('radio', { name: /Erst fragen/ }).waitFor();
   await settings.getByRole('button', { name: 'Modell-Routing' }).click();
   // A select when the server lists models for the default AI, a text field otherwise.
   const planner = settings.getByLabel(/^Planer/);

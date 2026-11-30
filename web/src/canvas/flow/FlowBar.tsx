@@ -53,6 +53,9 @@ function useAnchor(ref: RefObject<HTMLElement | null>, canvas: string, on: boole
   return on ? rect : null;
 }
 
+/** Left edge of a popover of `width` under its anchor, kept inside the window (a phone is narrower than the popover's anchor allows). */
+const popLeft = (anchor: DOMRect, width: number) => Math.max(8, Math.min(anchor.left, window.innerWidth - Math.min(width, window.innerWidth - 16) - 8));
+
 /** Closes on a press outside `refs` and on Esc. */
 function useDismiss(on: boolean, refs: RefObject<HTMLElement | null>[], close: () => void) {
   useEffect(() => {
@@ -221,7 +224,7 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
   return createPortal(
     <Shield
       className="flow-pop flow-startfield"
-      style={{ left: rect.left, top: rect.bottom + 6 }}
+      style={{ left: popLeft(rect, 380), top: rect.bottom + 6 }}
       onKeyDown={(e) => e.key === 'Escape' && close()}
     >
       <div ref={ref}>
@@ -311,7 +314,7 @@ function WaitingPopover({ canvas, group, items, anchor, close }: { canvas: strin
 
   if (!rect) return null;
   return createPortal(
-    <Shield className="flow-pop flow-waiting" style={{ left: rect.left, top: rect.bottom + 6 }} onKeyDown={(e) => e.key === 'Escape' && close()}>
+    <Shield className="flow-pop flow-waiting" style={{ left: popLeft(rect, 420), top: rect.bottom + 6 }} onKeyDown={(e) => e.key === 'Escape' && close()}>
       <div ref={ref} role="dialog" aria-label="Wartet auf dich">
         <div className="flow-pop-title">Wie geht es weiter?</div>
         <ul className="fw-list">

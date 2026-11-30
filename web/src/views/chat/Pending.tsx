@@ -78,10 +78,15 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
     <div className="ask" ref={ref} tabIndex={0} role="group" aria-label="Rückfrage" onKeyDown={onKey}>
       <div className="ask-title">{inlineCode(ask.title)}</div>
       {ask.body ? <div className="ask-summary mono">{ask.body}</div> : null}
-      <button className="ask-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-        <ChevronRight size={12} strokeWidth={1.75} className="chev" /> Details
-      </button>
-      {more ? <pre className="ask-detail mono">{`Werkzeug: ${req.tool}${detail ? `\n\n${detail}` : ''}`}</pre> : null}
+      {detail ? (
+        <>
+          <button className="ask-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+            <ChevronRight size={12} strokeWidth={1.75} className="chev" /> Details
+          </button>
+          {/* The tool's own name is for those who look closer, not for the question. */}
+          {more ? <pre className="ask-detail mono">{`Werkzeug: ${req.tool}\n\n${detail}`}</pre> : null}
+        </>
+      ) : null}
       {why !== null ? (
         <input
           className="input ask-why"

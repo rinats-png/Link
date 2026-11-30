@@ -16,7 +16,7 @@ await scenario('smoke', async ({ app, browser, step }) => {
   // The note editor is a CodeMirror contenteditable (role textbox), not an <input>.
   const note = page.getByRole('textbox', { name: 'Notiz' });
   await note.waitFor();
-  assert.match(await note.innerText(), /Willkommen in Tessera/);
+  assert.match(await note.innerText(), /Willkommen in Aether/);
   const marker = `Notiz aus dem Smoke-Test ${Date.now()}`;
   await note.click();
   await page.keyboard.press('Control+End');

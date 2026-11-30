@@ -161,11 +161,8 @@ export class GeminiProvider implements Provider {
     const cli = this.cli();
     if (!cli) return { ...base, available: false, hint: NOT_FOUND_HINT };
     // The list belongs to the installed CLI, not to the account: asked once (the CLI takes over a second to start).
-    if (this.models?.cli !== cli) {
-      const list = await listModels(cli);
-      if (list) this.models = { cli, list };
-    }
-    const models = this.models?.cli === cli ? this.models.list : base.models;
+    if (this.models?.cli !== cli) this.models = { cli, list: (await listModels(cli)) ?? base.models };
+    const models = this.models.list;
     if (!signedIn()) return { ...base, models, available: false, hint: GEMINI_LOGIN_HINT };
     return { ...base, models, available: true, hint: READY_HINT };
   }

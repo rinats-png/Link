@@ -46,7 +46,7 @@ entlang seiner Pfeile weiter: in den nächsten Chat, ans Ende einer Notiz oder i
 Mitglieds führt (oben: `erg`). Chats sind `.chat`, Notizen `.md`, Karten `.html`. Die Canvas wird bei jedem Schritt
 frisch gelesen; Umbauen während eines Laufs ist erlaubt.
 
-**Start-Chats**: die in `flow.start` genannten Knoten (Erweiterung, noch nicht im Vertrag; die Vorlage „Richtung und
+**Start-Chats**: die in `flow.start` genannten Knoten (`FlowConfig.start`, Knoten-IDs; die Vorlage „Richtung und
 Umsetzung“ setzt sie, weil dort der Chat mit dem FAIL-Pfeil beginnt), sonst Mitglieds-Chats im Rahmen ohne eingehenden
 Pfeil. Hat jeder Chat einen (Schleife), zählen Pfeile mit Wort nicht; sonst startet der Chat ganz links. Ohne Starttext bekommt jeder Start-Chat „Beginne mit deinem
 Auftrag.“; mit `oneTaskPerLine` ist jede Zeile eine Aufgabe für den nächsten freien Start-Chat.
@@ -130,28 +130,35 @@ Rolle, KI, Stufe oder Rechten).
 
 **Besetzung** (`castRoles` in `server/flows/templates.ts`): je Rolle die erste bereite KI ihrer Kette (`available` aus
 `GET /api/providers`), bei `apart` nicht die KI der genannten Rollen, solange eine andere bereit ist; sonst eine andere
-bereite echte KI; sonst der Demo-Agent – nie statt einer bereiten echten KI. Ist der Demo-Agent die Standard-KI, bleibt
-alles auf ihm. Modelle: Claude nach `routing` (Stufe der Rolle), andere KIs ihr Standard; landen zwei `apart`-Rollen auf
-derselben KI, bekommt die zweite ein anderes Modell. Aufwand: eine Stufe, die die KI nicht kennt, wird die nächste
-bekannte (Codex: `max` → `high`; Demo: keine). `note`, z. B. „Claude Code statt Codex – Codex ist nicht angemeldet: …“.
-Rollen ohne Kette nehmen die Standard-KI.
+bereite echte KI (Reihenfolge Claude, Codex, Gemini, Grok); sonst der Demo-Agent – nie statt einer bereiten echten KI.
+Ist der Demo-Agent die Standard-KI, bleibt alles auf ihm. **„Andere KI“** (Prüfer, Richtungsgeber, zweiter Erbauer,
+Berater 2, Fachprüfer Sicherheit) heißt die Kette Codex → Gemini → Grok → Claude: die erste bereite, zuletzt Claude mit
+einem anderen Modell. Modelle: Claude nach `routing` (Stufe der Rolle), andere KIs ihr Standard; landen zwei
+`apart`-Rollen auf derselben KI, bekommt die zweite ein anderes Modell. Aufwand: eine Stufe, die die KI nicht kennt,
+wird die nächste bekannte (Codex: `xhigh`/`max` → `high`; Gemini und Demo: keine). `note` nennt den Grund für jede
+übergangene KI der Kette, die nicht bereit ist, z. B. „Claude Code statt Codex – Codex ist nicht angemeldet: … · Gemini
+ist nicht angemeldet: … · CLI `grok` nicht gefunden – …“, oder „Gemini statt Codex – damit zwei verschiedene KIs
+arbeiten“. Rollen ohne Kette nehmen die Standard-KI.
+Mit dem Demo-Agenten laufen die Prüfschleifen ohne Zutun durch: sein Prüfer endet beim ersten Mal mit FAIL, nach der
+Nachbesserung mit PASS (siehe `docs/PROVIDERS.md`, demo).
 
 | id | Name | Rollen (KI-Kette · Modellstufe · Aufwand · Rechte) | Ablauf |
 |---|---|---|---|
-| `ping-pong` | Bauen und prüfen | Erbauer (Claude→Codex · medium · – · edits) ⇄ Prüfer (Codex→Claude, andere KI · heavy · high · readonly) | FAIL zurück (3 Runden), PASS → Ergebnis |
-| `direction` | Richtung und Umsetzung | Richtungsgeber (Codex→Claude · planner · high · readonly) ⇄ Erbauer (Claude→Codex, andere KI · medium · – · edits) | Start beim Richtungsgeber (`flow.start`): Plan + Kriterien mit FAIL → Erbauer → Abnahme; FAIL zurück (3 Runden), PASS → Ergebnis |
-| `two-drafts` | Zwei Entwürfe, ein Schiedsrichter | Erbauer A (Claude→Codex), Erbauer B (Codex→Claude, andere KI) · medium · edits · eigene Kopie; Schiedsrichter (Claude→Codex · heavy · high · readonly) | beide starten, `wait-all` → Schiedsrichter → Ergebnis |
+| `ping-pong` | Bauen und prüfen | Erbauer (Claude→Codex · medium · – · edits) ⇄ Prüfer (andere KI: Codex→Gemini→Grok→Claude · heavy · high · readonly) | FAIL zurück (3 Runden), PASS → Ergebnis |
+| `direction` | Richtung und Umsetzung | Richtungsgeber (Codex→Gemini→Grok→Claude · planner · high · readonly) ⇄ Erbauer (Claude→Codex, andere KI · medium · – · edits) | Start beim Richtungsgeber (`flow.start`): Plan + Kriterien mit FAIL → Erbauer → Abnahme; FAIL zurück (3 Runden), PASS → Ergebnis |
+| `two-drafts` | Zwei Entwürfe, ein Schiedsrichter | Erbauer A (Claude→Codex), Erbauer B (andere KI: Codex→Gemini→Grok→Claude) · medium · edits · eigene Kopie; Schiedsrichter (Claude→Codex · heavy · high · readonly) | beide starten, `wait-all` → Schiedsrichter → Ergebnis |
 | `bug-hunt` | Fehlerjagd | Tester (medium · edits) → Behebender (heavy · high · edits) ⇄ Testlauf (light · full); alle Claude→Codex | FAIL zurück (3), PASS → Ergebnis |
-| `council` | Rat | Berater 1 (Claude · heavy), 2 (Codex→Claude, andere KI · medium), 3 (Claude, andere KI · light), readonly → Zusammenfasser (Claude→Codex · heavy · high · readonly) | `wait-all` → Ergebnis |
+| `council` | Rat | Berater 1 (Claude · heavy), 2 (andere KI: Codex→Gemini→Grok→Claude · medium), 3 (eine dritte KI: Gemini→Grok, sonst noch einmal Claude · light) – bis zu drei verschiedene bereite KIs, readonly → Zusammenfasser (Claude→Codex · heavy · high · readonly) | `wait-all` → Ergebnis |
 | `frugal` | Sparsam | Erbauer (Claude→Codex · light · low · edits) ⇄ Prüfer (Claude→Codex · heavy · high · readonly) | FAIL zurück (3), PASS → Ergebnis |
-| `expert-review` | Fachprüfung | Sicherheit (Codex→Claude · heavy), Tests, Lesbarkeit (Claude→Codex · medium), alle high · readonly → Zusammenfassung (heavy · high · readonly) | `wait-all` → Ergebnis |
+| `expert-review` | Fachprüfung | Sicherheit (Codex→Gemini→Grok→Claude · heavy), Tests, Lesbarkeit (Claude→Codex · medium), alle high · readonly → Zusammenfassung (heavy · high · readonly) | `wait-all` → Ergebnis |
 | `plan-build-review` | Plan → Bau → Prüfung | Planer (planner · readonly) → Bauer (medium · edits) → Prüfer (heavy · high · readonly); Standard-KI | FAIL zurück (3), PASS → Ergebnis |
 | `build-test-loop` | Bauen und testen | Bauer (medium · edits) ⇄ Tester (light · full); Standard-KI | FAIL zurück (3), PASS → Ergebnis |
 | `team` | Team mit Aufgabenliste | Bauer 1–3 (medium · edits) → Prüfer (heavy · readonly); Standard-KI | Aufgabe je Zeile, `ask-first` → Abgenommen |
 | `pipeline` | Recherche → Text → Lektorat | medium, medium, light · readonly; Standard-KI | → Ergebnis |
 
-Jeder Prüfer-Rollentext enthält: er ändert nichts (Rechte `readonly` setzen das bei Claude per `PreToolUse`-Hook und bei
-Codex per `--sandbox read-only` durch) und er urteilt über die Änderungen, nicht über die Begründung des Erbauers.
+Jeder Prüfer-Rollentext enthält: er ändert nichts (Rechte `readonly` setzen das bei Claude per `PreToolUse`-Hook, bei
+Codex per `--sandbox read-only`, bei Gemini per `--approval-mode plan` und bei Grok per `--permission-mode plan` mit
+`--sandbox read-only` durch) und er urteilt über die Änderungen, nicht über die Begründung des Erbauers.
 **Eigene Kopien** (`two-drafts`): nur wenn der Ordner der Canvas mit einem Arbeitsordner verknüpft ist, der ein
 Git-Repository mit Commit ist; sonst arbeiten beide im selben Ordner und `note` sagt warum. Übernehmen: im Chat „Eigene
 Kopie → übernehmen“ (`POST /api/chats/worktree { action: 'apply' }`).

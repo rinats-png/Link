@@ -1,8 +1,9 @@
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcessByStdio, execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import type { ChatStep, EffortLevel, PermissionMode, ProviderInfo, ProviderModel } from '@shared/types';
 import { clipDetail, clipOutput, labelForTool, type StepLabel, THINK_LABEL } from '../labels';
 import { findExecutable, launch, readJsonLines, shimTarget, USUAL_BIN_DIRS } from './exec';
@@ -186,16 +187,18 @@ export class GrokProvider implements Provider {
     if (turn.permission === 'full' && process.platform === 'win32') return refuse(GROK_NO_SANDBOX);
 
     const promptFile = path.join(os.tmpdir(), `grok-prompt-${randomUUID()}.txt`);
+    const session = turn.sessionId ?? randomUUID();
+    let child: ChildProcessByStdio<null, Readable, Readable>;
     try {
       fs.writeFileSync(promptFile, turn.prompt, { mode: 0o600, flag: 'wx' });
+      // stdin closed: nothing is typed, and an open pipe could be read as more prompt.
+      const l = launch(cli, grokArgs(turn, promptFile, session));
+      child = spawn(l.file, l.args, { cwd: turn.cwd, env: { ...process.env, ...l.env, ...turn.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
-      return refuse(`Grok: Auftrag ließ sich nicht übergeben (${err instanceof Error ? err.message : String(err)})`);
+      // The prompt never stays behind in the temp folder.
+      fs.rmSync(promptFile, { force: true });
+      return refuse(`Grok ließ sich nicht starten: ${err instanceof Error ? err.message : String(err)}`);
     }
-    const session = turn.sessionId ?? randomUUID();
-
-    // stdin closed: nothing is typed, and an open pipe could be read as more prompt.
-    const l = launch(cli, grokArgs(turn, promptFile, session));
-    const child = spawn(l.file, l.args, { cwd: turn.cwd, env: { ...process.env, ...l.env, ...turn.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     const stderr: string[] = [];
     child.stderr.on('data', (d) => {
       stderr.push(String(d));

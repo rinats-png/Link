@@ -83,7 +83,8 @@ export function flowsOfCanvas(canvasPath: string, canvas: CanvasFile): Flow[] {
 }
 
 /**
- * Start chats named in `flow.start` (a loop A ⇄ B with one worded arrow cannot tell from its arrows who begins), else member chats without an incoming edge from another member. When every chat has one (a loop such as
+ * Start chats named in `flow.start` (a loop A ⇄ B with one worded arrow cannot tell from its arrows who begins),
+ * else member chats without an incoming edge from another member. When every chat has one (a loop such as
  * Bauer ⇄ Tester), conditional edges (`when`) do not count; failing that, the leftmost chat starts.
  */
 export function startNodes(flow: Flow): Member[] {

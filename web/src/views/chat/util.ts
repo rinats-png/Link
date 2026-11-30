@@ -33,6 +33,13 @@ export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** "1 Datei angelegt", "2 Dateien geändert": says more than "geändert +0 −0" when every file is new (or gone). */
+export function changesLabel(files: { status: string }[]): string {
+  if (!files.length) return '';
+  const verb = files.every((f) => f.status === 'added') ? 'angelegt' : files.every((f) => f.status === 'deleted') ? 'gelöscht' : 'geändert';
+  return `${plural(files.length, 'Datei', 'Dateien')} ${verb}`;
+}
+
 const COUNT_LABEL: Partial<Record<StepKind, [string, string]>> = {
   read: ['gelesen', 'gelesen'],
   edit: ['geändert', 'geändert'],

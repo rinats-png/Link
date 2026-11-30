@@ -21,10 +21,16 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   },
 }));
 process.env.TESSERA_CLAUDE_PATH = '/bin/true';
+// Whatever is installed on this machine: here Gemini and Grok are "not installed".
+process.env.TESSERA_GEMINI_PATH = '/nicht/da/gemini';
+process.env.TESSERA_GROK_PATH = '/nicht/da/grok';
 process.env.TESSERA_DEMO_SPEED = '50';
 const { createTessera } = await import('../server/index');
 const { castRoles, mapEffort, TEMPLATES } = await import('../server/flows/templates');
 const { codexArgs, CODEX_LOGIN_HINT } = await import('../server/agents/providers/codex');
+const { DemoProvider } = await import('../server/agents/providers/demo');
+const { GEMINI_LOGIN_HINT } = await import('../server/agents/providers/gemini');
+const { startTurn } = await import('./fake-cli');
 
 // ───────────── scripted provider ─────────────
 
@@ -140,13 +146,15 @@ afterAll(async () => {
 // ───────────── casting ─────────────
 
 const routing = { planner: 'fable', heavy: 'opus', medium: 'sonnet', light: 'haiku' };
+const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', grok: 'Grok', demo: 'Demo' };
+const HINTS: Record<string, string> = { codex: CODEX_LOGIN_HINT, gemini: GEMINI_LOGIN_HINT, grok: 'CLI `grok` nicht gefunden' };
 const info = (id: string, available = true): ProviderInfo => ({
   id,
-  name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : 'Demo',
+  name: NAMES[id],
   available,
-  hint: available ? undefined : id === 'codex' ? CODEX_LOGIN_HINT : 'CLI `claude` nicht gefunden',
-  models: id === 'codex' ? [{ id: 'default', label: 'Standard' }, { id: 'gpt-5-codex', label: 'GPT-5 Codex' }, { id: 'gpt-5', label: 'GPT-5' }] : [],
-  efforts: id === 'claude' ? ['low', 'medium', 'high', 'max'] : id === 'codex' ? ['low', 'medium', 'high'] : undefined,
+  hint: available ? undefined : (HINTS[id] ?? 'CLI `claude` nicht gefunden'),
+  models: id === 'codex' ? [{ id: 'default', label: 'Standard' }, { id: 'gpt-5-codex', label: 'GPT-5 Codex' }, { id: 'gpt-5', label: 'GPT-5' }] : id === 'gemini' ? [{ id: 'default', label: 'Standard' }, { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro' }] : [],
+  efforts: id === 'claude' || id === 'grok' ? ['low', 'medium', 'high', 'xhigh', 'max'] : id === 'codex' ? ['low', 'medium', 'high'] : undefined,
 });
 const tpl = (id: string) => TEMPLATES.find((x) => x.id === id)!.chats;
 const cast = (id: string, infos: ProviderInfo[], def = 'claude') => Object.fromEntries(castRoles(tpl(id), infos, def, routing));
@@ -183,7 +191,7 @@ describe('casting roles with a fallback chain', () => {
   it('only the demo agent: it takes over and says so; as default KI it stays silent', () => {
     const c = cast('ping-pong', [info('claude', false), info('codex', false), info('demo')]);
     expect(c.bau.provider).toBe('demo');
-    expect(c.bau.note).toBe('Demo statt Claude Code – CLI `claude` nicht gefunden (keine echte KI bereit)');
+    expect(c.bau.note).toBe(`Demo statt Claude Code – CLI \`claude\` nicht gefunden · ${CODEX_LOGIN_HINT} (keine echte KI bereit)`);
     expect(c.pruef.effort).toBeUndefined();
     const d = cast('ping-pong', [info('claude'), info('codex'), info('demo')], 'demo');
     expect(Object.values(d).every((r: any) => r.provider === 'demo' && !r.note)).toBe(true);
@@ -192,10 +200,84 @@ describe('casting roles with a fallback chain', () => {
   it('maps an effort a KI does not know to the nearest it knows', () => {
     expect(mapEffort('max', info('claude').efforts)).toBe('max');
     expect(mapEffort('max', info('codex').efforts)).toBe('high');
+    expect(mapEffort('xhigh', info('claude').efforts)).toBe('xhigh');
+    expect(mapEffort('xhigh', info('codex').efforts)).toBe('high');
+    expect(mapEffort('xhigh', ['low', 'max'])).toBe('max');
     expect(mapEffort('low', info('codex').efforts)).toBe('low');
     expect(mapEffort('high', info('demo').efforts)).toBeUndefined();
     expect(mapEffort('medium', ['low', 'max'])).toBe('low');
     expect(codexArgs({ cwd: '/w', prompt: 'p', effort: 'max', permission: 'readonly' })).toEqual(expect.arrayContaining(['model_reasoning_effort="high"', '--sandbox', 'read-only']));
+    expect(codexArgs({ cwd: '/w', prompt: 'p', effort: 'xhigh', permission: 'readonly' })).toContain('model_reasoning_effort="high"');
+  });
+
+  it('"another KI" may be Gemini or Grok: Codex → Gemini → Grok → Claude on another model', () => {
+    const all = [info('claude'), info('codex'), info('gemini'), info('grok'), info('demo')];
+    expect(cast('ping-pong', all).pruef).toEqual({ provider: 'codex', effort: 'high' });
+    // No Codex: the reviewer is Gemini (no effort levels there), the second builder too.
+    const noCodex = [info('claude'), info('codex', false), info('gemini'), info('grok'), info('demo')];
+    expect(cast('ping-pong', noCodex).pruef).toEqual({ provider: 'gemini', note: `Gemini statt Codex – ${CODEX_LOGIN_HINT}` });
+    expect(cast('two-drafts', noCodex).b.provider).toBe('gemini');
+    expect(cast('direction', noCodex)).toMatchObject({ richtung: { provider: 'gemini' }, bau: { provider: 'claude' } });
+    // Neither Codex nor Gemini: Grok, with the effort it knows; the note names both that were passed over.
+    const onlyGrok = [info('claude'), info('codex', false), info('gemini', false), info('grok'), info('demo')];
+    expect(cast('ping-pong', onlyGrok).pruef).toEqual({ provider: 'grok', effort: 'high', note: `Grok statt Codex – ${CODEX_LOGIN_HINT} · ${GEMINI_LOGIN_HINT}` });
+  });
+
+  it('a Claude builder with a Gemini reviewer that is not logged in: back to Claude on another model, and it says why', () => {
+    const c = cast('ping-pong', [info('claude'), info('codex', false), info('gemini', false), info('grok', false), info('demo')]);
+    expect(c.bau).toEqual({ provider: 'claude', model: 'sonnet' });
+    expect(c.pruef).toEqual({ provider: 'claude', model: 'opus', effort: 'high', note: `Claude Code statt Codex – ${CODEX_LOGIN_HINT} · ${GEMINI_LOGIN_HINT} · CLI \`grok\` nicht gefunden` });
+  });
+
+  it('the council takes up to three different KIs that are ready', () => {
+    const three = (infos: ProviderInfo[]) => {
+      const rat = cast('council', infos);
+      return [rat.b1, rat.b2, rat.b3].map((r) => r.provider);
+    };
+    expect(three([info('claude'), info('codex'), info('gemini'), info('grok'), info('demo')])).toEqual(['claude', 'codex', 'gemini']);
+    expect(three([info('claude'), info('codex', false), info('gemini'), info('grok'), info('demo')])).toEqual(['claude', 'gemini', 'grok']);
+    expect(three([info('claude'), info('codex'), info('gemini', false), info('grok'), info('demo')])).toEqual(['claude', 'codex', 'grok']);
+    expect(three([info('claude', false), info('codex'), info('gemini'), info('grok'), info('demo')])).toEqual(['codex', 'gemini', 'grok']);
+    // Two ready: the third advisor is Claude again, on its light model.
+    const two = cast('council', [info('claude'), info('codex', false), info('gemini'), info('grok', false), info('demo')]);
+    expect([two.b1, two.b2, two.b3].map((r) => [r.provider, r.model])).toEqual([['claude', 'opus'], ['gemini', undefined], ['claude', 'haiku']]);
+  });
+});
+
+// ───────────── demo agent as a judge ─────────────
+
+describe('demo agent asked for a verdict', () => {
+  const demo = new DemoProvider({ placeCard: async () => ({ path: '', canvases: [] }) });
+  const VERDICT = 'Du bist der Prüfer. Die letzte Zeile ist nur PASS (alles erfüllt) oder FAIL.';
+  const lastLine = async (input: Partial<TurnInput>) => {
+    const cwd = await tmpDir('demo-urteil-');
+    const r = await startTurn(demo, { cwd, text: 'Erledigt.', prompt: 'Erledigt.', ...input }).ended;
+    await fs.rm(cwd, { recursive: true, force: true });
+    expect(r.error).toBeUndefined();
+    return r.text.trim().split('\n').at(-1);
+  };
+
+  it('ends with FAIL and a reason the first time, with PASS from then on', async () => {
+    const cwd = await tmpDir('demo-urteil-');
+    const first = await startTurn(demo, { cwd, systemAppend: VERDICT }).ended;
+    expect(first.text).toMatch(/bemängle ich einen Punkt: bitte einmal nachbessern\.\n\nFAIL$/);
+    // What the builder reads next must not trip another keyword of the demo agent.
+    expect(first.text.toLowerCase()).not.toMatch(/frage|fehler|datei|befehl|karte|lang|pass/);
+    expect(await lastLine({ systemAppend: VERDICT, sessionId: first.sessions[0] })).toBe('PASS');
+    await fs.rm(cwd, { recursive: true, force: true });
+  });
+
+  it('`pass` and `fail` in the message force the verdict; the flow context counts like the role', async () => {
+    expect(await lastLine({ systemAppend: VERDICT, text: 'Bitte pass', prompt: 'Bitte pass' })).toBe('PASS');
+    expect(await lastLine({ systemAppend: VERDICT, sessionId: 'demo-1', text: 'Nochmal: fail', prompt: 'Nochmal: fail' })).toBe('FAIL');
+    const flow = '<kontext>\nBeende deine Antwort mit einer letzten Zeile, die nur eines dieser Wörter enthält: FAIL, PASS\n</kontext>\n\nErledigt.';
+    expect(await lastLine({ prompt: flow })).toBe('FAIL');
+  });
+
+  it('gives no verdict when none is asked for: a builder that gets "FAIL" back, a plain chat that reads "fail"', async () => {
+    const builder = '<kontext>\nKommt FAIL vom Prüfer zurück, behebe genau die genannten Punkte.\n</kontext>\n\nZu ungenau.\nFAIL';
+    expect(await lastLine({ prompt: builder, text: 'Zu ungenau.\nFAIL' })).toBe('Hallo, ich bin der Demo-Agent. Ich habe mich kurz umgesehen. Alles in Ordnung.');
+    expect(await lastLine({ prompt: 'PASS oder FAIL? pass', text: 'PASS oder FAIL? pass' })).toMatch(/Alles in Ordnung\.$/);
   });
 });
 
@@ -216,9 +298,15 @@ describe('working modes over REST', () => {
     const pp = body.find((x: any) => x.id === 'ping-pong');
     expect(pp.name).toBe('Bauen und prüfen');
     const pruef = pp.setup.find((r: any) => r.key === 'pruef');
-    expect(pruef).toMatchObject({ name: 'Prüfer', prefer: ['codex', 'claude'], provider: 'claude', permission: 'readonly', effort: 'high' });
-    expect(pruef.note).toBe(`Claude Code statt Codex – ${CODEX_LOGIN_HINT}`);
-    expect(pruef.allowed.find((p: any) => p.id === 'claude').efforts).toEqual(['low', 'medium', 'high', 'max']);
+    expect(pruef).toMatchObject({ name: 'Prüfer', prefer: ['codex', 'gemini', 'grok', 'claude'], provider: 'claude', permission: 'readonly', effort: 'high' });
+    // The whole chain was passed over; each KI says what is missing.
+    expect(pruef.note.startsWith(`Claude Code statt Codex – ${CODEX_LOGIN_HINT} · CLI \`gemini\` nicht gefunden`)).toBe(true);
+    expect(pruef.note).toContain(' · CLI `grok` nicht gefunden');
+    expect(pruef.allowed.map((p: any) => p.id)).toEqual(expect.arrayContaining(['claude', 'codex', 'gemini', 'grok', 'demo']));
+    expect(pruef.allowed.find((p: any) => p.id === 'gemini')).toMatchObject({ name: 'Gemini', available: false });
+    expect(pruef.allowed.find((p: any) => p.id === 'gemini').efforts).toBeUndefined();
+    expect(pruef.allowed.find((p: any) => p.id === 'grok')).toMatchObject({ name: 'Grok', available: false, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] });
+    expect(pruef.allowed.find((p: any) => p.id === 'claude').efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(pruef.allowed.find((p: any) => p.id === 'codex').efforts).toEqual(['low', 'medium', 'high']);
   });
 
@@ -234,6 +322,40 @@ describe('working modes over REST', () => {
       expect.objectContaining({ key: 'pruef', provider: 'claude', model: 'opus', effort: 'high', permission: 'readonly', note: expect.stringContaining('Codex ist nicht angemeldet') }),
     ]);
     expect(await readChat(`${d}/Bauen und prüfen/Prüfer.chat`)).toMatchObject({ provider: 'claude', model: 'opus', effort: 'high', permission: 'readonly' });
+  });
+
+  it('takes the effort level "xhigh" for a role and for a chat', async () => {
+    const d = await folder();
+    const c = `${d}/Stufe.canvas`;
+    await fs.writeFile(path.join(root, c), JSON.stringify({ nodes: [], edges: [] }));
+    const { body } = await call('POST', '/api/flows/from-template', { canvas: c, templateId: 'ping-pong', x: 0, y: 0, roles: { pruef: { effort: 'xhigh' } } });
+    expect(body.roles[1]).toMatchObject({ key: 'pruef', provider: 'claude', effort: 'xhigh' });
+    const p = `${d}/Bauen und prüfen/Erbauer.chat`;
+    expect((await call('PATCH', '/api/chats/meta', { path: p, effort: 'xhigh' })).status).toBe(200);
+    expect((await readChat(p)).effort).toBe('xhigh');
+  });
+
+  it('the demo agent runs a review loop by itself: FAIL, one round of rework, PASS, result', async () => {
+    const before = (await call('GET', '/api/settings')).body.defaultProvider;
+    await call('PUT', '/api/settings', { defaultProvider: 'demo' });
+    try {
+      const d = await folder();
+      const c = `${d}/Demo.canvas`;
+      await fs.writeFile(path.join(root, c), JSON.stringify({ nodes: [], edges: [] }));
+      const { body } = await call('POST', '/api/flows/from-template', { canvas: c, templateId: 'ping-pong', x: 0, y: 0 });
+      expect(body.roles.map((r: any) => r.provider)).toEqual(['demo', 'demo']);
+      expect((await call('POST', '/api/flows/start', { canvas: c, groupId: body.groupId, text: 'Kleine Aufgabe' })).status).toBe(200);
+      const erg = `${d}/Bauen und prüfen/Ergebnis.md`;
+      await until(async () => (await readText(erg).catch(() => '')).includes('**Prüfer**'));
+      const verdicts = (await readChat(`${d}/Bauen und prüfen/Prüfer.chat`)).messages.filter((m) => m.role === 'assistant').map((m) => m.text.trim().split('\n').at(-1));
+      expect(verdicts).toEqual(['FAIL', 'PASS']);
+      expect((await userMsgs(`${d}/Bauen und prüfen/Erbauer.chat`)).length).toBe(2);
+      // Nothing waits for a choice of the user.
+      expect((await call('GET', `/api/flows/waiting?canvas=${encodeURIComponent(c)}&groupId=${body.groupId}`)).body).toEqual([]);
+      expect(await readText(erg)).toContain('Die Aufgabe ist erfüllt.');
+    } finally {
+      await call('PUT', '/api/settings', { defaultProvider: before });
+    }
   });
 
   it('"Bauen und prüfen" on Claude: the reviewer runs read-only down to the SDK call', async () => {

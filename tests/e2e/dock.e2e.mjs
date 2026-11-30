@@ -144,7 +144,7 @@ await scenario('dock', async ({ app, browser, step }) => {
   await page.keyboard.press('Escape');
 
   // code file with syntax colours
-  await page.locator('.dock-tab[title="Dateien"]').click();
+  await page.locator('.dock').getByRole('tab', { name: 'Dateien' }).click();
   await page.locator('.dock-row', { hasText: /^src/ }).click();
   await page.locator('.dock-row', { hasText: 'index.ts' }).click();
   await page.locator('.dock .cm-content', { hasText: 'greet' }).waitFor();
@@ -158,7 +158,7 @@ await scenario('dock', async ({ app, browser, step }) => {
 
   step('Terminal');
   // ── Terminal ──
-  await page.locator('.dock-tab[title="Terminal"]').click();
+  await page.locator('.dock').getByRole('tab', { name: 'Terminal' }).click();
   await page.locator('.xterm').waitFor();
   await waitTerm(page, /dock-demo[#$] /); // shell is ready and started in the working folder
   await page.locator('.dock-term:not([hidden]) .xterm-helper-textarea').focus();
@@ -190,7 +190,7 @@ await scenario('dock', async ({ app, browser, step }) => {
   // ── reload: sessions survive ──
   await page.reload();
   await page.locator('.dock').waitFor({ state: 'visible' });
-  await page.locator('.dock-tab[title="Terminal"]').click();
+  await page.locator('.dock').getByRole('tab', { name: 'Terminal' }).click();
   await waitTerm(page, /^tessera-ok$/m);
   await page.locator('.dock-term:not([hidden]) .xterm-helper-textarea').focus();
   await page.keyboard.type('echo $((6*7))');
@@ -210,13 +210,13 @@ await scenario('dock', async ({ app, browser, step }) => {
   await app.apiOk('PUT', '/api/settings', { theme: 'light' });
   await page.reload();
   await page.locator('html[data-theme="light"]').waitFor();
-  await page.locator('.dock-tab[title="Dateien"]').click();
+  await page.locator('.dock').getByRole('tab', { name: 'Dateien' }).click();
   await page.locator('.dock-row', { hasText: 'README.md' }).waitFor();
   await page.locator('.dock-row', { hasText: /^src/ }).click();
   await page.locator('.dock-row', { hasText: 'greet.ts' }).click();
   await page.locator('.dock .cm-content', { hasText: 'farewell' }).waitFor();
   await shot(page, 'dock-light');
-  await page.locator('.dock-tab[title="Terminal"]').click();
+  await page.locator('.dock').getByRole('tab', { name: 'Terminal' }).click();
   await waitTerm(page, /dock-demo[#$] /);
   await shot(page, 'dock-terminal-light');
 

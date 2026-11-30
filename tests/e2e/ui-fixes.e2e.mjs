@@ -275,7 +275,7 @@ await scenario(
 
   // Terminal in the dock.
   await page.keyboard.press(`${mod}+j`);
-  const termTab = page.locator('.dock-tab[title="Terminal"]');
+  const termTab = page.locator('.dock').getByRole('tab', { name: 'Terminal' });
   await termTab.click();
   const termInput = page.locator('.dock-term:not([hidden]) .xterm-helper-textarea');
   await termInput.waitFor({ state: 'attached', timeout: 8000 });

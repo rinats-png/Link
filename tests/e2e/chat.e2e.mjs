@@ -145,9 +145,9 @@ await scenario('chat', { demoSpeed: 2, seed: { 'Chats/Verlauf.chat': history, 'C
   ]);
   const ask = page.getByRole('group', { name: 'Rückfrage' });
   await ask.waitFor();
-  assert.match(await ask.innerText(), /Darf ich das ausführen\?[\s\S]*git push origin main/);
+  assert.match(await ask.innerText(), /Darf ich diesen Befehl ausführen\?[\s\S]*git push origin main/);
   assert.equal(await page.locator('.chat-head .dot').getAttribute('data-status'), 'waiting');
-  await ask.getByRole('button', { name: 'Erlauben' }).click();
+  await ask.getByRole('button', { name: 'Erlauben', exact: true }).click();
   await ask.waitFor({ state: 'detached' });
   assert.deepEqual(lastCall('/chats/answer').body, { path: P, requestId: 'r1', answer: { kind: 'permission', decision: 'allow' } });
 

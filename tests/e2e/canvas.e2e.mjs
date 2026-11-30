@@ -91,7 +91,8 @@ await scenario('canvas', { seed: { [CANVAS]: { nodes: [], edges: [], custom: { k
   // Select all + tidy grid → same size, same row.
   await page.mouse.click(box.x + 60, box.y + box.height - 60);
   await page.keyboard.press('Control+a');
-  await page.getByRole('button', { name: 'Ordentliches Raster' }).click();
+  await page.getByRole('toolbar', { name: 'Auswahl' }).getByRole('button', { name: 'Mehr' }).click();
+  await page.getByRole('menuitem', { name: 'Ordentliches Raster' }).click();
   await eventually(async () => {
     const [a, b] = (await readCanvas()).nodes;
     return a.width === b.width && a.height === b.height && a.y === b.y;

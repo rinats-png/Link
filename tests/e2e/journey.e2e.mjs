@@ -65,7 +65,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
     return newChatNode();
   };
   const setModelMenu = async (scope, ...items) => {
-    await scope.getByRole('button', { name: /^(Modell und Rechte|Rechte)/ }).click();
+    await scope.getByRole('button', { name: 'Modell und Rechte' }).click();
     for (const label of items) {
       const item = page.getByRole('menuitem', { name: label }).or(page.getByRole('menuitemcheckbox', { name: label }));
       await item.first().click();
@@ -87,7 +87,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await app.waitTree(chat1.file);
   assert.ok(await app.exists(chat1.file), 'chat file exists');
   assert.equal((await app.readJson(chat1.file)).messages.length, 0);
-  await setModelMenu(nodeEl(chat1), 'KI', /^Demo/);
+  await setModelMenu(nodeEl(chat1), /^KI/, /^Demo/);
   await eventually(async () => (await app.readJson(chat1.file)).provider === 'demo', 5000, 'provider demo in the file');
   const box1 = nodeEl(chat1).getByRole('textbox', { name: 'Nachricht' });
   await box1.click();
@@ -160,7 +160,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await box3.press('Enter');
   const card = page.getByRole('group', { name: 'Rückfrage' });
   await card.waitFor();
-  assert.match(await card.innerText(), /Darf ich das ausführen\?[\s\S]*demo-notiz\.md/);
+  assert.match(await card.innerText(), /Darf ich demo-notiz\.md anlegen\?/);
   const pending = await app.waitStatus(chat3.file, 'waiting');
   assert.equal(pending.pending.length, 1);
   assert.equal(pending.pending[0].kind, 'permission');
@@ -175,7 +175,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await settle(page);
   assert.equal((await app.chat(chat3.file)).pending?.length, 1, 'still waiting after Enter');
   assert.equal(await app.exists('Beispiel/demo-notiz.md'), false, 'nothing was written without permission');
-  await card.getByRole('button', { name: 'Erlauben' }).click();
+  await card.getByRole('button', { name: 'Erlauben', exact: true }).click();
   const allowed = await app.waitStatus(chat3.file, 'done');
   assert.ok(await app.exists('Beispiel/demo-notiz.md'), 'the file appeared after "Erlauben"');
   const turn3 = allowed.messages.at(-1);
@@ -263,7 +263,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   assert.equal(await app.exists('Projekt/demo-notiz.md'), false, 'the file is in the repo, not in the vault folder');
   const changes = pTab.locator('.changes-main');
   await changes.waitFor();
-  assert.match(await changes.innerText(), /1 Datei geändert/);
+  assert.match(await changes.innerText(), /1 Datei angelegt/);
   await changes.click();
   await page.locator('.dv-panel').waitFor();
   await page.locator('.dv-file[data-path="demo-notiz.md"]').click();
@@ -303,7 +303,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await snap('g-undone');
   assert.equal(git('status', '--porcelain').toString().trim(), '', 'the repo is clean again');
 
-  step('h: Flow: Vorlage „Plan → Bau → Prüfung“, starten, wartet auf dich, Weiter als PASS, Ergebnis, Protokoll');
+  step('h: Flow: Vorlage „Plan → Bau → Prüfung“, starten, wartet auf dich, „Als bestanden weiter“, Ergebnis, Protokoll');
   assert.equal((await app.apiOk('GET', '/api/settings')).defaultProvider, 'demo', 'the flow chats start on the demo agent');
   await page.getByRole('tab', { name: /Board/ }).click();
   await view.waitFor();
@@ -346,7 +346,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await snap('h-flow-waiting');
   await bar.locator('.flow-state').click();
   const pop = page.getByRole('dialog', { name: 'Wartet auf dich' });
-  await pop.getByRole('button', { name: 'Weiter als PASS' }).click();
+  await pop.getByRole('button', { name: /Als bestanden weiter/ }).click();
   await eventually(async () => (await app.readText(resultNode.file)).includes('Demo-Agent'), 20_000, 'result note has the answer');
   await bar.locator('.flow-state', { hasText: 'fertig' }).waitFor({ timeout: 20_000 });
   assert.equal((await app.apiOk('GET', `/api/flows/waiting?canvas=${encodeURIComponent(BOARD)}&groupId=${flowGroup.id}`)).length, 0);

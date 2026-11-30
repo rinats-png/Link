@@ -8,6 +8,7 @@ import { formatShortcut } from '../lib/commands';
 import { displayName } from '../lib/paths';
 import { useShallow } from 'zustand/react/shallow';
 import { useChats } from '../store/chats';
+import { changesLabel } from '../views/chat/util';
 import { openWaitingFlow, useWaitingFlows, waitingFlowLine } from '../canvas/flow/state';
 import { finishedLine, folderOf, plainLine, sameNames, useShellActivity, waitingLine } from './inbox';
 import { formatAge, openPalette, openSettings, useNow, useShell } from './shell';
@@ -74,8 +75,8 @@ export function SidebarFoot() {
   const twins = sameNames(all);
   const changed = useChats(
     useShallow((s) => {
-      const out: Record<string, number> = {};
-      for (const it of finishedShown) out[it.path] = s.byPath[it.path]?.chat?.messages.at(-1)?.changes?.files.length ?? 0;
+      const out: Record<string, string> = {};
+      for (const it of finishedShown) out[it.path] = changesLabel(s.byPath[it.path]?.chat?.messages.at(-1)?.changes?.files ?? []);
       return out;
     }),
   );

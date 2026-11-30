@@ -1,5 +1,6 @@
-// Start view: every tile leads to something usable with one click (a focused input, an open start field, the link
-// dialog); the KIs show whether they are ready; "Erste Schritte" ticks itself off and goes away when all are done.
+// Start view: a task typed into its field becomes a chat and is sent; every tile leads to something usable with one
+// click (a focused input, an open start field, the link dialog); the KIs show whether they are ready; "Erste Schritte"
+// is one line that counts, unfolds on a click, ticks itself off and goes away when all are done.
 import assert from 'node:assert/strict';
 import { eventually, scenario, tempDir } from './harness.mjs';
 
@@ -23,16 +24,23 @@ await scenario('start', async ({ app, browser, step }) => {
       inNode: !!document.activeElement?.closest('.canvas-node'),
     }));
 
-  step('Startansicht: vier Einstiege, KIs mit Zustand, erste Schritte');
+  step('Startansicht: Aufgabenfeld, vier Einstiege, KIs mit Zustand, erste Schritte als eine Zeile');
   await start.getByRole('heading', { name: 'Was möchtest du tun?' }).waitFor();
-  for (const name of ['Mit einem Agenten arbeiten', 'Mehrere Agenten nebeneinander', 'Zwei Agenten im Wechsel', 'Eigenen Ordner verknüpfen']) await tile(name).waitFor();
+  const NAMES = ['Einem Agenten schreiben', 'Zwei Agenten nebeneinander', 'Zwei Agenten im Wechsel', 'Eigenen Ordner verknüpfen'];
+  for (const name of NAMES) await tile(name).waitFor();
+  // The field says what a new chat will use; the steps in the sidebar are folded and carry the same names as the tiles.
+  await start.getByText('Demo · Schnell · Änderungen erlaubt').waitFor();
+  assert.equal(await steps.locator('.first-step').count(), 0, 'steps folded');
+  await steps.getByRole('button', { name: /Erste Schritte/ }).first().click();
+  assert.deepEqual(await steps.locator('.first-step .foot-name').allInnerTexts(), NAMES);
+  await steps.getByRole('button', { name: /Erste Schritte/ }).first().click();
   const demo = start.getByRole('region', { name: 'KIs auf diesem Rechner' }).locator('[data-provider="demo"]');
   assert.match(await demo.innerText(), /bereit/);
   assert.match(await demo.innerText(), /für neue Chats/);
   assert.match(await steps.innerText(), /0 von 4/);
 
-  step('Mit einem Agenten arbeiten: Chat offen, Eingabe hat den Fokus, Vorschläge zeigen, was der Demo-Agent kann');
-  await tile('Mit einem Agenten arbeiten').click();
+  step('Einem Agenten schreiben: Chat offen, Eingabe hat den Fokus, Vorschläge zeigen, was der Demo-Agent kann');
+  await tile('Einem Agenten schreiben').click();
   await page.getByRole('tab', { name: /Chat/ }).waitFor();
   await eventually(async () => (await focused()).label === 'Nachricht', 3000, 'message box focused');
   await page.getByText('Demo · Schnell').first().waitFor();
@@ -43,9 +51,19 @@ await scenario('start', async ({ app, browser, step }) => {
   await page.getByText('Eine Frage an dich').waitFor({ timeout: 20_000 });
   await eventually(async () => /1 von 4/.test(await steps.innerText()), 3000, 'step "Einem Agenten schreiben" ticked');
 
-  step('Mehrere Agenten nebeneinander: Canvas mit zwei Chats, das erste Eingabefeld hat den Fokus');
+  step('Aufgabenfeld: Enter legt einen Chat an, öffnet ihn und sendet die Aufgabe');
   await home();
-  await tile('Mehrere Agenten nebeneinander').click();
+  const task = start.getByRole('textbox', { name: 'Aufgabe für einen neuen Chat' });
+  await task.fill('Sieh dich kurz um.');
+  await task.press('Enter');
+  await page.getByRole('tab', { name: /Chat 2/ }).waitFor();
+  const sent = await app.waitChat('Chat 2.chat', (c) => c.messages.some((m) => m.role === 'user'), 'task sent');
+  assert.equal(sent.messages.find((m) => m.role === 'user').text, 'Sieh dich kurz um.');
+  assert.equal(sent.provider, 'demo');
+
+  step('Zwei Agenten nebeneinander: Canvas mit zwei Chats, das erste Eingabefeld hat den Fokus');
+  await home();
+  await tile('Zwei Agenten nebeneinander').click();
   await page.getByRole('tab', { name: /Nebeneinander/ }).waitFor();
   await page.locator('.canvas-node').nth(1).waitFor();
   assert.equal(await page.locator('.canvas-node').count(), 2);
@@ -55,17 +73,22 @@ await scenario('start', async ({ app, browser, step }) => {
     return f.label === 'Nachricht' && f.inNode;
   }, 5000, 'input of the first chat focused');
 
-  step('Zwei Agenten im Wechsel: Vorlage angelegt, Startfeld offen und fokussiert, Autor beginnt');
+  step('Zwei Agenten im Wechsel: Vorlage angelegt, Startfeld offen und fokussiert, eine Rolle des Flows beginnt');
   await home();
   await tile('Zwei Agenten im Wechsel').click();
   await page.getByRole('tab', { name: /Im Wechsel/ }).waitFor();
   const field = page.getByRole('textbox', { name: 'Womit soll der Flow starten?' });
   await field.waitFor();
   await eventually(async () => (await focused()).id.startsWith('flow-start-'), 5000, 'start field focused');
-  await page.locator('.flow-goes', { hasText: 'geht an: Autor' }).waitFor();
   const canvas = await app.readJson('Im Wechsel/Im Wechsel.canvas');
   assert.ok(canvas.nodes.some((n) => n.type === 'group' && n.flow), 'flow frame');
-  assert.equal(canvas.nodes.filter((n) => n.type === 'file' && n.file.endsWith('.chat')).length, 2);
+  // The roles are named by the template (they have been renamed before): read them from the flow that was made.
+  const roles = canvas.nodes.filter((n) => n.type === 'file' && n.file.endsWith('.chat')).map((n) => n.file.split('/').pop().replace(/\.chat$/, ''));
+  assert.equal(roles.length, 2);
+  const goes = page.locator('.flow-goes');
+  await eventually(async () => /^geht an: \S/.test(await goes.innerText()), 5000, 'start names where it goes');
+  const goesTo = (await goes.innerText()).replace(/^geht an: /, '');
+  assert.ok(roles.includes(goesTo), `the start goes to one role of the flow (${roles.join(', ')}), got „${goesTo}“`);
   await page.keyboard.press('Escape');
 
   step('Eigenen Ordner verknüpfen: Name, dann Ordner wählen; danach sind die ersten Schritte erledigt');

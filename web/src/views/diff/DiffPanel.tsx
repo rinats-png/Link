@@ -488,7 +488,7 @@ export function DiffPanel() {
             <nav className="dv-side">
               <div className="dv-side-head">
                 <span>{plural(data.files.length, 'Datei', 'Dateien')}</span>
-                <Stat added={total[0]} removed={total[1]} />
+                {total[0] || total[1] ? <Stat added={total[0]} removed={total[1]} /> : null}
               </div>
               <FileList />
             </nav>

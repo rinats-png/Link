@@ -26,12 +26,12 @@ export function sameNames(items: ActivityItem[]): Set<string> {
 /** The folder a chat sits in, as its name ("" for the vault's top level). */
 export const folderOf = (path: string) => basename(dirname(path));
 
-/** Second line of a finished chat: "fertig · 1 Datei geändert", "Fehler · …", "gestoppt". `changed`: files its last turn changed, if known. */
-export function finishedLine(item: ActivityItem, changed?: number): string {
+/** Second line of a finished chat: "fertig · 1 Datei geändert", "Fehler · …", "gestoppt". `changed`: what its last turn changed ("1 Datei angelegt"), if known. */
+export function finishedLine(item: ActivityItem, changed?: string): string {
   const line = plainLine(item.line);
   if (item.status === 'error') return line ? `Fehler · ${line}` : 'Fehler';
   if (item.status === 'stopped') return 'gestoppt';
-  if (changed) return `fertig · ${changed} ${changed === 1 ? 'Datei' : 'Dateien'} geändert`;
+  if (changed) return `fertig · ${changed}`;
   return line ? `fertig · ${line}` : 'fertig';
 }
 
