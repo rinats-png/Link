@@ -6,7 +6,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { RemoteInfo } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
-import { addUpgradeCheck, setRemoteAccess } from '../security';
+import { addUpgradeCheck, callerOf, setCaller, setRemoteAccess } from '../security';
 import {
   COOKIE,
   DeviceStore,
@@ -60,24 +60,35 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
       deviceSockets.delete(dev);
     }
   };
+  // Unpaired, expired or pushed out by a ninth device: whatever the reason, its open connections end with it.
+  store.onDrop = (id) => dropDeviceSockets(id);
+  const tiny = express.json({ limit: 1024, inflate: false, type: () => true });
 
   const devices = new WeakMap<Request, DeviceRecord>();
 
   // ───── the gate: first in the stack, before every route and before express.static ─────
   const front = (req: Request, res: Response, next: NextFunction): void => {
-    const verdict = authorize(req, store);
+    const verdict = authorize(req, store, ctx.auth);
     if (!verdict.ok) {
       const isPage = (req.method === 'GET' || req.method === 'HEAD') && !/^\/(api|vault-raw|ws)(\/|$)/i.test(req.path);
       if (verdict.kind === 'pair' && isPage) {
         res.redirect(302, '/pair');
         return;
       }
-      res.status(verdict.status).json({ error: verdict.error, ...(verdict.kind === 'pair' ? { pair: true } : {}) });
+      res.status(verdict.status).json({ error: verdict.error, ...(verdict.kind === 'pair' ? { pair: true } : {}), ...(verdict.kind === 'login' ? { login: true } : {}) });
       return;
     }
-    // The pairing call is open to everyone on the network: it takes six digits, nothing bigger.
-    if (req.method === 'POST' && /^\/api\/remote\/pair\/?$/i.test(req.path) && Number(req.headers['content-length'] ?? 0) > 1024) {
-      res.status(413).json({ error: 'Anfrage zu groß' });
+    if (verdict.caller) setCaller(req, verdict.caller);
+    // The pairing call is open to everyone on the network: it takes six digits, nothing bigger. The body is read
+    // here, with its own limit and without unpacking, so neither chunked nor compressed bodies get past it.
+    if (req.method === 'POST' && /^\/api\/remote\/pair\/?$/i.test(req.path)) {
+      tiny(req, res, (err?: unknown) => {
+        if (!err) return next();
+        const type = (err as { type?: string }).type;
+        if (type === 'entity.too.large') res.status(413).json({ error: 'Anfrage zu groß' });
+        else if (type === 'encoding.unsupported') res.status(415).json({ error: 'Komprimierte Anfragen werden nicht angenommen' });
+        else res.status(400).json({ error: 'Ungültige Anfrage' });
+      });
       return;
     }
     if (verdict.device) {
@@ -107,10 +118,12 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
         if (key in body && JSON.stringify(body[key]) !== JSON.stringify(now[key])) return 'Diese Einstellung lässt sich nur am Rechner ändern.';
       return null;
     }
-    if ('permission' in body) {
+    if ('permission' in body || 'provider' in body) {
       if (typeof body.path !== 'string') return null; // the route answers 400
       const chat = await ctx.chats.read(body.path);
-      if (!permissionNotRaised(chat.permission, body.permission)) return 'Die Rechte eines Chats lassen sich vom Handy aus nur verringern.';
+      if ('permission' in body && !permissionNotRaised(chat.permission, body.permission)) return 'Die Rechte eines Chats lassen sich vom Handy aus nur verringern.';
+      // Another KI enforces the rights in another way: that choice stays at the computer, like the default one.
+      if ('provider' in body && body.provider !== chat.provider) return 'Die KI eines Chats lässt sich nur am Rechner ändern.';
     }
     return null;
   };
@@ -123,13 +136,15 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   if (!stack || !layer) throw new Error('[remote] cannot place the access gate in front of the routes');
   stack.unshift(layer);
 
+  // "The computer" is the window that showed this server's secret — not any local program, and not an agent's token.
+  const isWindow = (req: Request) => callerOf(req)?.kind === 'window';
   const loopbackOnly = (req: Request) => {
-    if (!clientIsLoopback(req)) throw new HttpError(403, 'Das geht nur am Rechner selbst.');
+    if (!isWindow(req)) throw new HttpError(403, 'Das geht nur am Rechner selbst.');
   };
 
   const info = (req: Request): RemoteInfoPlus => {
     const out: RemoteInfoPlus = { enabled: store.enabled, urls: store.enabled ? (listeners?.urls() ?? []) : [] };
-    if (clientIsLoopback(req)) {
+    if (isWindow(req)) {
       if (store.enabled) {
         const c = codes.current();
         out.code = c.code;
@@ -148,7 +163,10 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     await listeners.sync();
     clearInterval(timer);
     // Notice a changed network (Wi-Fi switch, VPN up) without switching remote access off and on.
-    timer = setInterval(() => void listeners?.sync().catch(() => undefined), SYNC_EVERY_MS);
+    timer = setInterval(() => {
+      store.expire();
+      void listeners?.sync().catch(() => undefined);
+    }, SYNC_EVERY_MS);
     timer.unref();
   };
 
@@ -220,7 +238,6 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     loopbackOnly(req);
     const id = typeof req.query.id === 'string' ? req.query.id : '';
     if (!store.remove(id)) throw new HttpError(404, 'Gerät nicht gefunden');
-    dropDeviceSockets(id);
     res.json(info(req));
   });
 
@@ -228,8 +245,9 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   const checkUpgrade = (req: IncomingMessage) => {
     // Anything but this computer may open the event channel and nothing else (no terminal, whatever the spelling).
     if (!clientIsLoopback(req) && !wsAllowedForDevice(req.url ?? '/')) return { status: 403, reason: 'Das gibt es nur am Rechner.' };
-    const v = authorize(req, store);
+    const v = authorize(req, store, ctx.auth);
     if (!v.ok) return { status: v.status, reason: v.error };
+    if (v.caller) setCaller(req, v.caller);
     if (v.device) {
       const set = deviceSockets.get(v.device.id) ?? new Set<Socket>();
       deviceSockets.set(v.device.id, set);

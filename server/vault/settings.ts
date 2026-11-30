@@ -7,7 +7,7 @@ import { readJson, withLock, writeJson } from './fsutil';
 const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
 const THEMES: Settings['theme'][] = ['dark', 'light', 'system'];
 
-/** `<vault>/.tessera/settings.json`, merged over DEFAULT_SETTINGS. */
+/** `<appDir>/settings.json`, merged over DEFAULT_SETTINGS. */
 export class SettingsStore {
   private current: Settings = { ...DEFAULT_SETTINGS };
   private file: string;

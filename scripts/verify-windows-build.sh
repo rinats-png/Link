@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the Windows build in dist/windows/ (from scripts/build-windows.sh) without running it:
 # checksums, PE format and architecture, embedded resources (icon, version info, product name), the installer's
-# content (unpacked and compared with a whitelist), node-pty for win32-x64, secrets and developer paths.
+# content (unpacked and compared with a whitelist), the SBOM against that content, node-pty for win32-x64, secrets
+# and developer paths.
 #   scripts/verify-windows-build.sh [dist/windows]
 set -uo pipefail
 
@@ -76,6 +77,16 @@ check "node_modules nur @anthropic-ai und node-pty ($MODULES)" bash -c "[ -z \"\
 check "keine eingebetteten Claude-Binärdateien des SDK" bash -c "! ls '$UNPACKED/node_modules/@anthropic-ai' | grep -q 'claude-agent-sdk-'"
 APP_BYTES=$(du -sb "$APP" | cut -f1)
 echo "  info  entpackte App: $((APP_BYTES / 1024 / 1024)) MB"
+
+section "Stückliste (SBOM.json) gegen den Inhalt des Pakets"
+# Every shipped node_modules package is listed; Electron and the main bundled packages have the right versions.
+if node "$ROOT/scripts/build-windows-report.mjs" verify "$OUT/SBOM.json" "$APP" > "$WORK/sbom-check.txt" && [ -s "$WORK/sbom-check.txt" ]; then
+  while IFS=$'\t' read -r state text; do
+    if [ "$state" = ok ]; then ok "$text"; else bad "$text"; fi
+  done < "$WORK/sbom-check.txt"
+else
+  bad "Stückliste ließ sich nicht gegen das Paket prüfen"
+fi
 
 section "node-pty für Windows x64"
 PTY="$UNPACKED/node_modules/node-pty"

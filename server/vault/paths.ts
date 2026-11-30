@@ -24,6 +24,8 @@ export function normalizeVaultPath(input: unknown): string {
     if (seg === '' || seg === '.') continue;
     if (seg === '..') throw new HttpError(400, 'Pfad verlässt die Vault');
     if (isHiddenName(seg)) throw new HttpError(400, 'Versteckter Pfad nicht erlaubt');
+    // On Windows "datei.md:name" opens a hidden data stream of the file, and names lose trailing dots and spaces.
+    if (process.platform === 'win32' && (seg.includes(':') || /[. ]$/.test(seg))) throw new HttpError(400, 'Ungültiger Pfad');
     parts.push(seg);
   }
   return parts.join('/');
@@ -48,6 +50,8 @@ export async function resolveInVault(root: string, vaultPath: string): Promise<s
     try {
       const real = await fs.realpath(probe);
       if (!isInside(realRoot, real)) throw new HttpError(403, 'Pfad zeigt aus der Vault heraus');
+      // The name was checked above; what counts is where it leads (a link or a short name may end in `.tessera` or `.git`).
+      if (path.relative(realRoot, real).split(path.sep).some((seg) => seg && isHiddenName(seg))) throw new HttpError(403, 'Versteckter Pfad nicht erlaubt');
       return abs;
     } catch (err) {
       if (err instanceof HttpError) throw err;

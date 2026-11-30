@@ -6,7 +6,12 @@ import { corruptText, type Health } from '../health';
 import { readJson, withLock, writeJson } from './fsutil';
 import { dirnameOf, isSameOrBelow, normalizeVaultPath } from './paths';
 
-/** Vault folders linked to a working directory. Stored in `<vault>/.tessera/projects.json`. */
+const isInside = (root: string, target: string): boolean => {
+  const rel = path.relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+/** Vault folders linked to a working directory. Stored in `<appDir>/projects.json`. */
 export class ProjectStore {
   private links: ProjectLink[] = [];
   private file: string;
@@ -15,6 +20,8 @@ export class ProjectStore {
     appDir: string,
     private vaultRoot: string,
     private health?: Health,
+    /** Folders no agent may work in or above (the app data): a link there is refused. */
+    private reserved: string[] = [],
   ) {
     this.file = path.join(appDir, 'projects.json');
   }
@@ -27,7 +34,12 @@ export class ProjectStore {
           corruptText('Projekt-Verknüpfungen (projects.json)', backup, 'Agenten arbeiten bis zur Reparatur im Vault-Ordner statt im verknüpften Arbeitsordner.'),
         ),
     });
-    this.links = Array.isArray(raw) ? raw.filter((l) => l && typeof l.folder === 'string' && typeof l.workdir === 'string') : [];
+    this.links = Array.isArray(raw) ? raw.filter((l) => l && typeof l.folder === 'string' && typeof l.workdir === 'string' && !this.isReserved(l.workdir)) : [];
+  }
+
+  private isReserved(workdir: string): boolean {
+    const w = path.resolve(workdir);
+    return this.reserved.some((r) => isInside(w, r) || isInside(r, w));
   }
 
   list(): ProjectLink[] {
@@ -47,6 +59,7 @@ export class ProjectStore {
     const workdir = path.resolve(input.workdir);
     const wst = await fs.stat(workdir).catch(() => null);
     if (!wst?.isDirectory()) throw new HttpError(400, 'Arbeitsordner existiert nicht');
+    if (this.isReserved(await fs.realpath(workdir))) throw new HttpError(400, 'Dieser Ordner enthält die App-Daten von Aether und kann kein Arbeitsordner sein');
     const link: ProjectLink = { folder, workdir };
     if (typeof input.color === 'string' && input.color) link.color = input.color;
     this.links = [...this.links.filter((l) => l.folder !== folder), link];

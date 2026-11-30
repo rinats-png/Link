@@ -14,6 +14,8 @@
 //       or critical advisory or the audit could not run; TESSERA_BUILD_ALLOW_VULNERABILITIES=1 lets the build go on
 //   node scripts/build-windows-report.mjs report <dist/windows> <version> <start ISO> <seconds> [audit.json]
 //       writes BUILD-REPORT.json: tools with versions, Electron, git commit, timing, audit, files with size and SHA-256
+//   node scripts/build-windows-report.mjs verify <SBOM.json> <unpacked app dir>
+//       for scripts/verify-windows-build.sh: compares the SBOM with the package, one line "ok|bad<TAB>text" per check
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -21,8 +23,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const readJson = (file) => JSON.parse(fs.readFileSync(path.resolve(root, file), 'utf8'));
-const pkgVersion = (name) => readJson(path.join('node_modules', name, 'package.json')).version;
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+/** A file of the repository, whatever the working directory. */
+const rootJson = (...rel) => readJson(path.join(root, ...rel));
+const pkgVersion = (name) => rootJson('node_modules', name, 'package.json').version;
 const [mode, ...args] = process.argv.slice(2);
 const PATH_PROP = 'cdx:npm:package:path';
 const prop = (c, name) => c.properties?.find((x) => x.name === name)?.value;
@@ -61,14 +65,14 @@ function installedPackages(dir, prefix = 'node_modules') {
 }
 
 if (mode === 'lock') {
-  const lockFile = readJson('package-lock.json');
-  const lock = lockFile.packages;
-  const manifest = readJson('package.json');
+  const lock = rootJson('package-lock.json').packages;
+  const manifest = rootJson('package.json');
+  const sorted = (deps) => JSON.stringify(Object.entries(deps ?? {}).sort());
   if (!fs.existsSync(path.join(root, 'node_modules/.package-lock.json'))) fail('node_modules stammt nicht aus einer npm-Installation (node_modules/.package-lock.json fehlt): npm ci ausführen.');
-  const installed = readJson('node_modules/.package-lock.json').packages;
+  const installed = rootJson('node_modules/.package-lock.json').packages;
   const problems = [];
   for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
-    if (JSON.stringify(manifest[field] ?? {}) !== JSON.stringify(lock['']?.[field] ?? {})) problems.push(`package.json und package-lock.json nennen verschiedene ${field}`);
+    if (sorted(manifest[field]) !== sorted(lock['']?.[field])) problems.push(`package.json und package-lock.json nennen verschiedene ${field}`);
   }
   for (const [dir, have] of Object.entries(installed)) {
     const want = lock[dir];
@@ -80,11 +84,11 @@ if (mode === 'lock') {
     else if (want.resolved !== have.resolved || want.integrity !== have.integrity) problems.push(`${dir}: Quelle oder Prüfsumme weicht vom Lockfile ab`);
     let onDisk = null;
     try {
-      onDisk = readJson(path.join(dir, 'package.json')).version;
+      onDisk = rootJson(dir, 'package.json').version;
     } catch {
       /* reported below */
     }
-    if (onDisk !== want.version) problems.push(`${dir}: auf der Platte ${onDisk ?? 'nicht lesbar'}, Lockfile ${want.version}`);
+    if (onDisk !== have.version) problems.push(`${dir}: auf der Platte ${onDisk ?? 'nicht lesbar'}, von npm installiert wurde ${have.version}`);
   }
   // Optional packages of other platforms (esbuild, the SDK's binaries …) are rightly absent.
   for (const [dir, want] of Object.entries(lock)) if (dir && !installed[dir] && !want.optional) problems.push(`${dir}: fehlt (Lockfile ${want.version})`);
@@ -123,7 +127,7 @@ if (mode === 'lock') {
     if (!known.has(dir)) fail(`${dir} wird ausgeliefert (${how}), fehlt aber in der npm-Stückliste — ist node_modules vollständig installiert?`);
     shipped.set(dir, [...new Set([...(shipped.get(dir) ?? []), how])]);
   };
-  const meta = (file, hint) => (fs.existsSync(path.join(root, file)) ? readJson(file) : fail(`${file} fehlt: zuerst ${hint}`));
+  const meta = (file, hint) => (fs.existsSync(path.join(root, file)) ? rootJson(file) : fail(`${file} fehlt: zuerst ${hint}`));
 
   for (const file of Object.keys(meta('dist/meta/server.json', 'npm run build:server').inputs)) add(packageDir(file), 'server-bundle');
   for (const dir of meta('dist/meta/web.json', 'node scripts/build-windows-report.mjs web').packages) add(dir, 'web-bundle');
@@ -135,6 +139,7 @@ if (mode === 'lock') {
     outdir: 'dist/meta/desktop',
     bundle: true,
     platform: 'node',
+    format: 'esm',
     tsconfig: 'desktop/tsconfig.json',
     external: ['electron'],
     write: false,
@@ -147,7 +152,7 @@ if (mode === 'lock') {
   if (!packaged.length) fail(`Keine Pakete in ${modulesDir} — ist das Paket gebaut?`);
   for (const dir of packaged) {
     add(dir, 'node_modules');
-    const inPackage = JSON.parse(fs.readFileSync(path.join(path.dirname(modulesDir), dir, 'package.json'), 'utf8')).version;
+    const inPackage = readJson(path.join(path.dirname(modulesDir), dir, 'package.json')).version;
     if (inPackage !== known.get(dir).version) fail(`${dir}: im Paket liegt ${inPackage}, installiert ist ${known.get(dir).version}`);
   }
   add('node_modules/electron', 'runtime');
@@ -155,7 +160,7 @@ if (mode === 'lock') {
   bom.components = [...shipped.keys()].sort().map((dir) => {
     const c = { ...known.get(dir), scope: 'required' };
     c.properties = [...(c.properties ?? []).filter((p) => p.name !== 'cdx:npm:package:development'), { name: 'aether:shipped-as', value: shipped.get(dir).join(', ') }];
-    if (!c.licenses?.length) c.licenses = [{ license: { name: String(readJson(path.join(dir, 'package.json')).license ?? 'nicht angegeben') } }];
+    if (!c.licenses?.length) c.licenses = [{ license: { name: String(rootJson(dir, 'package.json').license ?? 'nicht angegeben') } }];
     if (dir === 'node_modules/electron') Object.assign(c, { type: 'framework', description: 'Laufzeit der Desktop-App (Chromium + Node.js), als Aether.exe mitgeliefert' });
     return c;
   });
@@ -187,6 +192,8 @@ if (mode === 'lock') {
     checkedAt: new Date().toISOString(),
     shippedPackages: shipped.size,
     status: 'ok',
+    // npm's own totals for the whole installed tree, build tools included (it counts every package an advisory reaches)
+    npmTotals: usable ? (audit.metadata?.vulnerabilities ?? null) : null,
     shipped: { counts: counts(), findings: [] },
     notShipped: { counts: counts(), packages: [] },
   };
@@ -229,7 +236,8 @@ if (mode === 'lock') {
     if (allowed) {
       console.log(`  WARNUNG, bewusst übergangen (TESSERA_BUILD_ALLOW_VULNERABILITIES=1): ${why}`);
     } else {
-      console.error(`\nFEHLER: ${why}\n  Beheben: betroffene Pakete aktualisieren (npm update <paket>, Lockfile einchecken) und neu bauen.\n  Bewusst übergehen: TESSERA_BUILD_ALLOW_VULNERABILITIES=1 — steht dann in BUILD-REPORT.json.`);
+      const fix = usable ? 'betroffene Pakete aktualisieren (npm update <paket>, Lockfile einchecken) und neu bauen' : 'Netzzugang zur npm-Registry herstellen und neu bauen';
+      console.error(`\nFEHLER: ${why}\n  Beheben: ${fix}.\n  Bewusst übergehen: TESSERA_BUILD_ALLOW_VULNERABILITIES=1 — steht dann in BUILD-REPORT.json.`);
       process.exit(3);
     }
   }
@@ -277,7 +285,32 @@ if (mode === 'lock') {
   };
   fs.writeFileSync(path.join(outDir, 'BUILD-REPORT.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(`BUILD-REPORT.json: ${files.length} Dateien`);
+} else if (mode === 'verify') {
+  const [sbomFile, appDir] = args;
+  const components = readJson(sbomFile).components;
+  const version = (name) => components.find((c) => c.name === name)?.version;
+  const say = (ok, text) => console.log(`${ok ? 'ok' : 'bad'}\t${text}`);
+  const unpacked = path.join(appDir, 'resources/app.asar.unpacked');
+
+  const packaged = installedPackages(path.join(unpacked, 'node_modules')).map((dir) => readJson(path.join(unpacked, dir, 'package.json')));
+  const unlisted = packaged.filter((p) => !components.some((c) => c.name === p.name && c.version === p.version)).map((p) => `${p.name}@${p.version}`);
+  say(packaged.length > 0 && !unlisted.length, unlisted.length ? `in node_modules, aber nicht in der Stückliste: ${unlisted.join(', ')}` : `jedes Paket aus node_modules steht mit seiner Version in der Stückliste (${packaged.length})`);
+
+  const electron = version('electron');
+  say(Boolean(electron) && fs.readFileSync(path.join(appDir, 'Aether.exe')).includes(`Electron/${electron}`), `Electron ${electron ?? 'fehlt'} aus der Stückliste ist die Laufzeit in Aether.exe`);
+
+  const lock = rootJson('package-lock.json').packages;
+  for (const name of ['express', 'ws', 'chokidar', 'react', 'react-dom', 'marked', 'dompurify']) {
+    say(Boolean(version(name)) && version(name) === lock[`node_modules/${name}`]?.version, `${name} ${version(name) ?? 'fehlt'} steht in der Stückliste wie im Lockfile (${lock[`node_modules/${name}`]?.version})`);
+  }
+  // Two bundled packages carry their version in their code: the bundle must hold the one the SBOM names.
+  const assets = path.join(unpacked, 'dist/web/assets');
+  const web = fs.readdirSync(assets).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(assets, f), 'utf8')).join('\n');
+  for (const name of ['react-dom', 'dompurify']) {
+    const v = version(name) ?? '';
+    say(Boolean(v) && new RegExp(`version\\s*[:=]\\s*["'\`]${v.replace(/\./g, '\\.')}["'\`]`, 'i').test(web), `das Web-Bündel enthält ${name} ${v || 'fehlt'} wie in der Stückliste`);
+  }
 } else {
-  console.error('usage: build-windows-report.mjs lock|web|sbom|audit|report …');
+  console.error('usage: build-windows-report.mjs lock|web|sbom|audit|report|verify …');
   process.exit(2);
 }

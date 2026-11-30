@@ -36,6 +36,7 @@ type OrderMap = Record<string, string[]>;
 
 export interface VaultOptions {
   root: string;
+  /** `<vault>/.tessera`: trash and order. Content of the vault, no authority (see docs/MODULES.md). */
   appDir: string;
   bus?: Bus;
   /** Current settings, used for default chat contents. */
@@ -312,6 +313,9 @@ export class Vault {
     const meta = await readJson<TrashItem | null>(path.join(this.trashDir, `${trashId}.json`), null);
     const stored = path.join(this.trashDir, trashId);
     if (!meta || !(await exists(stored))) throw new HttpError(404, 'Nicht im Papierkorb');
+    // The record lies in the vault: it is read like a path from a client (no hidden name, nothing outside).
+    meta.path = normalizeVaultPath(meta.path);
+    if (!meta.path) throw new HttpError(400, 'Ungültiger Eintrag im Papierkorb');
     const folder = dirnameOf(meta.path);
     const folderAbs = await this.abs(folder);
     await fs.mkdir(folderAbs, { recursive: true });
@@ -427,6 +431,7 @@ export class Vault {
       const real = await fs.realpath(abs);
       const relToRoot = path.relative(realRoot, real);
       if (relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) return null;
+      if (relToRoot.split(path.sep).some((seg) => seg && isHiddenName(seg))) return null;
       return await fs.stat(abs);
     } catch {
       return null;

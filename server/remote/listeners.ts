@@ -62,6 +62,11 @@ export class LanListeners {
 
   private open(ip: string): Promise<void> {
     const server = http.createServer(this.app);
+    // Open to the whole network: a few phones need few connections, and none may keep one half open for long.
+    server.maxConnections = 64;
+    server.headersTimeout = 10_000;
+    server.requestTimeout = 120_000;
+    server.keepAliveTimeout = 5_000;
     const sockets = new Set<Socket>();
     server.on('connection', (s) => {
       sockets.add(s);

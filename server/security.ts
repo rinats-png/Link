@@ -1,6 +1,8 @@
-import type { IncomingMessage, Server } from 'node:http';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { IncomingHttpHeaders, IncomingMessage, Server } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 import os from 'node:os';
+import type { PermissionMode } from '@shared/types';
 
 /**
  * Tessera runs agents and (later) a terminal on the user's machine, so every request that can change
@@ -145,11 +147,18 @@ export function rawRefusal(req: IncomingMessage): string | null {
   return 'Fremde Seite';
 }
 
+/**
+ * Policy of the app's own pages (the same string in vite.config.ts). Beyond the frame rule it is the second layer
+ * behind the chat's sanitizer: embedded media, plugins and forms cannot reach a foreign address, whatever markup
+ * gets through. Pictures stay open: one from elsewhere loads only after the user's click (web/src/views/chat/markdown.tsx).
+ */
+export const APP_CSP = "frame-ancestors 'none'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
+
 /** Headers for the app's pages and /api (not /vault-raw, which sets its own CSP and must stay embeddable by the app). */
 export function appHeaders(req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (!isRawPath(req.path)) {
-    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', APP_CSP);
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
   }
@@ -161,3 +170,204 @@ export const isRawPath = (p: string) => p === '/vault-raw' || p.startsWith('/vau
 /** CSP of a card (`.html` from the vault): own opaque origin, scripts and forms, no network, no frames. */
 export const CARD_CSP =
   "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'";
+
+// ───────────────────────────── Who is asking? ─────────────────────────────
+
+/**
+ * Loopback alone proves nothing: every account and every program on this computer can connect to 127.0.0.1.
+ * So each server start makes a secret, and a local request to /api, /vault-raw or a WebSocket has to show it:
+ *
+ *  - the window (browser tab or desktop shell) holds it as an HttpOnly, SameSite=Strict cookie;
+ *  - an agent gets a token of its own for `tessera-ctl`: only the ctl routes, tied to the chat it runs in, never more
+ *    rights than that chat has, no terminal, no settings;
+ *  - a sandboxed card cannot send cookies, so its address carries a ticket for the files of its own folder.
+ *
+ * Paired devices are a separate matter (server/remote): they never come from loopback.
+ */
+export type Caller =
+  | { kind: 'window' }
+  | { kind: 'device'; id: string }
+  | { kind: 'agent'; grant: AgentGrant }
+  /** A card's own files, read through a ticket in the address. */
+  | { kind: 'ticket' };
+
+export interface AgentGrant {
+  /** Vault path of the chat the agent runs in (follows a rename). */
+  chat(): string;
+  /** Rights of that chat; nothing the agent does through the API may exceed them. */
+  permission(): PermissionMode;
+  /** Chats this agent created during the turn (it may set them up, nothing else's settings). */
+  created: Set<string>;
+}
+
+const callers = new WeakMap<IncomingMessage, Caller>();
+/** Who sent the request, as the gate (server/remote) decided. Undefined only where no gate ran (unit tests). */
+export const callerOf = (req: IncomingMessage): Caller | undefined => callers.get(req);
+export const setCaller = (req: IncomingMessage, caller: Caller): void => void callers.set(req, caller);
+
+export const PERMISSION_RANK: Record<PermissionMode, number> = { readonly: 0, ask: 1, edits: 2, full: 3 };
+
+export function readCookie(headers: IncomingHttpHeaders, name: string): string | null {
+  for (const part of String(headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+
+const digest = (s: string) => createHash('sha256').update(s).digest();
+const sameSecret = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
+
+/** Request path as Express routes it: dot segments resolved, slashes collapsed, lower case, no trailing slash. */
+export function routePath(url: string): string {
+  let p = '/';
+  try {
+    p = new URL(url.startsWith('/') ? `http://x${url}` : url, 'http://x').pathname;
+  } catch {
+    /* unreadable: treated as the root */
+  }
+  return p.replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1').toLowerCase();
+}
+
+const under = (p: string, prefix: string) => p === prefix || p.startsWith(prefix + '/');
+/** Everything that reads or changes something. The app's pages and assets are public code. */
+export const needsProof = (method: string, p: string): boolean =>
+  (method !== 'GET' && method !== 'HEAD') || under(p, '/api') || under(p, '/vault-raw') || under(p, '/ws');
+
+/** What `tessera-ctl` uses. The routes themselves bind each call to the agent's chat (see `Caller`). */
+const AGENT_ROUTES = new Set([
+  'GET /api/activity',
+  'GET /api/vault/tree',
+  'GET /api/vault/file',
+  'GET /api/chats/get',
+  'POST /api/vault/create',
+  'PATCH /api/chats/meta',
+  'POST /api/chats/send',
+  'POST /api/chats/stop',
+  'POST /api/canvas/place',
+  'POST /api/flows/start',
+]);
+
+const TICKET = /^~([0-9a-f]{32})$/;
+
+export type LocalVerdict = { ok: true; caller?: Caller } | { ok: false; status: number; error: string; login?: boolean };
+
+export class Auth {
+  private secret = randomBytes(32).toString('base64url');
+  private logins = new Set<string>();
+  private grants = new Map<string, AgentGrant>();
+
+  /** `port`: the cookie is named after it, because browsers share cookies between the ports of one host. */
+  constructor(private port: () => number) {}
+
+  get cookieName(): string {
+    return `aether_session_${this.port()}`;
+  }
+
+  /** `name=value` of the window cookie, for whoever started this server in-process or as its child (desktop shell, tests). */
+  windowCookie(): string {
+    return `${this.cookieName}=${this.secret}`;
+  }
+
+  setCookieHeader(): string {
+    return `${this.windowCookie()}; HttpOnly; SameSite=Strict; Path=/`;
+  }
+
+  isWindow(headers: IncomingHttpHeaders): boolean {
+    const got = readCookie(headers, this.cookieName);
+    return got !== null && sameSecret(got, this.secret);
+  }
+
+  /** A token for the sign-in address; it works once. */
+  newLogin(): string {
+    const token = randomBytes(24).toString('base64url');
+    this.logins.add(token);
+    return token;
+  }
+
+  redeemLogin(token: unknown): boolean {
+    return typeof token === 'string' && this.logins.delete(token);
+  }
+
+  /** Token for the agent of one turn; `revoke` when the turn ends. */
+  grantAgent(grant: Omit<AgentGrant, 'created'>): { token: string; revoke(): void } {
+    const token = randomBytes(32).toString('base64url');
+    const key = digest(token).toString('hex');
+    this.grants.set(key, { ...grant, created: new Set() });
+    return { token, revoke: () => void this.grants.delete(key) };
+  }
+
+  private agentOf(headers: IncomingHttpHeaders): AgentGrant | null {
+    const m = /^Bearer\s+([\w-]{20,})$/i.exec(String(headers.authorization ?? ''));
+    return m ? (this.grants.get(digest(m[1]!).toString('hex')) ?? null) : null;
+  }
+
+  /** Ticket for the files in and below a vault folder (handed to a card with its own address). */
+  rawTicket(folder: string): string {
+    return createHmac('sha256', this.secret).update(`raw\0${folder}`).digest('hex').slice(0, 32);
+  }
+
+  /** `/vault-raw/~<ticket>/<path>` → the vault path when the ticket belongs to a folder above the file, else null. */
+  ticketPath(url: string): string | null {
+    let segs: string[];
+    try {
+      segs = new URL(url.startsWith('/') ? `http://x${url}` : url, 'http://x').pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    } catch {
+      return null;
+    }
+    const m = segs.length > 2 && segs[0]!.toLowerCase() === 'vault-raw' ? TICKET.exec(segs[1]!) : null;
+    if (!m) return null;
+    const rest = segs.slice(2);
+    if (rest.some((x) => x === '..' || x.includes('/') || x.includes('\\'))) return null;
+    for (let i = rest.length - 1; i >= 0; i--) if (sameSecret(m[1]!, this.rawTicket(rest.slice(0, i).join('/')))) return rest.join('/');
+    return null;
+  }
+
+  /** Decides for a request made on this computer. */
+  checkLocal(req: { method?: string; url?: string; headers: IncomingHttpHeaders }): LocalVerdict {
+    const method = (req.method ?? 'GET').toUpperCase();
+    const p = routePath(req.url ?? '/');
+    if (this.isWindow(req.headers)) return { ok: true, caller: { kind: 'window' } };
+    if (!needsProof(method, p)) return { ok: true };
+    const grant = this.agentOf(req.headers);
+    if (grant) {
+      if (AGENT_ROUTES.has(`${method} ${p}`)) return { ok: true, caller: { kind: 'agent', grant } };
+      return { ok: false, status: 403, error: 'Das geht mit dem Zugang eines Agenten nicht.' };
+    }
+    if (method === 'GET' && under(p, '/vault-raw') && this.ticketPath(req.url ?? '/')) return { ok: true, caller: { kind: 'ticket' } };
+    return { ok: false, status: 401, error: 'Nicht angemeldet. Öffne die Adresse, die beim Start im Terminal steht.', login: true };
+  }
+}
+
+/** Removes a leading ticket segment from a `/vault-raw` path (the gate has checked it). */
+export const stripTicket = (segments: string[]): string[] => (segments.length > 1 && TICKET.test(segments[0]!) ? segments.slice(1) : segments);
+
+const page = (title: string, body: string) =>
+  `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
+  `<style>body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:18vh auto;padding:0 1.5rem;color:#e9ece6;background:#101615}h1{font-size:1.25rem}p{color:#b9c2bc}</style></head>` +
+  `<body><h1>${title}</h1>${body}</body></html>`;
+
+/**
+ * `GET /auth?token=…`: the address printed at the start. A valid token (it works once) sets the window cookie and
+ * leads on to the app; anything else explains where to find the address.
+ */
+export function loginRoute(auth: Auth, onUsed: () => void) {
+  return (req: Request, res: Response): void => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    if (auth.redeemLogin(req.query.token)) {
+      res.setHeader('Set-Cookie', auth.setCookieHeader());
+      res.redirect(302, '/');
+      onUsed();
+      return;
+    }
+    if (auth.isWindow(req.headers)) {
+      res.redirect(302, '/');
+      return;
+    }
+    res
+      .status(401)
+      .type('html')
+      .send(page('Anmeldung nötig', '<p>Diese Adresse gilt nur mit dem einmaligen Schlüssel, den Aether beim Start im Terminal ausgibt. Öffne die Adresse von dort (sie beginnt mit <code>/auth?token=</code>).</p><p>Nach einem Neustart des Servers gilt ein neuer Schlüssel.</p>'));
+  };
+}

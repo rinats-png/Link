@@ -64,7 +64,7 @@ export function placeNode(canvas: CanvasFile, file: string, opts: PlaceOptions =
 const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const positive = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
 
-/** Card data lives in `.tessera/card-data/<sha1(path)>.json` as `{ path, data }`. */
+/** Card data lives in `<vault>/.tessera/card-data/<sha1(path)>.json` as `{ path, data }` — content of the vault, no authority. */
 export function cardDataFile(appDir: string, cardPath: string): string {
   return path.join(appDir, 'card-data', createHash('sha1').update(cardPath).digest('hex') + '.json');
 }
@@ -87,7 +87,7 @@ async function readCardData(ctx: ServerContext, file: string, cardPath?: string)
  * `inbox` while the card itself may save). Returns the stored data.
  */
 export function updateCardData(ctx: ServerContext, cardPath: string, mutate: (data: unknown) => unknown): Promise<unknown> {
-  const file = cardDataFile(ctx.config.appDir, cardPath);
+  const file = cardDataFile(ctx.config.vaultDir, cardPath);
   return withLock(file, async () => {
     const rec = await readCardData(ctx, file, cardPath);
     const data = mutate(rec?.data ?? null);
@@ -104,7 +104,7 @@ export function registerCards(app: Express, ctx: ServerContext): void {
 
   r.get('/cards/data', async (req, res) => {
     const p = normalizeVaultPath(requireString(req.query.path, 'path'));
-    const file = cardDataFile(config.appDir, p);
+    const file = cardDataFile(config.vaultDir, p);
     const rec = await withLock(file, () => readCardData(ctx, file, p));
     res.json({ data: rec?.data ?? null });
   });
@@ -145,7 +145,7 @@ export function registerCards(app: Express, ctx: ServerContext): void {
 
   // Card data follows its card when it (or a parent folder) is renamed/moved.
   bus.on('vault.moved', async ({ from, to }) => {
-    const dir = path.join(config.appDir, 'card-data');
+    const dir = path.join(config.vaultDir, 'card-data');
     const names = await fs.readdir(dir).catch(() => [] as string[]);
     for (const n of names) {
       if (!n.endsWith('.json')) continue;
@@ -154,7 +154,7 @@ export function registerCards(app: Express, ctx: ServerContext): void {
         const rec = await readCardData(ctx, file);
         const next = rec ? remapPath(rec.path, from, to) : null;
         if (!rec || next === null) return;
-        const target = cardDataFile(config.appDir, next);
+        const target = cardDataFile(config.vaultDir, next);
         await withLock(target, () => writeJson(target, { path: next, data: rec.data }));
         await fs.rm(file, { force: true });
       });

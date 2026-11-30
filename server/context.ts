@@ -7,6 +7,7 @@ import { SettingsStore } from './vault/settings';
 import { Vault } from './vault/vault';
 import type { AgentAnswer, Attachment, ChatFile, ChatMessage, ProviderInfo, RunStatus, SendResult } from '@shared/types';
 import { ChatRuntime } from './agents/runtime';
+import { Auth } from './security';
 
 /**
  * What every server module gets. Modules (agents, flows, cards, term) receive this in their
@@ -23,6 +24,13 @@ export interface ServerContext {
   bus: Bus;
   /** Notices for the user without an event of their own (GET /api/health). */
   health: Health;
+  /** The secret of this server start and the tokens made from it: who may call the API from this computer. */
+  auth: Auth;
+  /**
+   * Starts a flow run for a caller inside the server (schedules). Set by the flow engine; unlike a start from the
+   * window it does not confirm a flow that was changed outside the app.
+   */
+  startFlow?(canvas: string, groupId: string, text: string): Promise<{ runId: string }>;
   /** The only writer of `.chat` files: send, stop, read and mutate chats (server/agents). */
   chats: ChatService;
   /**
@@ -125,16 +133,16 @@ export async function runCloseHandlers(ctx: ServerContext, timeoutMs = CLOSE_TIM
   }
 }
 
-export async function createContext(config: Config): Promise<ServerContext> {
+export async function createContext(config: Config, health = new Health()): Promise<ServerContext> {
   const bus = new Bus();
   const hub = new Hub(config.version);
-  const health = new Health();
   const settings = new SettingsStore(config.appDir, health);
   await settings.load();
-  const projects = new ProjectStore(config.appDir, config.root, health);
+  const projects = new ProjectStore(config.appDir, config.root, health, [config.appDir]);
   await projects.load();
-  const vault = new Vault({ root: config.root, appDir: config.appDir, bus, settings: () => settings.get(), health });
-  const ctx = { config, vault, hub, projects, settings, bus, health } as ServerContext;
+  const vault = new Vault({ root: config.root, appDir: config.vaultDir, bus, settings: () => settings.get(), health });
+  const auth = new Auth(() => config.port);
+  const ctx = { config, vault, hub, projects, settings, bus, health, auth } as ServerContext;
   closers.set(ctx, []);
   ctx.onClose = (fn) => void closers.get(ctx)?.push(fn);
   ctx.chats = new ChatRuntime(ctx);

@@ -5,6 +5,7 @@ import type { Config } from '../config';
 import type { Health } from '../health';
 import { exists, renameRetrying, writeJson } from './fsutil';
 
+
 /**
  * One-time takeover of an old `<vault>/.tessera` folder. Until this version everything the app knew lived there,
  * inside the folder agents write to. Nothing in it can be told apart from something an agent wrote, so only what
@@ -18,6 +19,7 @@ import { exists, renameRetrying, writeJson } from './fsutil';
  */
 
 const MARKER = 'migrated.json';
+const NOTICE_DAYS = 7;
 /** What stays in `<vault>/.tessera`. */
 export const VAULT_CONTENT = ['trash', 'order.json', 'card-data'];
 
@@ -35,7 +37,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 export async function migrateLegacyAppData(config: Config, health: Health): Promise<void> {
   const marker = path.join(config.appDir, MARKER);
-  if (await exists(marker)) return;
+  if (await exists(marker)) {
+    // Notices live for one server run; this one matters, so it comes back for a week.
+    const m = await readJsonLoose(marker);
+    if (isObj(m) && typeof m.notice === 'string' && typeof m.at === 'number' && Date.now() - m.at < NOTICE_DAYS * 86_400_000) health.add('warn', m.notice, 'appdata-migrated');
+    return;
+  }
   const old = config.vaultDir;
   const names = (await fs.readdir(old).catch(() => [] as string[])).filter((n) => !VAULT_CONTENT.includes(n) && !n.startsWith('alt-'));
   const done = (extra: Record<string, unknown> = {}) => writeJson(marker, { at: Date.now(), from: old, ...extra });
@@ -77,7 +84,7 @@ export async function migrateLegacyAppData(config: Config, health: Health): Prom
   };
   if (await count('schedules.json')) dropped.push('Zeitpläne');
   if (await count('permission-rules.json')) dropped.push('„Immer erlauben“-Regeln');
-  if (await count('worktrees.json')) dropped.push('die Zuordnung eigener Kopien (Ordner und Zweige bleiben erhalten)');
+  if (await count('worktrees.json')) dropped.push(`die Zuordnung eigener Kopien (Ordner unter ${path.join(old, 'worktrees')} und Zweige bleiben erhalten)`);
   if (names.includes('skills')) dropped.push('eigene Skills');
   if (names.includes('checkpoints')) dropped.push('Schattenkopien früherer Züge');
   if (names.includes('flows')) dropped.push('laufende Flows und ihr Protokoll');
@@ -85,16 +92,15 @@ export async function migrateLegacyAppData(config: Config, health: Health): Prom
   // Out of the folder that stays in use, so nothing of it is ever read again.
   const aside = path.join(old, `alt-${new Date().toISOString().slice(0, 10)}`);
   await fs.mkdir(aside, { recursive: true });
-  for (const n of names) await renameRetrying(path.join(old, n), path.join(aside, n)).catch((err) => console.error(`[appdata] could not set ${n} aside:`, err));
+  // Own copies stay where git knows them (moving a worktree folder breaks its link to the repository).
+  for (const n of names.filter((x) => x !== 'worktrees')) await renameRetrying(path.join(old, n), path.join(aside, n)).catch((err) => console.error(`[appdata] could not set ${n} aside:`, err));
 
-  health.add(
-    'warn',
+  const notice =
     `Die App-Daten liegen jetzt außerhalb der Vault (${config.appDir}), wo Agenten sie nicht ändern können. ` +
       (taken.length ? `Übernommen: ${taken.join('; ')}. ` : '') +
       (dropped.length ? `Nicht übernommen, weil sie Rechte tragen und in der Vault von einem Agenten hätten geändert werden können: ${dropped.join(', ')}. ` : '') +
       'Chats behalten höchstens die Rechte der Vorgabe („Alles erlaubt“ bitte je Chat neu setzen); Flows laufen erst wieder von selbst, nachdem du sie einmal gestartet hast. ' +
-      `Die alten Dateien liegen in ${aside}.`,
-    'appdata-migrated',
-  );
-  await done({ taken, dropped, aside });
+    `Die alten Dateien liegen in ${aside}.`;
+  health.add('warn', notice, 'appdata-migrated');
+  await done({ taken, dropped, aside, notice });
 }

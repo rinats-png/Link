@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { readJson, writeJson } from '../vault/fsutil';
-import { refusalReason } from '../security';
+import { readCookie, refusalReason, type Auth, type Caller } from '../security';
+
+export { readCookie };
 
 /**
  * Access rules for remote devices (phones in the same network). Pure logic, no Express and no sockets, so the
@@ -60,14 +62,6 @@ export function clientIsLoopback(req: { headers: IncomingHttpHeaders; socket: { 
   const xff = req.headers['x-forwarded-for'];
   const last = (Array.isArray(xff) ? xff.join(',') : (xff ?? '')).split(',').pop()?.trim();
   return !last || isLoopbackAddress(last);
-}
-
-export function readCookie(headers: IncomingHttpHeaders, name: string): string | null {
-  for (const part of String(headers.cookie ?? '').split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
-  }
-  return null;
 }
 
 export const cookieHeader = (token: string) =>
@@ -145,6 +139,8 @@ export class DeviceStore {
   private devices: DeviceRecord[] = [];
   private saving: Promise<void> = Promise.resolve();
   private lastTouched = new Map<string, number>();
+  /** Called for every device that loses its place (expired, pushed out by a ninth one, unpaired): its sockets must go. */
+  onDrop?: (id: string) => void;
 
   constructor(
     private file: string,
@@ -170,13 +166,14 @@ export class DeviceStore {
     return [...this.devices].sort((a, b) => b.lastSeen - a.lastSeen);
   }
 
-  private expire(): void {
+  /** Forgets devices unused for 30 days. Runs with every lookup and on the remote module's timer. */
+  expire(): void {
     const t = this.now();
-    const kept = this.devices.filter((d) => t - d.lastSeen < DEVICE_TTL_MS);
-    if (kept.length !== this.devices.length) {
-      this.devices = kept;
-      void this.save();
-    }
+    const gone = this.devices.filter((d) => t - d.lastSeen >= DEVICE_TTL_MS);
+    if (!gone.length) return;
+    this.devices = this.devices.filter((d) => !gone.includes(d));
+    for (const d of gone) this.onDrop?.(d.id);
+    void this.save();
   }
 
   /** Looks the token up in constant time over all devices. */
@@ -209,6 +206,7 @@ export class DeviceStore {
     while (this.devices.length > MAX_DEVICES) {
       const oldest = this.devices.reduce((a, b) => (b.lastSeen < a.lastSeen ? b : a));
       this.devices = this.devices.filter((d) => d !== oldest);
+      this.onDrop?.(oldest.id);
     }
     void this.save();
     return rec;
@@ -218,6 +216,7 @@ export class DeviceStore {
     const before = this.devices.length;
     this.devices = this.devices.filter((d) => d.id !== id);
     if (this.devices.length === before) return false;
+    this.onDrop?.(id);
     void this.save();
     return true;
   }
@@ -251,7 +250,13 @@ export const permissionNotRaised = (current: unknown, next: unknown): boolean =>
   typeof next === 'string' && next in PERMISSION_RANK && typeof current === 'string' && current in PERMISSION_RANK && PERMISSION_RANK[next]! <= PERMISSION_RANK[current]!;
 
 /** Settings a paired device may not change: they widen what agents may do or start programs. */
-export const DEVICE_LOCKED_SETTINGS = ['defaultPermission', 'defaultProvider', 'routing', 'editor', 'maxConcurrentAgents'] as const;
+export const DEVICE_LOCKED_SETTINGS = ['defaultPermission', 'defaultProvider', 'defaultModel', 'routing', 'editor', 'maxConcurrentAgents'] as const;
+
+/**
+ * True for a name the file system (or Windows, which drops trailing dots and spaces) treats as a chat file.
+ * A paired device may not write, upload or rename into one: chat files are the server's.
+ */
+export const isChatName = (p: unknown): boolean => typeof p === 'string' && /\.chat$/i.test(p.replace(/\\/g, '/').replace(/[. ]+$/g, '').replace(/[. ]+(?=\/|$)/g, ''));
 
 /** Reachable without a paired device: the pairing page and what it needs. Nothing here reveals anything. */
 function isPublic(method: string, p: string): boolean {
@@ -280,8 +285,8 @@ export function deviceForbidden(method: string, url: string): string | null {
 }
 
 export type Verdict =
-  | { ok: true; device?: DeviceRecord }
-  | { ok: false; status: number; error: string; kind: 'pair' | 'forbidden' };
+  | { ok: true; device?: DeviceRecord; caller?: Caller }
+  | { ok: false; status: number; error: string; kind: 'pair' | 'forbidden' | 'login' };
 
 export interface AuthRequest {
   method?: string;
@@ -290,9 +295,17 @@ export interface AuthRequest {
   socket: { remoteAddress?: string };
 }
 
-/** Decides for any request (HTTP or WebSocket handshake): this computer, a paired device, or nobody. */
-export function authorize(req: AuthRequest, store: DeviceStore): Verdict {
-  if (clientIsLoopback(req)) return { ok: true };
+/**
+ * Decides for any request (HTTP or WebSocket handshake): this computer (which has to show the secret of this server
+ * start, see `Auth`), a paired device, or nobody. Without `auth` (pure tests of the device rules) loopback passes.
+ */
+export function authorize(req: AuthRequest, store: DeviceStore, auth?: Auth): Verdict {
+  if (clientIsLoopback(req)) {
+    if (!auth) return { ok: true };
+    const local = auth.checkLocal(req);
+    if (local.ok) return { ok: true, caller: local.caller };
+    return { ok: false, status: local.status, error: local.error, kind: local.login ? 'login' : 'forbidden' };
+  }
   if (!store.enabled) return { ok: false, status: 403, error: 'Fernzugriff ist ausgeschaltet.', kind: 'forbidden' };
   const hostProblem = refusalReason(req as IncomingMessage, { checkOrigin: false });
   if (hostProblem) return { ok: false, status: 403, error: `Abgelehnt: ${hostProblem}`, kind: 'forbidden' };
@@ -302,10 +315,12 @@ export function authorize(req: AuthRequest, store: DeviceStore): Verdict {
   const device = store.find(readCookie(req.headers, COOKIE));
   if (!device) {
     if (isPublic(method, pathOf(url))) return { ok: true };
+    // A card's own files: its sandbox sends no cookie, the address carries a ticket instead.
+    if (auth && method === 'GET' && auth.ticketPath(url)) return { ok: true, caller: { kind: 'ticket' } };
     return { ok: false, status: 401, error: 'Dieses Gerät ist nicht gekoppelt.', kind: 'pair' };
   }
   const no = deviceForbidden(method, url);
   if (no) return { ok: false, status: 403, error: no, kind: 'forbidden' };
   store.touch(device);
-  return { ok: true, device };
+  return { ok: true, device, caller: { kind: 'device', id: device.id } };
 }
