@@ -142,9 +142,13 @@
   background: transparent;
   transition: background var(--t-fast) var(--ease);
 }
-.sidebar-resizer:hover::after,
 .sidebar-resizer.is-active::after {
   background: var(--accent-line);
+}
+@media (hover: hover) {
+  .sidebar-resizer:hover::after {
+    background: var(--accent-line);
+  }
 }
 
 /* Tree rows */
@@ -159,11 +163,13 @@
   color: var(--text-2);
   cursor: default;
   user-select: none;
-  transition: background var(--t-fast) var(--ease);
+  /* No transition: selection moves here by arrow keys, and the cursor sweeps across rows. */
 }
-.tree-row:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .tree-row:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .tree-row.is-selected {
   background: var(--surface-3);
@@ -190,7 +196,6 @@
   flex: none;
   width: 13px;
   color: var(--text-3);
-  transition: transform var(--t-fast) var(--ease);
 }
 .tree-chevron.open {
   transform: rotate(90deg);
@@ -229,13 +234,19 @@
   display: none;
   background: var(--surface-3-solid);
 }
-.tree-row:hover .tree-more,
 .tree-row:focus-within .tree-more {
   display: grid;
 }
-.tree-row:hover .tree-kind,
-.tree-row:hover .dot {
-  visibility: hidden;
+@media (hover: hover) {
+  .tree-row:hover .tree-more {
+    display: grid;
+  }
+}
+@media (hover: hover) {
+  .tree-row:hover .tree-kind,
+  .tree-row:hover .dot {
+    visibility: hidden;
+  }
 }
 .tree-rename {
   flex: 1;
@@ -313,14 +324,15 @@
   color: var(--text-2);
   text-align: left;
 }
-.foot-head:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .foot-head:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .foot-chevron {
   flex: none;
   color: var(--text-3);
-  transition: transform var(--t-fast) var(--ease);
 }
 .foot-chevron.open {
   transform: rotate(90deg);
@@ -377,9 +389,11 @@
   color: var(--text-2);
   text-align: left;
 }
-.foot-item:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .foot-item:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .foot-name {
   min-width: 0;
@@ -415,9 +429,11 @@
   font-size: var(--fs-sm);
   text-align: left;
 }
-.foot-more:hover {
-  color: var(--text);
-  background: var(--surface-3);
+@media (hover: hover) {
+  .foot-more:hover {
+    color: var(--text);
+    background: var(--surface-3);
+  }
 }
 .foot-empty {
   padding: var(--s1) var(--s2) var(--s2);
@@ -442,9 +458,11 @@
   color: var(--text-3);
   text-align: left;
 }
-.foot-search:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .foot-search:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .foot-search span:first-of-type {
   flex: 1;
@@ -495,9 +513,13 @@
   background: transparent;
   transition: background var(--t-fast) var(--ease);
 }
-.split-handle:hover::after,
 .split-handle.is-active::after {
   background: var(--accent-line);
+}
+@media (hover: hover) {
+  .split-handle:hover::after {
+    background: var(--accent-line);
+  }
 }
 .drop-zone {
   position: absolute;
@@ -562,13 +584,13 @@
   font-size: var(--fs-md);
   cursor: default;
   user-select: none;
-  transition:
-    background var(--t-fast) var(--ease),
-    color var(--t-fast) var(--ease);
+  /* No transition: tabs switch by Ctrl+Tab many times a day. */
 }
-.tab:hover {
-  background: var(--surface-3);
-  color: var(--text-2);
+@media (hover: hover) {
+  .tab:hover {
+    background: var(--surface-3);
+    color: var(--text-2);
+  }
 }
 .tab.is-active {
   background: var(--glass-hover);
@@ -634,14 +656,20 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.tab:hover .tab-close,
 .tab.is-active .tab-close,
 .tab-close:focus-visible {
   opacity: 1;
 }
-.tab-close:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .tab:hover .tab-close {
+    opacity: 1;
+  }
+}
+@media (hover: hover) {
+  .tab-close:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .tabbar-new {
   align-self: center;
@@ -693,9 +721,11 @@
   color: var(--text-2);
   text-overflow: ellipsis;
 }
-.crumb:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .crumb:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .crumb.is-last {
   color: var(--text);
@@ -715,9 +745,11 @@
   color: var(--text);
   font-size: var(--fs-xl);
   font-weight: 600;
+  text-wrap: balance;
 }
 .start-view p {
   max-width: 460px;
+  text-wrap: balance;
   color: var(--text-2);
   line-height: 1.6;
 }
@@ -732,8 +764,10 @@
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
-.start-hint:hover {
-  color: var(--text-2);
+@media (hover: hover) {
+  .start-hint:hover {
+    color: var(--text-2);
+  }
 }
 
 /* ───────────── Link dialog ───────────── */
@@ -775,10 +809,15 @@
   color: var(--text-2);
   text-align: left;
 }
-.link-item:hover,
 .link-item:focus-visible {
   background: var(--surface-3);
   color: var(--text);
+}
+@media (hover: hover) {
+  .link-item:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .link-item svg {
   color: var(--text-3);
@@ -968,9 +1007,11 @@
 .settings-tab svg {
   color: var(--text-3);
 }
-.settings-tab:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .settings-tab:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .settings-tab.is-active {
   background: var(--surface-3);
@@ -1112,8 +1153,10 @@
     background var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
-.choice:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .choice:hover {
+    background: var(--surface-3);
+  }
 }
 .choice[aria-checked='true'] {
   border-color: var(--accent-line);

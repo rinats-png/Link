@@ -5,7 +5,6 @@
   inset: 0;
   z-index: calc(var(--z-menu) - 10);
   background: color-mix(in oklab, var(--overlay) 55%, transparent);
-  animation: dv-fade var(--t-med) var(--ease);
 }
 .dv-panel {
   --dv-ok-ink: color-mix(in oklab, var(--ok) 72%, var(--text));
@@ -32,22 +31,29 @@
   -webkit-backdrop-filter: var(--glass-blur-3);
   backdrop-filter: var(--glass-blur-3);
   box-shadow: var(--glass-highlight), var(--glass-shadow);
-  animation: dv-slide var(--t-med) var(--ease);
+}
+/* Opened with the pointer: the panel slides in from its edge. From the keyboard: at once. */
+.dv-backdrop[data-enter] {
+  transition: opacity var(--t-med) var(--ease-out);
+}
+.dv-panel[data-enter] {
+  transition:
+    opacity var(--t-panel) var(--ease-drawer),
+    transform var(--t-panel) var(--ease-drawer);
+}
+@starting-style {
+  .dv-backdrop[data-enter] {
+    opacity: 0;
+  }
+  .dv-panel[data-enter] {
+    opacity: 0;
+    transform: translateX(24px);
+  }
 }
 .dv-panel:focus {
   outline: none;
 }
-@keyframes dv-fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes dv-slide {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-}
+
 
 /* ── Kopf ── */
 .dv-head {
@@ -151,9 +157,11 @@
   color: var(--text-2);
   text-align: left;
 }
-.dv-file:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .dv-file:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .dv-file[aria-selected='true'] {
   background: var(--surface-2);
@@ -170,13 +178,19 @@
   opacity: 0;
   background: var(--surface-3);
 }
-.dv-files li:hover .dv-file-more,
 .dv-file-more:focus-visible {
   opacity: 1;
 }
-.dv-files li:hover .dv-file .dv-stat,
-.dv-files li:hover .dv-file .dv-mark {
-  visibility: hidden;
+@media (hover: hover) {
+  .dv-files li:hover .dv-file-more {
+    opacity: 1;
+  }
+}
+@media (hover: hover) {
+  .dv-files li:hover .dv-file .dv-stat,
+  .dv-files li:hover .dv-file .dv-mark {
+    visibility: hidden;
+  }
 }
 .dv-letter {
   flex: none;
@@ -380,10 +394,15 @@
     opacity var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);
 }
-.dv-row:hover .dv-add,
 .dv-add:focus-visible {
   opacity: 1;
   transform: none;
+}
+@media (hover: hover) {
+  .dv-row:hover .dv-add {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Eingeklappte unveränderte Zeilen */
@@ -404,11 +423,15 @@
   font-family: var(--font);
   font-size: var(--fs-xs);
 }
-.dv-gap:not(:disabled):hover {
-  color: var(--text);
+@media (hover: hover) {
+  .dv-gap:not(:disabled):hover {
+    color: var(--text);
+  }
 }
-.dv-gap:not(:disabled):hover .dv-gap-line {
-  background: var(--line-strong);
+@media (hover: hover) {
+  .dv-gap:not(:disabled):hover .dv-gap-line {
+    background: var(--line-strong);
+  }
 }
 .dv-gap-line {
   flex: 1;
@@ -456,9 +479,13 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.dv-note:hover .dv-note-actions,
 .dv-note:focus-within .dv-note-actions {
   opacity: 1;
+}
+@media (hover: hover) {
+  .dv-note:hover .dv-note-actions {
+    opacity: 1;
+  }
 }
 .dv-editor {
   flex-direction: column;
@@ -575,8 +602,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dv-backdrop,
-  .dv-panel {
-    animation: none;
+  @starting-style {
+    .dv-panel[data-enter] {
+      transform: none;
+    }
   }
 }

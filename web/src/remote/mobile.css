@@ -186,7 +186,6 @@
 .m-chev {
   flex: none;
   color: var(--text-3);
-  transition: transform var(--t-fast) var(--ease);
 }
 .m-chev.is-open {
   transform: rotate(90deg);

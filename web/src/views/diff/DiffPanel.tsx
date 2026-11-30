@@ -7,6 +7,7 @@ import { useChats } from '../../store/chats';
 import { highlightLine, languageFor, withWords } from './highlight';
 import { displayRows, parsePatch, type GapRow, type LineRow, type Row } from './parse';
 import { diffActions, useDiff, type Anchor, type DraftComment } from './store';
+import { usePointerEntry } from '../../ui/motion';
 
 const STATUS: Record<FileChange['status'], { letter: string; label: string }> = {
   added: { letter: 'A', label: 'neu' },
@@ -409,6 +410,7 @@ export function DiffPanel() {
   const count = useDiff((s) => s.comments.length);
   const worktree = useChats((s) => s.byPath[chat]?.chat?.worktree);
   const panel = useRef<HTMLDivElement>(null);
+  const enter = usePointerEntry();
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
   }, []);
@@ -417,8 +419,8 @@ export function DiffPanel() {
   const turnActions = scope === 'turn' && messageId && data?.exact && data.files.length > 0;
 
   return (
-    <div className="dv-backdrop" onPointerDown={(e) => e.target === e.currentTarget && diffActions.close()}>
-      <div ref={panel} className="dv-panel" role="dialog" aria-modal="true" aria-label="Änderungen" tabIndex={-1}>
+    <div className="dv-backdrop" data-enter={enter} onPointerDown={(e) => e.target === e.currentTarget && diffActions.close()}>
+      <div ref={panel} className="dv-panel" data-enter={enter} role="dialog" aria-modal="true" aria-label="Änderungen" tabIndex={-1}>
         <header className="dv-head">
           <FileDiff size={16} strokeWidth={1.75} className="dv-head-icon" />
           <div className="dv-title">

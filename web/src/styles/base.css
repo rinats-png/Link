@@ -107,11 +107,14 @@ kbd {
   color: var(--text-3);
   transition:
     background var(--t-fast) var(--ease),
-    color var(--t-fast) var(--ease);
+    color var(--t-fast) var(--ease),
+    transform var(--t-press) var(--ease-out);
 }
-.icon-btn:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .icon-btn[aria-pressed='true'] {
   color: var(--accent);
@@ -127,10 +130,14 @@ kbd {
   background: var(--surface-3);
   color: var(--text);
   font-size: var(--fs-md);
-  transition: background var(--t-fast) var(--ease);
+  transition:
+    background var(--t-fast) var(--ease),
+    transform var(--t-press) var(--ease-out);
 }
-.btn:hover {
-  background: var(--line-strong);
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--line-strong);
+  }
 }
 .btn:disabled {
   opacity: 0.5;
@@ -140,8 +147,10 @@ kbd {
   background: var(--accent);
   color: var(--accent-ink);
 }
-.btn.primary:hover {
-  background: color-mix(in oklab, var(--accent) 88%, var(--text));
+@media (hover: hover) {
+  .btn.primary:hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--text));
+  }
 }
 
 .input {
@@ -183,15 +192,22 @@ kbd {
   width: 100%;
   height: 28px;
   padding: 0 var(--s2);
-  border-radius: var(--r-sm);
+  /* concentric with the menu: outer radius minus its padding */
+  border-radius: calc(var(--r-md) - var(--s1));
   color: var(--text-2);
   text-align: left;
 }
-.menu-item:hover,
 .menu-item:focus-visible {
   background: var(--surface-3);
   color: var(--text);
   box-shadow: none;
+}
+@media (hover: hover) {
+  .menu-item:hover {
+    background: var(--surface-3);
+    color: var(--text);
+    box-shadow: none;
+  }
 }
 .menu-item svg {
   color: var(--text-3);
@@ -210,4 +226,8 @@ kbd {
 .view-empty strong {
   color: var(--text-2);
   font-weight: 500;
+}
+.view-empty,
+.view-empty strong {
+  text-wrap: balance;
 }

@@ -1,58 +1,96 @@
-# Tessera desktop installers. Build: npm run desktop:dist (current platform) · npm run desktop:dist:win
-# Paths are relative to the repository root. Nothing is code-signed (no certificate): see docs/DESKTOP.md.
-appId: app.tessera.desktop
-productName: Tessera
-copyright: Tessera
+# Aether desktop installers. Windows: scripts/build-windows.sh (→ dist/windows/) · other: npm run desktop:dist
+# Paths are relative to the repository root. Nothing is code-signed unless a certificate is supplied through the
+# environment (CSC_LINK / CSC_KEY_PASSWORD or WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD) — see docs/WINDOWS-BUILD.md.
+appId: app.aether.desktop
+productName: Aether
+copyright: Aether
 directories:
   output: dist/desktop
   buildResources: dist/icons
+afterPack: desktop/after-pack.cjs
 
-# No asar archive: agents run bin/tessera-ctl.mjs with Electron's Node, and the server reads seed/, dist/web
-# and package.json from plain files.
-asar: false
-# node-pty uses N-API (prebuilds for Windows/macOS, a local build on Linux) and loads in Electron as it is;
-# a rebuild would need a compiler and cannot target Windows from Linux anyway.
-npmRebuild: false
-
-files:
+# Only the main process (and package.json) live in app.asar. Everything the server child, the agents and Windows
+# itself read as plain files is unpacked next to it: the bundled server, the web client, seed/, bin/tessera-ctl.mjs
+# (run by agents through Electron's Node), the icons and the two runtime dependencies (node-pty is native).
+asar: true
+asarUnpack:
   - package.json
-  - dist/electron/**
+  - dist/electron/server-host.mjs
   - dist/server/**
-  - "!dist/server/*.map"
   - dist/web/**
   - dist/icons/**
   - seed/**
   - bin/**
-  # Production dependencies are added by electron-builder: only the Agent SDK and node-pty.
-  # The SDK's bundled Claude binaries (≈ 380 MB each) are not needed: Tessera starts the user's own `claude`.
+  - node_modules/**
+# node-pty uses N-API (prebuilds for Windows/macOS, a local build on Linux) and loads in Electron as it is;
+# a rebuild would need a compiler and cannot target Windows from Linux anyway.
+npmRebuild: false
+
+# Whitelist. Platform sections must not add `files` of their own: electron-builder would fall back to `**/*`.
+files:
+  - package.json
+  - dist/electron/main.cjs
+  - dist/electron/server-host.mjs
+  - dist/server/index.mjs
+  - dist/web/**
+  - dist/icons/**
+  - seed/**
+  - bin/tessera-ctl.mjs
+  # Production dependencies are added by electron-builder: only the Agent SDK and node-pty (+ node-addon-api).
+  # The SDK's bundled Claude binaries (≈ 380 MB each) are not needed: the app starts the user's own `claude`.
   - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
   - "!node_modules/node-pty/{src,deps,third_party,scripts,typings,node-addon-api}/**"
   - "!node_modules/node-pty/build/{Debug,deps}/**"
   - "!node_modules/node-pty/build/Release/{obj.target,.deps}/**"
-  - "!node_modules/node-pty/build/*.{mk,gypi,Makefile}"
-  - "!node_modules/node-pty/build/Makefile"
-  - "!**/*.{pdb,map,md}"
+  - "!node_modules/node-pty/build/{*.mk,*.gypi,Makefile,config.gypi}"
+  - "!node_modules/node-addon-api/**"
+  - "!node_modules/**/*.{pdb,map,md,ts,cc,h,gyp}"
+
+# Electron fuses (binary switches, cannot be changed at run time).
+electronFuses:
+  # Must stay on: the server runs in a child process with ELECTRON_RUN_AS_NODE, and agents run tessera-ctl that way.
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false
+  # Off: integrity covers app.asar only, and almost everything here is deliberately unpacked.
+  enableEmbeddedAsarIntegrityValidation: false
+
+# No auto-update server: nothing is published and the app never looks for updates.
+publish: null
 
 win:
   icon: dist/icons/icon.ico
+  legalTrademarks: Aether
   target:
     - target: nsis
-      arch: [x64, arm64]
+      arch: [x64]
     - target: portable
       arch: [x64]
 nsis:
   oneClick: false
+  # Per user by default (no admin rights); the installer offers "for all users" as an option.
   perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: always
+  # Created by default; desktop/installer.nsh adds a page to opt out. Kept deleted on updates if the user deleted it.
+  createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Tessera
-  # One installer per architecture instead of one that carries both.
-  buildUniversalInstaller: false
-  artifactName: Tessera-Setup-${version}-${arch}.${ext}
+  shortcutName: Aether
+  uninstallDisplayName: Aether
+  include: desktop/installer.nsh
+  installerIcon: dist/icons/icon.ico
+  uninstallerIcon: dist/icons/icon.ico
+  installerHeaderIcon: dist/icons/icon.ico
+  # The vault lives in Documents, app data in %APPDATA%\Aether: neither is removed on update or uninstall.
   deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  buildUniversalInstaller: false
+  artifactName: Aether-Setup-${arch}.${ext}
 portable:
-  artifactName: Tessera-${version}-portable-${arch}.${ext}
+  artifactName: Aether-Portable-${arch}.${ext}
 
 mac:
   icon: dist/icons/icon.icns
@@ -62,13 +100,13 @@ mac:
   identity: null
   hardenedRuntime: false
 dmg:
-  artifactName: Tessera-${version}-${arch}.${ext}
+  artifactName: Aether-${version}-${arch}.${ext}
 
 linux:
   icon: dist/icons
   category: Development
   target: AppImage
-  executableName: tessera
+  executableName: aether
   synopsis: Mehrere KI-Agenten auf Canvases, alles als Dateien in einer Vault
 appImage:
-  artifactName: Tessera-${version}-${arch}.${ext}
+  artifactName: Aether-${version}-${arch}.${ext}

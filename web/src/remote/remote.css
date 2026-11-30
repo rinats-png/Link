@@ -64,9 +64,11 @@
   color: var(--text-2);
   text-align: left;
 }
-.remote-url:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .remote-url:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .remote-url .mono {
   min-width: 0;

@@ -138,11 +138,15 @@
   text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
   text-underline-offset: 2px;
 }
-.note-editor .cm-link:hover {
-  cursor: text;
+@media (hover: hover) {
+  .note-editor .cm-link:hover {
+    cursor: text;
+  }
 }
-.mod-down .note-view .cm-link:hover {
-  cursor: pointer;
+@media (hover: hover) {
+  .mod-down .note-view .cm-link:hover {
+    cursor: pointer;
+  }
 }
 .note-editor .cm-quote {
   padding-left: var(--s3);
@@ -179,8 +183,10 @@
     background var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
-.note-editor .cm-task-box:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .note-editor .cm-task-box:hover {
+    border-color: var(--accent);
+  }
 }
 .note-editor .cm-task-box.checked {
   border-color: var(--accent);

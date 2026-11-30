@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { closePanel, usePanels, type PanelKind } from './store';
+import { usePresence } from '../ui/motion';
 import { UsagePanel } from './UsagePanel';
 import { SchedulesPanel } from './SchedulesPanel';
 import { SkillsPanel } from './SkillsPanel';
@@ -11,7 +12,8 @@ const TITLE: Record<PanelKind, string> = { usage: 'Verbrauch', schedules: 'Zeitp
 /** Renders the open panel as a side sheet over the workspace. Esc or a click beside it closes it. */
 export function PanelHost() {
   const open = usePanels((s) => s.open);
-  const ref = useRef<HTMLElement>(null);
+  // The panel slides out before it leaves the DOM (styles in panels.css).
+  const { shown, ref, state, instant } = usePresence<PanelKind, HTMLElement>(open);
 
   useEffect(() => {
     if (!open) return;
@@ -26,13 +28,28 @@ export function PanelHost() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  if (!open) return null;
+  if (!shown) return null;
   return (
-    <div className="panel-scrim" data-panel-host onPointerDown={(e) => e.target === e.currentTarget && closePanel()}>
-      <aside key={open} ref={ref} className="panel" role="dialog" aria-label={TITLE[open]} tabIndex={-1} data-panel={open}>
-        {open === 'usage' ? <UsagePanel title={TITLE.usage} /> : null}
-        {open === 'schedules' ? <SchedulesPanel title={TITLE.schedules} /> : null}
-        {open === 'skills' ? <SkillsPanel title={TITLE.skills} /> : null}
+    <div
+      className="panel-scrim"
+      data-panel-host={state === 'open' ? '' : undefined}
+      data-state={state}
+      onPointerDown={(e) => e.target === e.currentTarget && closePanel()}
+    >
+      <aside
+        ref={ref}
+        className="panel"
+        role="dialog"
+        aria-label={TITLE[shown]}
+        tabIndex={-1}
+        data-panel={shown}
+        data-state={state}
+        data-instant={instant || undefined}
+        inert={state === 'closed' || undefined}
+      >
+        {shown === 'usage' ? <UsagePanel title={TITLE.usage} /> : null}
+        {shown === 'schedules' ? <SchedulesPanel title={TITLE.schedules} /> : null}
+        {shown === 'skills' ? <SkillsPanel title={TITLE.skills} /> : null}
         <button className="icon-btn panel-close" aria-label="Schließen" onClick={closePanel}>
           <X size={16} strokeWidth={1.75} />
         </button>

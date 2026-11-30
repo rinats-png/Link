@@ -116,9 +116,11 @@
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
-.older:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .older:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .cleared {
   display: flex;
@@ -220,9 +222,11 @@
   border-radius: 50%;
   color: var(--text-3);
 }
-.tile-x:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .tile-x:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 
 .msg-ai {
@@ -265,8 +269,10 @@
   font-size: var(--fs-sm);
   text-align: left;
 }
-.fold-row:hover {
-  color: var(--text-2);
+@media (hover: hover) {
+  .fold-row:hover {
+    color: var(--text-2);
+  }
 }
 .chev {
   flex: none;
@@ -300,6 +306,45 @@
 .fold-counts.dim::before {
   content: '· ';
 }
+/* Unfolds from the row: grid rows 0fr → 1fr (no fixed heights), interruptible, folds back a little faster. */
+.fold-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--t-med) var(--ease-out),
+    opacity var(--t-med) var(--ease-out);
+}
+@starting-style {
+  .fold-body {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.fold-body[data-state='closed'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-duration: var(--t-exit);
+}
+.fold-body[data-instant] {
+  transition: none;
+}
+.fold-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold-body {
+    transition-property: opacity;
+  }
+  @starting-style {
+    .fold-body {
+      grid-template-rows: 1fr;
+    }
+  }
+  .fold-body[data-state='closed'] {
+    grid-template-rows: 1fr;
+  }
+}
 .fold-list {
   margin: var(--s1) 0 var(--s1) 6px;
   padding-left: var(--s2);
@@ -321,8 +366,10 @@
 .step-row[data-has='true'] {
   cursor: pointer;
 }
-.step-row[data-has='true']:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .step-row[data-has='true']:hover {
+    background: var(--surface-3);
+  }
 }
 .step-icon {
   flex: none;
@@ -448,8 +495,10 @@
   text-decoration-color: color-mix(in oklab, var(--accent-2) 45%, transparent);
   text-underline-offset: 2px;
 }
-.md a:hover {
-  text-decoration-color: var(--accent-2);
+@media (hover: hover) {
+  .md a:hover {
+    text-decoration-color: var(--accent-2);
+  }
 }
 .md :not(pre) > code {
   padding: 1px 5px;
@@ -507,9 +556,11 @@
   font-family: var(--font);
   font-size: var(--fs-xs);
 }
-.md-copy:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .md-copy:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 /* Outside image in agent text: loads only on click. */
 .md-img-load,
@@ -525,10 +576,12 @@
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.md-img-load:hover,
-.md-img-blocked:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .md-img-load:hover,
+  .md-img-blocked:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .md-code pre {
   margin: 0;
@@ -612,8 +665,10 @@
   min-height: 24px;
   color: var(--text-2);
 }
-.changes-main:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .changes-main:hover {
+    color: var(--text);
+  }
 }
 .changes-note {
   color: var(--text-3);
@@ -624,8 +679,10 @@
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.changes-noundo:hover {
-  color: var(--text-2);
+@media (hover: hover) {
+  .changes-noundo:hover {
+    color: var(--text-2);
+  }
 }
 .changes-why {
   padding: var(--s1) var(--s3) var(--s2);
@@ -682,9 +739,13 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.msg-ai:hover .foot-actions,
 .foot-actions:focus-within {
   opacity: 1;
+}
+@media (hover: hover) {
+  .msg-ai:hover .foot-actions {
+    opacity: 1;
+  }
 }
 @media (hover: none) {
   .foot-actions {
@@ -731,9 +792,11 @@
   color: var(--text-2);
   text-align: left;
 }
-.suggest:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .suggest:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .pdot {
   flex: none;
@@ -757,6 +820,23 @@
 .ask {
   max-height: 55vh;
   overflow-y: auto;
+  /* Arrives calmly but clearly: a short rise + fade, once; the accent edge carries the urgency, nothing blinks. */
+  transition:
+    opacity var(--t-med) var(--ease-out),
+    transform var(--t-med) var(--ease-out);
+}
+@starting-style {
+  .ask {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .ask {
+      transform: none;
+    }
+  }
 }
 .ask:focus-visible {
   box-shadow: var(--ring);
@@ -789,8 +869,10 @@
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
-.ask-more:hover {
-  color: var(--text-2);
+@media (hover: hover) {
+  .ask-more:hover {
+    color: var(--text-2);
+  }
 }
 .ask-detail {
   max-height: 200px;
@@ -815,8 +897,10 @@
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
-.ask-reason:hover {
-  color: var(--text-2);
+@media (hover: hover) {
+  .ask-reason:hover {
+    color: var(--text-2);
+  }
 }
 .ask-keys {
   margin-left: auto;
@@ -860,8 +944,10 @@
   color: var(--text-2);
   text-align: left;
 }
-.q-opt:hover:not(:disabled) {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .q-opt:hover:not(:disabled) {
+    background: var(--surface-3);
+  }
 }
 .q-opt[aria-checked='true'] {
   background: var(--accent-soft);
@@ -987,10 +1073,12 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
-.chat-model:hover,
-.perm-chip:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .chat-model:hover,
+  .perm-chip:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .chat-model-label {
   min-width: 0;
@@ -1017,7 +1105,12 @@
   padding: 0 var(--s2);
   border-radius: var(--r-sm);
   font-size: var(--fs-sm);
-  transition: background var(--t-fast) var(--ease);
+  transition:
+    background var(--t-fast) var(--ease),
+    transform var(--t-press) var(--ease-out);
+}
+.send:not(:disabled):active {
+  transform: scale(0.94);
 }
 .send.go {
   background: var(--accent);
@@ -1033,9 +1126,11 @@
   background: var(--surface-3);
   color: var(--text);
 }
-.send.stop:hover,
-.send.queue-btn:hover {
-  background: var(--line-strong);
+@media (hover: hover) {
+  .send.stop:hover,
+  .send.queue-btn:hover {
+    background: var(--line-strong);
+  }
 }
 .chat-banner {
   flex: none;
@@ -1117,4 +1212,12 @@
   border-radius: var(--r-md);
   box-shadow: var(--ring);
   transition: box-shadow var(--t-med) var(--ease);
+}
+
+/* Running numbers keep their width (times, token counts, diff stats). */
+.step-time,
+.foot-info,
+.diffstat,
+.ask-count {
+  font-variant-numeric: tabular-nums;
 }

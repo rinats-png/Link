@@ -121,21 +121,28 @@ await scenario('connect', { demoSpeed: 6, env: { TESSERA_CODEX_PATH: fakeCodex }
   await bar.locator('.flow-state').click();
   const pop = page.getByRole('dialog', { name: 'Wartet auf dich' });
   await pop.getByText('3 Runden zwischen Ideen und Kritik').waitFor();
-  await pop.getByRole('button', { name: 'Weiter' }).waitFor();
+  await pop.getByRole('button', { name: 'Weiter', exact: true }).waitFor();
   await shot(page, 'connect-rounds');
-  await pop.getByRole('button', { name: 'Stopp' }).click();
+  await pop.getByRole('button', { name: 'Stopp', exact: true }).click();
   await bar.locator('.flow-state', { hasText: 'fertig' }).waitFor({ timeout: 10_000 });
   const waiting = await app.apiOk('GET', `/api/flows/waiting?canvas=${encodeURIComponent(CANVAS)}&groupId=${flow.id}`);
   assert.equal(waiting.length, 0);
 
   step('Rundenzahl im Pfeil-Menü ändern');
+  await page.getByRole('button', { name: 'Alles zeigen' }).click();
+  // The arrow back runs under the pair: pan up so its label and the submenu have room.
+  await page.mouse.move(800, 300);
+  await page.mouse.wheel(0, 350);
   await page.locator('.edge-label', { hasText: '3 Runden' }).click({ button: 'right' });
-  await menu('Runden: 3').hover();
-  await menu('5 Runden').click();
+  // Chosen by keyboard: independent of where the submenu is drawn.
+  await menu('Runden: 3').click();
+  await menu('5 Runden').focus();
+  await page.keyboard.press('Enter');
   await eventually(async () => (await readCanvas()).edges.find((e) => e.id === back.id).tries === 5, 5000, 'tries 5 in the file');
   await page.locator('.edge-label .edge-tag', { hasText: '5 Runden' }).waitFor();
 
   step('Rollen: KI und Modell je Chat');
+  await page.getByRole('button', { name: 'Alles zeigen' }).click();
   await bar.click({ button: 'right' });
   await menu('Rollen …').click();
   const dlg = page.getByRole('dialog', { name: 'Rollen' });

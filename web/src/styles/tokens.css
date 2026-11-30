@@ -119,7 +119,9 @@
   --glass-1-bg: color-mix(in oklab, var(--surface-2) 56%, transparent);
   --glass-2-bg: color-mix(in oklab, var(--surface-2) 74%, transparent);
   --glass-3-bg: color-mix(in oklab, var(--surface-2) 86%, transparent);
-  --glass-blur-1: blur(18px) saturate(140%);
+  /* Stufe 1 liegt nur über dem ohnehin weichen Grund: echte Unschärfe brächte dort nichts Sichtbares,
+     kostete aber beim Ziehen der Seitenleiste dreimal so viele lange Frames (gemessen). Deshalb ohne. */
+  --glass-blur-1: none;
   --glass-blur-2: blur(12px) saturate(130%);
   --glass-blur-3: blur(28px) saturate(150%);
   --glass-border: rgba(255, 255, 255, 0.075);

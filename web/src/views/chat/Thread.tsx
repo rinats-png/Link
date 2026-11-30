@@ -41,6 +41,7 @@ import {
   stepCounts,
   viaLabel,
 } from './util';
+import { usePresence } from '../../ui/motion';
 
 const WINDOW = 40;
 
@@ -130,6 +131,8 @@ function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
   const live = m.status === 'working' || m.status === 'waiting';
   const now = useNow(live);
   const [open, setOpen] = useState(false);
+  // The list unfolds from the row (height via grid rows) and folds back before it unmounts.
+  const body = usePresence<true, HTMLDivElement>(open && steps.length > 0 ? true : null);
   const [detail, setDetail] = useState<Set<string>>(new Set());
   const running = steps.find((s) => isRunning(s, m));
   const last = steps.at(-1);
@@ -163,7 +166,9 @@ function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
         {counts ? <span className={`fold-counts${live ? ' dim' : ''}`}>{counts}</span> : null}
         {!live && !counts && status !== 'working' ? <span className="fold-counts">Schritte</span> : null}
       </button>
-      {open && steps.length > 0 && (
+      {body.shown && (
+        <div ref={body.ref} className="fold-body" data-state={body.state} data-instant={body.instant || undefined}>
+        <div className="fold-clip">
         <ul className="fold-list">
           {steps.map((s: ChatStep) => {
             const Icon = STEP_ICON[s.kind] ?? Wrench;
@@ -189,6 +194,8 @@ function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
             );
           })}
         </ul>
+        </div>
+        </div>
       )}
     </div>
   );

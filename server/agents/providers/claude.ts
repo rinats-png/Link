@@ -62,7 +62,7 @@ export class ClaudeProvider implements Provider {
       id: 'claude',
       name: 'Claude Code',
       available: !!cli,
-      hint: cli ? undefined : 'CLI `claude` nicht gefunden – installieren mit `npm i -g @anthropic-ai/claude-code` und einmal `claude` zum Anmelden starten',
+      hint: cli ? undefined : 'CLI `claude` nicht gefunden – Claude Code installieren (Installer von claude.com/claude-code oder `npm i -g @anthropic-ai/claude-code`), einmal `claude` zum Anmelden starten, dann die App neu starten',
       models: MODELS,
     };
   }

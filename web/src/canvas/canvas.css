@@ -51,7 +51,13 @@
   user-select: text;
   contain: layout style;
 }
-/* Real blur only for the one selected element, and never while the view pans or zooms. */
+/* Real blur only for the one selected element and the small overlays, and never while the view pans or zooms. */
+.canvas-view[data-moving] .canvas-minimap,
+.canvas-view[data-moving] .canvas-zoombar,
+.canvas-view[data-moving] .canvas-search {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .canvas-view:not([data-moving]) .canvas-node.is-selected {
   -webkit-backdrop-filter: var(--glass-blur-2);
   backdrop-filter: var(--glass-blur-2);
@@ -106,10 +112,14 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.canvas-node:hover .cn-hover,
 .canvas-node:focus-within .cn-hover,
 .canvas-node.is-selected .cn-hover {
   opacity: 1;
+}
+@media (hover: hover) {
+  .canvas-node:hover .cn-hover {
+    opacity: 1;
+  }
 }
 .cn-rename {
   flex: 1;
@@ -197,10 +207,14 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.canvas-node.overlay-head:hover .cn-head,
 .canvas-node.overlay-head.is-selected .cn-head,
 .canvas-node.overlay-head:focus-within .cn-head {
   opacity: 1;
+}
+@media (hover: hover) {
+  .canvas-node.overlay-head:hover .cn-head {
+    opacity: 1;
+  }
 }
 .canvas-node.overlay-head .cn-body {
   border-radius: var(--r-md);
@@ -305,11 +319,15 @@
   left: 100%;
   top: 50%;
 }
-.canvas-node:hover .cn-port {
-  opacity: 1;
+@media (hover: hover) {
+  .canvas-node:hover .cn-port {
+    opacity: 1;
+  }
 }
-.cn-port:hover {
-  background: var(--accent-2);
+@media (hover: hover) {
+  .cn-port:hover {
+    background: var(--accent-2);
+  }
 }
 .canvas-view[data-moving] .cn-port,
 .canvas-view[data-moving] .rz {
@@ -364,9 +382,13 @@
   transform-origin: 0 100%;
   outline: none;
 }
-.canvas-group-bar:hover,
 .canvas-group.is-selected .canvas-group-bar {
   background: var(--glass-3-bg);
+}
+@media (hover: hover) {
+  .canvas-group-bar:hover {
+    background: var(--glass-3-bg);
+  }
 }
 .canvas-group-bar:focus-visible {
   box-shadow: var(--ring);
@@ -377,9 +399,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.canvas-group.is-selected .cg-name,
-.canvas-group-bar:hover .cg-name {
+.canvas-group.is-selected .cg-name {
   color: var(--text);
+}
+@media (hover: hover) {
+  .canvas-group-bar:hover .cg-name {
+    color: var(--text);
+  }
 }
 .canvas-group.is-flow .cg-name::before {
   content: '';
@@ -401,10 +427,14 @@
 .cg-more {
   opacity: 0;
 }
-.canvas-group-bar:hover .cg-more,
 .canvas-group.is-selected .cg-more,
 .canvas-group-bar:focus-within .cg-more {
   opacity: 1;
+}
+@media (hover: hover) {
+  .canvas-group-bar:hover .cg-more {
+    opacity: 1;
+  }
 }
 
 /* ───────── arrows ───────── */
@@ -436,8 +466,10 @@
 .edge-head {
   fill: var(--edge);
 }
-.edge:hover .edge-line {
-  stroke-width: 3;
+@media (hover: hover) {
+  .edge:hover .edge-line {
+    stroke-width: 3;
+  }
 }
 .edge.is-selected {
   --edge: var(--accent);
@@ -526,15 +558,10 @@
   position: absolute;
   z-index: var(--z-toolbar);
   transform: translate(-50%, -100%);
-  animation: tb-in var(--t-fast) var(--ease);
+  /* No entry fade: it appears with every selection change (also by keyboard). */
 }
 .canvas-toolbar.below {
   transform: translate(-50%, 0);
-}
-@keyframes tb-in {
-  from {
-    opacity: 0;
-  }
 }
 .tb-broadcast {
   display: flex;
@@ -615,9 +642,11 @@
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
-.canvas-zoom:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .canvas-zoom:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 
 .canvas-search {

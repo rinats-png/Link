@@ -1,4 +1,4 @@
-// Tessera desktop shell: starts the Tessera server with Electron's own Node in a child process
+// Aether desktop shell (user-visible name; identifiers in code still say Tessera until the rename): starts the server
 // (dist/electron/server-host.mjs), on a free port on 127.0.0.1, and shows its page in a window.
 import { app, BrowserWindow, dialog, Menu, nativeImage, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -6,10 +6,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { extendPath } from './path-env';
 
-app.setName('Tessera');
+app.setName('Aether');
 
-/** Repository root in development, `resources/app` in the packaged app (no asar: agents run bin/ from here). */
-const APP_ROOT = app.getAppPath();
+// The installed app offers no debugging entry points: whoever can pass these switches could drive the window.
+// (--inspect & co. are also switched off by an Electron fuse, see desktop/electron-builder.yml.)
+const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'inspect', 'inspect-brk', 'inspect-port'];
+if (app.isPackaged && DEBUG_SWITCHES.some((s) => app.commandLine.hasSwitch(s))) {
+  console.error('[desktop] debugging switches are not available in the installed app');
+  app.exit(1);
+}
+
+/**
+ * Repository root in development. Packaged: app.asar holds only the main process; the server, web client, seed,
+ * bin/ and node_modules are unpacked into app.asar.unpacked (plain files for the server child and the agents).
+ */
+const APP_ROOT = app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked');
 const ICONS = path.join(APP_ROOT, 'dist', 'icons');
 const STATUS_FILE = process.env.TESSERA_DESKTOP_STATUS || path.join(app.getPath('userData'), 'desktop-status.json');
 const LOG_FILE = path.join(app.getPath('logs'), 'server.log');
@@ -63,21 +74,21 @@ async function start(): Promise<void> {
 function fail(err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err);
   console.error('[desktop]', msg);
-  dialog.showErrorBox('Tessera konnte nicht starten', `${msg}\n\nProtokoll: ${LOG_FILE}`);
+  dialog.showErrorBox('Aether konnte nicht starten', `${msg}\n\nProtokoll: ${LOG_FILE}`);
   app.exit(1);
 }
 
 // ───────────────────────────── Server ─────────────────────────────
 
 function startServer(): Promise<Server> {
-  const vault = process.env.TESSERA_VAULT || path.join(app.getPath('documents'), 'Tessera Vault');
+  const vault = process.env.TESSERA_VAULT || path.join(app.getPath('documents'), 'Aether Vault');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1',
     TESSERA_APP_ROOT: APP_ROOT,
     TESSERA_VAULT: vault,
     TESSERA_CTL_COMMAND: writeCtlWrapper(),
-    // Port 0: the system picks a free one, so a Tessera started from the repository (4517) keeps running.
+    // Port 0: the system picks a free one, so a server started from the repository (4517) keeps running.
     PORT: '0',
     HOST: '127.0.0.1',
   };
@@ -86,7 +97,7 @@ function startServer(): Promise<Server> {
   fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
   if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 5 * 1024 * 1024) fs.rmSync(LOG_FILE);
   const log = fs.createWriteStream(LOG_FILE, { flags: 'a' });
-  log.write(`\n── ${new Date().toISOString()} Tessera ${app.getVersion()} (Electron ${process.versions.electron})\n`);
+  log.write(`\n── ${new Date().toISOString()} Aether ${app.getVersion()} (Electron ${process.versions.electron})\n`);
 
   const child = fork(path.join(APP_ROOT, 'dist', 'electron', 'server-host.mjs'), [], {
     execPath: process.execPath,
@@ -131,8 +142,8 @@ async function serverExited(child: ChildProcess, code: number | string | null): 
   removeStatus();
   const { response } = await dialog.showMessageBox({
     type: 'error',
-    title: 'Tessera',
-    message: 'Der Tessera-Server wurde unerwartet beendet.',
+    title: 'Aether',
+    message: 'Der Aether-Server wurde unerwartet beendet.',
     detail: `Code ${code}. Protokoll: ${LOG_FILE}`,
     buttons: ['Neu starten', 'Beenden'],
     defaultId: 0,
@@ -258,7 +269,7 @@ function saveWindowState(w: BrowserWindow): void {
   }
 }
 
-const SECURE_PREFS = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, spellcheck: false } as const;
+const SECURE_PREFS = { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, spellcheck: false, devTools: !app.isPackaged } as const;
 
 function showWindow(): void {
   if (win && !win.isDestroyed()) {
@@ -278,7 +289,7 @@ function showWindow(): void {
     height: state.height,
     minWidth: 720,
     minHeight: 480,
-    title: 'Tessera',
+    title: 'Aether',
     icon: path.join(ICONS, process.platform === 'win32' ? 'icon.ico' : '512x512.png'),
     backgroundColor: BACKGROUND,
     show: false,
@@ -313,9 +324,9 @@ async function closeLastWindow(w: BrowserWindow): Promise<void> {
   if (n === 0) return quit();
   const { response } = await dialog.showMessageBox(w, {
     type: 'question',
-    title: 'Tessera',
+    title: 'Aether',
     message: n === 1 ? '1 Agent arbeitet noch.' : `${n} Agenten arbeiten noch.`,
-    detail: 'Im Hintergrund arbeiten sie weiter; Tessera bleibt über das Symbol im Infobereich erreichbar. Beim Beenden werden sie abgebrochen.',
+    detail: 'Im Hintergrund arbeiten sie weiter; Aether bleibt über das Symbol im Infobereich erreichbar. Beim Beenden werden sie abgebrochen.',
     buttons: ['Im Hintergrund weiterlaufen lassen', 'Beenden', 'Abbrechen'],
     defaultId: 0,
     cancelId: 2,
@@ -331,7 +342,7 @@ function showTray(): void {
   if (tray) return;
   const icon = nativeImage.createFromPath(path.join(ICONS, process.platform === 'darwin' ? '16x16.png' : '32x32.png'));
   tray = new Tray(icon);
-  tray.setToolTip('Tessera – Agenten arbeiten im Hintergrund');
+  tray.setToolTip('Aether – Agenten arbeiten im Hintergrund');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Öffnen', click: () => showWindow() },
@@ -348,11 +359,11 @@ function buildMenu(): Menu {
   }
   const template: MenuItemConstructorOptions[] = [
     {
-      label: 'Tessera',
+      label: 'Aether',
       submenu: [
         { label: 'Neu laden', accelerator: 'CmdOrCtrl+R', click: (_i, w) => (w as BrowserWindow | undefined)?.webContents.reload() },
         { label: 'Vollbild', role: 'togglefullscreen' },
-        { label: 'Entwicklerwerkzeuge', role: 'toggleDevTools' },
+        ...(app.isPackaged ? [] : [{ label: 'Entwicklerwerkzeuge', role: 'toggleDevTools' } as const]),
         { type: 'separator' },
         { label: 'Beenden', accelerator: 'CmdOrCtrl+Q', click: () => void quit() },
       ],

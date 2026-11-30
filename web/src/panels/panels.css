@@ -17,11 +17,38 @@
   border: 1px solid var(--glass-border);
   border-radius: var(--r-xl);
   /* glass level 3: styles/glass.css */
-  animation: panel-in var(--t-med) var(--ease);
+  /* Slides in from the edge it belongs to and leaves the same way, a little faster (interruptible: transitions). */
+  transition:
+    transform var(--t-panel) var(--ease-drawer),
+    opacity var(--t-panel) var(--ease-drawer);
 }
-@keyframes panel-in {
-  from {
-    transform: translateX(100%);
+@starting-style {
+  .panel {
+    transform: translateX(calc(100% + var(--s2)));
+  }
+}
+.panel[data-state='closed'] {
+  transform: translateX(calc(100% + var(--s2)));
+  transition-duration: var(--t-exit);
+  transition-timing-function: var(--ease-out);
+}
+/* Opened or closed by keyboard (palette, Esc): no motion. */
+.panel[data-instant] {
+  transition: none;
+}
+.panel-scrim[data-state='closed'] {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .panel {
+      transform: none;
+      opacity: 0;
+    }
+  }
+  .panel[data-state='closed'] {
+    transform: none;
+    opacity: 0;
   }
 }
 .panel-head {
@@ -101,8 +128,10 @@
   border-radius: var(--r-sm);
   text-align: left;
 }
-.row-btn:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .row-btn:hover {
+    background: var(--surface-3);
+  }
 }
 .row-main {
   display: flex;
@@ -203,8 +232,10 @@
   padding: var(--s2);
   border-radius: var(--r-sm);
 }
-.sched-row:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .sched-row:hover {
+    background: var(--surface-3);
+  }
 }
 .sched-main {
   display: grid;
@@ -220,9 +251,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sched-name:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+@media (hover: hover) {
+  .sched-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 .sched-text {
   overflow: hidden;
@@ -266,9 +299,13 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.sched-row:hover .sched-del,
 .sched-del:focus-visible {
   opacity: 1;
+}
+@media (hover: hover) {
+  .sched-row:hover .sched-del {
+    opacity: 1;
+  }
 }
 .sched-form {
   display: grid;

@@ -33,6 +33,7 @@
 .focus-sum {
   color: var(--text-3);
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .focus-sum.needs-you {
@@ -55,7 +56,6 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  animation: focus-in var(--t-fast) var(--ease);
 }
 .focus-bc textarea.input {
   width: min(380px, 34vw);
@@ -65,8 +65,14 @@
   resize: none;
   line-height: 1.45;
 }
-@keyframes focus-in {
-  from {
+/* Overlays inside the focus view fade in only when the pointer opened them (data-enter). */
+.wall-open[data-enter],
+.focus-compare[data-enter] {
+  transition: opacity var(--t-med) var(--ease-out);
+}
+@starting-style {
+  .wall-open[data-enter],
+  .focus-compare[data-enter] {
     opacity: 0;
   }
 }
@@ -135,9 +141,13 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.focus-tile:hover .ft-hover,
 .ft-head:focus-within .ft-hover {
   opacity: 1;
+}
+@media (hover: hover) {
+  .focus-tile:hover .ft-hover {
+    opacity: 1;
+  }
 }
 .ft-body {
   position: relative;
@@ -205,9 +215,13 @@
   top: 3px;
   height: 2px;
 }
-.ft-gutter:hover::after,
 .focus-tiles.is-resizing .ft-gutter:active::after {
   background: var(--accent-2);
+}
+@media (hover: hover) {
+  .ft-gutter:hover::after {
+    background: var(--accent-2);
+  }
 }
 .focus-tiles.is-resizing {
   user-select: none;
@@ -247,8 +261,10 @@
 .stage-side.is-scroll .stage-small {
   flex: 0 0 calc((100% - 3 * var(--s2)) / 4);
 }
-.stage-small .focus-tile:hover {
-  border-color: var(--accent-line);
+@media (hover: hover) {
+  .stage-small .focus-tile:hover {
+    border-color: var(--accent-line);
+  }
 }
 .stage-small .ft-head {
   cursor: pointer;
@@ -285,8 +301,10 @@
     opacity var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
 }
-.wall-tile:hover {
-  background: var(--glass-3-bg);
+@media (hover: hover) {
+  .wall-tile:hover {
+    background: var(--glass-3-bg);
+  }
 }
 .wall-tile.is-waiting {
   border-color: var(--accent-line);
@@ -331,7 +349,6 @@
   display: grid;
   place-items: center;
   background: var(--overlay);
-  animation: focus-in var(--t-fast) var(--ease);
 }
 .wall-panel {
   display: flex;
@@ -348,8 +365,6 @@
   z-index: 6;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  animation: focus-in var(--t-fast) var(--ease);
 }
 .compare-bar {
   display: flex;
@@ -498,4 +513,27 @@
   margin-right: auto;
   color: var(--text-3);
   font-size: var(--fs-xs);
+}
+
+/* ── Bühnenwechsel (View Transitions, see pickStage in FocusView.tsx) ──
+   Only the two tiles move; the rest of the page does not crossfade. Snapshots are cropped, not stretched. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(stage-in),
+::view-transition-group(stage-out) {
+  animation-duration: var(--t-panel);
+  animation-timing-function: var(--ease-in-out);
+  overflow: hidden;
+  border-radius: var(--r-md);
+}
+::view-transition-old(stage-in),
+::view-transition-new(stage-in),
+::view-transition-old(stage-out),
+::view-transition-new(stage-out) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  animation-duration: var(--t-panel);
 }

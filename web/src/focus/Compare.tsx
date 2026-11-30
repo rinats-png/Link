@@ -3,11 +3,13 @@ import { Markdown } from '../views/chat/markdown';
 import { useChat, useChats } from '../store/chats';
 import { displayName } from '../lib/paths';
 import { lastAnswer, STATUS_LABEL } from './state';
+import { usePointerEntry } from '../ui/motion';
 
 /** The last answer of each chat side by side, in equal columns. Esc goes back (handled by the focus view). */
 export function Compare({ chats, onClose }: { chats: string[]; onClose: () => void }) {
+  const enter = usePointerEntry();
   return (
-    <div className="focus-compare" role="dialog" aria-label="Letzte Antworten vergleichen">
+    <div className="focus-compare" data-enter={enter} role="dialog" aria-label="Letzte Antworten vergleichen">
       <div className="compare-bar">
         <span className="compare-title">Letzte Antworten</span>
         <span className="compare-hint">Esc zurück</span>

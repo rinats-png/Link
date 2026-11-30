@@ -8,16 +8,20 @@
   background: transparent;
   color: var(--text-2);
 }
-.btn.ghost:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .btn.ghost:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .btn.danger {
   background: color-mix(in oklab, var(--danger) 18%, transparent);
   color: var(--danger);
 }
-.btn.danger:hover {
-  background: color-mix(in oklab, var(--danger) 28%, transparent);
+@media (hover: hover) {
+  .btn.danger:hover {
+    background: color-mix(in oklab, var(--danger) 28%, transparent);
+  }
 }
 .btn.sm {
   height: 24px;
@@ -46,9 +50,11 @@
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
-button.chip:hover {
-  color: var(--text);
-  background: var(--line-strong);
+@media (hover: hover) {
+  button.chip:hover {
+    color: var(--text);
+    background: var(--line-strong);
+  }
 }
 .chip.accent {
   background: var(--accent-soft);
@@ -66,6 +72,7 @@ button.chip:hover {
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .kbd {
   padding: 1px 5px;
@@ -115,6 +122,22 @@ button.chip:hover {
 /* ── Menü-Zusätze ── */
 .menu {
   z-index: var(--z-menu);
+  /* Scrolls instead of running out of the window (long lists, small windows). */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Opened with the pointer: grows out of the click point (transform-origin is set inline). Keyboard: no data-enter, no motion. */
+.menu[data-enter] {
+  transition:
+    opacity var(--t-exit) var(--ease-out),
+    transform var(--t-exit) var(--ease-out);
+}
+@starting-style {
+  .menu[data-enter] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 .menu.fixed {
   position: fixed;
@@ -169,12 +192,31 @@ button.chip:hover {
   background: var(--surface-2);
   box-shadow: var(--shadow-2);
 }
+/* Dialogs stay centred (no trigger to grow from) and only enter; closing is instant. */
+.overlay[data-enter] {
+  transition: opacity var(--t-med) var(--ease-out);
+}
+.dialog[data-enter] {
+  transition:
+    opacity var(--t-med) var(--ease-out),
+    transform var(--t-med) var(--ease-out);
+}
+@starting-style {
+  .overlay[data-enter] {
+    opacity: 0;
+  }
+  .dialog[data-enter] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
 .dialog.wide {
   width: min(760px, calc(100vw - 32px));
 }
 .dialog h2 {
   font-size: var(--fs-lg);
   font-weight: 600;
+  text-wrap: balance;
 }
 .dialog p {
   margin-top: var(--s2);
@@ -212,17 +254,26 @@ button.chip:hover {
   box-shadow: var(--shadow-2);
   color: var(--text);
   pointer-events: auto;
-  animation: toast-in var(--t-med) var(--ease);
+  /* Transitions, not keyframes: toasts arrive in bursts and must retarget instead of restarting. */
+  transition:
+    transform var(--t-med) var(--ease-out),
+    opacity var(--t-med) var(--ease-out);
+}
+@starting-style {
+  .toast {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+.toast[data-state='closed'] {
+  opacity: 0;
+  transform: translateY(40%);
+  pointer-events: none;
+  transition-duration: var(--t-exit);
 }
 .toast button {
   color: var(--accent);
   font-weight: 500;
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
 }
 
 /* ── Segmentwahl ── */
@@ -328,4 +379,62 @@ select.input {
 .switch[aria-checked='true']::after {
   transform: translateX(14px);
   background: var(--accent-ink);
+}
+
+/* ── Druck ──
+   Alles Drückbare gibt unter dem Finger nach (Knöpfe, Chips, Kacheln) — Listenzeilen nicht, die werden
+   überstrichen und per Tastatur durchlaufen. Die transition für transform steht beim jeweiligen Baustein. */
+.btn:not(:disabled):active,
+button.chip:active,
+.segmented button:active,
+.swatch:active {
+  transform: scale(0.97);
+}
+.icon-btn:not(:disabled):active {
+  transform: scale(0.92);
+}
+.chip,
+.segmented button,
+.swatch {
+  transition: transform var(--t-press) var(--ease-out);
+}
+
+/* ── Weniger Bewegung ──
+   Keine Ortsbewegung, höchstens Überblenden. Farbwechsel bleiben. */
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .toast,
+    .menu[data-enter],
+    .dialog[data-enter] {
+      transform: none;
+    }
+  }
+  .toast[data-state='closed'] {
+    transform: none;
+  }
+  .btn:active,
+  .icon-btn:active,
+  button.chip:active,
+  .segmented button:active,
+  .swatch:active {
+    transform: none;
+  }
+  .switch::after {
+    transition: none;
+  }
+}
+
+/* ── Geräte ohne Hover (Tablet im Desktop-Layout) ──
+   Was sonst erst beim Überfahren erscheint, steht hier immer da, sonst wäre es unerreichbar. */
+@media (hover: none) {
+  .tab-close,
+  .ft-hover,
+  .cn-hover,
+  .cg-more,
+  .sched-del,
+  .foot-actions,
+  .dv-file-more,
+  .dv-note-actions {
+    opacity: 1;
+  }
 }

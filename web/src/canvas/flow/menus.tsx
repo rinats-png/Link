@@ -112,7 +112,7 @@ registerEdgeMenu(({ canvas, edge, group, update }) => {
         }),
     },
   );
-  if (reverse) items.push('sep', roundsItem(canvas, edge, reverse));
+  if (reverse) items.unshift(roundsItem(canvas, edge, reverse), 'sep');
   else if (when) {
     const tries = edge.tries ?? 3;
     items.push({

@@ -16,6 +16,8 @@ import { controllers, isChat, lastAnswer, plain, requestLine, STATUS_LABEL, useS
 import { Compare } from './Compare';
 import './commands';
 import './focus.css';
+import { byKeyboard, prefersReducedMotion, usePointerEntry } from '../ui/motion';
+import { flushSync } from 'react-dom';
 
 /** Tessera keeps the path shown big in "Bühne" in an extra field (unknown fields are preserved). */
 type Focus = FocusFile & { stage?: string };
@@ -122,6 +124,39 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
 
   const setLayout = useCallback((l: Layout) => change((f) => ({ ...f, layout: l })), [change]);
   const setStage = useCallback((p: string) => change((f) => ({ ...f, stage: p })), [change]);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * A click on a small tile swaps it with the big one as one short shared motion (View Transitions):
+   * the picked tile grows into the stage, the former stage tile shrinks into the row. Keyboard, reduced motion
+   * or a browser without the API: the swap happens at once.
+   */
+  const pickStage = useCallback(
+    (p: string) => {
+      const root = rootRef.current;
+      const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+      if (!root || !doc.startViewTransition || byKeyboard() || prefersReducedMotion()) return setStage(p);
+      const tileOf = (path: string | undefined) =>
+        path ? root.querySelector<HTMLElement>(`.focus-tile[data-path="${CSS.escape(path)}"]`) : null;
+      const before = stage;
+      const name = (path: string | undefined, n: string) => {
+        const el = tileOf(path);
+        if (el) el.style.viewTransitionName = n;
+      };
+      name(p, 'stage-in');
+      name(before, 'stage-out');
+      const t = doc.startViewTransition(() => {
+        flushSync(() => setStage(p));
+        name(p, 'stage-in');
+        name(before, 'stage-out');
+      });
+      void t.finished.finally(() => {
+        name(p, '');
+        name(before, '');
+      });
+    },
+    [setStage, stage],
+  );
 
   /** Next (or previous) chat that waits for the user, after the one in front. */
   const pickWaiting = useCallback(
@@ -278,7 +313,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
           <div className={`stage-side${side.length > 4 ? ' is-scroll' : ''}`}>
             {side.map((p) => (
               <div key={p} className="stage-small">
-                {tile(p, { small: true, onPick: () => setStage(p) })}
+                {tile(p, { small: true, onPick: () => pickStage(p) })}
               </div>
             ))}
           </div>
@@ -302,6 +337,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
 
   return (
     <div
+      ref={rootRef}
       className="focus-view"
       onDragOverCapture={onDragOverCapture}
       onDropCapture={onDrop}
@@ -679,10 +715,20 @@ function Wall({
         ))}
       </div>
       {open && (
-        <div className="wall-open" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+        <WallOpen onClose={onClose}>
           <div className="wall-panel">{renderOpen(open)}</div>
-        </div>
+        </WallOpen>
       )}
+    </div>
+  );
+}
+
+/** The opened wall tile; fades in when the pointer opened it, appears at once from the keyboard (Strg+→). */
+function WallOpen({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const enter = usePointerEntry();
+  return (
+    <div className="wall-open" data-enter={enter} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      {children}
     </div>
   );
 }

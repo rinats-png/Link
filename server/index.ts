@@ -22,6 +22,7 @@ import { registerVaultRoutes } from './vault/routes';
 import { watchVault } from './vault/watcher';
 import { appHeaders, guard, guardUpgrades, rawRefusal } from './security';
 import { registerHealth } from './health';
+import { findExecutable } from './agents/providers/exec';
 
 export interface Tessera {
   app: express.Express;
@@ -36,6 +37,9 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   const config = await loadConfig(over);
   await prepareVault(config);
   const ctx = await createContext(config);
+  // Git is not bundled (desktop app): without it there are no per-turn snapshots, diffs or undo.
+  if (!findExecutable('git'))
+    ctx.health.add('warn', 'Git wurde nicht gefunden. Ohne Git gibt es keine Schattenkopien, keine Diffs und kein Rückgängig für Agenten-Züge. Git installieren (https://git-scm.com) und die App neu starten.', 'git');
   await ctx.vault.cleanupTrash();
 
   const app = express();

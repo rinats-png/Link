@@ -1,5 +1,5 @@
 // Renders web/public/icon.svg into the app icons in dist/icons/: NxN.png (16…1024), icon.png, icon.ico, icon.icns.
-// The icon consists of (rounded) rectangles only, so a small rasterizer for <rect> is enough — no image library.
+// The icon consists of rounded rectangles and circles/rings only, so a small rasterizer is enough — no image library.
 // Run: node scripts/build-icons.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const svgFile = path.join(root, 'web', 'public', 'icon.svg');
 const outDir = path.join(root, 'dist', 'icons');
 
-// ── SVG (<svg viewBox>, <rect x y width height rx fill opacity>) ──
+// ── SVG: <svg viewBox>, <rect x y width height rx fill opacity>, <circle cx cy r fill stroke stroke-width opacity> ──
 const svg = fs.readFileSync(svgFile, 'utf8');
 const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1].split(/[\s,]+/).map(Number) ?? [0, 0, 512, 512];
 const [vbX, vbY, vbW, vbH] = viewBox;
@@ -18,22 +18,33 @@ const attr = (tag, name, fallback) => {
   const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
   return m ? m[1] : fallback;
 };
-const rects = [...svg.matchAll(/<rect\b[^>]*>/g)].map(([tag]) => {
-  const fill = attr(tag, 'fill', '#000');
-  if (!/^#[0-9a-f]{6}$/i.test(fill)) throw new Error(`build-icons: only #rrggbb fills are supported, got ${fill}`);
-  return {
-    x: Number(attr(tag, 'x', '0')),
-    y: Number(attr(tag, 'y', '0')),
-    w: Number(attr(tag, 'width', '0')),
-    h: Number(attr(tag, 'height', '0')),
-    r: Number(attr(tag, 'rx', '0')),
-    rgb: [1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16)),
-    a: Number(attr(tag, 'opacity', '1')),
-  };
-});
-if (!rects.length) throw new Error('build-icons: no <rect> in icon.svg');
+const color = (value) => {
+  if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`build-icons: only #rrggbb colours are supported, got ${value}`);
+  return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+};
+/** Paint layers in document order: { inside(px, py), rgb, a }. Fill before stroke within one element. */
+const layers = [];
+for (const [tag, name] of svg.matchAll(/<(rect|circle)\b[^>]*>/g)) {
+  const a = Number(attr(tag, 'opacity', '1'));
+  const fill = attr(tag, 'fill', '#000000');
+  const stroke = attr(tag, 'stroke', 'none');
+  const half = Number(attr(tag, 'stroke-width', '1')) / 2;
+  if (name === 'rect') {
+    const rc = { x: Number(attr(tag, 'x', '0')), y: Number(attr(tag, 'y', '0')), w: Number(attr(tag, 'width', '0')), h: Number(attr(tag, 'height', '0')), r: Number(attr(tag, 'rx', '0')) };
+    if (stroke !== 'none') throw new Error('build-icons: <rect stroke> is not supported');
+    if (fill !== 'none') layers.push({ inside: (px, py) => inRect(rc, px, py), rgb: color(fill), a });
+  } else {
+    const cx = Number(attr(tag, 'cx', '0'));
+    const cy = Number(attr(tag, 'cy', '0'));
+    const r = Number(attr(tag, 'r', '0'));
+    const dist = (px, py) => Math.hypot(px - cx, py - cy);
+    if (fill !== 'none') layers.push({ inside: (px, py) => dist(px, py) <= r, rgb: color(fill), a });
+    if (stroke !== 'none') layers.push({ inside: (px, py) => Math.abs(dist(px, py) - r) <= half, rgb: color(stroke), a });
+  }
+}
+if (!layers.length) throw new Error('build-icons: nothing to draw in icon.svg');
 
-function inside(rc, px, py) {
+function inRect(rc, px, py) {
   if (px < rc.x || py < rc.y || px > rc.x + rc.w || py > rc.y + rc.h) return false;
   if (rc.r <= 0) return true;
   const cx = Math.min(Math.max(px, rc.x + rc.r), rc.x + rc.w - rc.r);
@@ -41,7 +52,7 @@ function inside(rc, px, py) {
   return (px - cx) ** 2 + (py - cy) ** 2 <= rc.r ** 2;
 }
 
-/** RGBA pixels, 4×4 supersampling, rectangles composited in document order. */
+/** RGBA pixels, 4×4 supersampling, layers composited in document order. */
 function render(size) {
   const SS = 4;
   const out = Buffer.alloc(size * size * 4);
@@ -53,12 +64,12 @@ function render(size) {
           const px = vbX + ((x + (sx + 0.5) / SS) / size) * vbW;
           const py = vbY + ((y + (sy + 0.5) / SS) / size) * vbH;
           let r = 0, g = 0, b = 0, a = 0;
-          for (const rc of rects) {
-            if (!inside(rc, px, py)) continue;
-            r = rc.rgb[0] * rc.a + r * (1 - rc.a);
-            g = rc.rgb[1] * rc.a + g * (1 - rc.a);
-            b = rc.rgb[2] * rc.a + b * (1 - rc.a);
-            a = rc.a + a * (1 - rc.a);
+          for (const l of layers) {
+            if (!l.inside(px, py)) continue;
+            r = l.rgb[0] * l.a + r * (1 - l.a);
+            g = l.rgb[1] * l.a + g * (1 - l.a);
+            b = l.rgb[2] * l.a + b * (1 - l.a);
+            a = l.a + a * (1 - l.a);
           }
           R += r; G += g; B += b; A += a;
         }

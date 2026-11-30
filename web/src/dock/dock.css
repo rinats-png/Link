@@ -39,11 +39,16 @@
   background: transparent;
   transition: background var(--t-fast) var(--ease);
 }
-.dock-resize:hover::after,
 .dock[data-dragging='true'] .dock-resize::after,
 .dock-resize:focus-visible::after {
   background: var(--accent-line);
   width: 2px;
+}
+@media (hover: hover) {
+  .dock-resize:hover::after {
+    background: var(--accent-line);
+    width: 2px;
+  }
 }
 .dock-resize:focus-visible {
   box-shadow: none;
@@ -162,9 +167,11 @@
   cursor: pointer;
   user-select: none;
 }
-.dock-row:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .dock-row:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .dock-row[data-active='true'] {
   background: var(--accent-soft);
@@ -256,12 +263,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dock-chat:hover {
-  background: var(--line-strong);
-  color: var(--text);
+@media (hover: hover) {
+  .dock-chat:hover {
+    background: var(--line-strong);
+    color: var(--text);
+  }
 }
-.dock-row:hover .dock-chat {
-  background: var(--line-strong);
+@media (hover: hover) {
+  .dock-row:hover .dock-chat {
+    background: var(--line-strong);
+  }
 }
 
 /* Reiter für Dateien und Terminals */
@@ -295,8 +306,10 @@
   background: var(--surface-3);
   color: var(--text);
 }
-.dock-filetab:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .dock-filetab:hover {
+    color: var(--text);
+  }
 }
 .dock-filetab-name {
   color: inherit;
@@ -310,9 +323,13 @@
   margin-left: 2px;
   opacity: 0.6;
 }
-.dock-filetab:hover .icon-btn,
 .dock-filetab[data-active] .icon-btn {
   opacity: 1;
+}
+@media (hover: hover) {
+  .dock-filetab:hover .icon-btn {
+    opacity: 1;
+  }
 }
 
 /* Betrachter */

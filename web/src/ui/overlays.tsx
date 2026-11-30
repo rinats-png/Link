@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { useModal } from './useModal';
+import { byKeyboard, prefersReducedMotion } from './motion';
 
 /**
  * Shared overlays: context menus, confirm/prompt dialogs and toasts.
@@ -54,6 +55,8 @@ interface ToastState {
   id: number;
   text: string;
   action?: { label: string; onSelect: () => void };
+  /** Fading out; removed from the list once its exit transition has finished. */
+  leaving?: boolean;
 }
 
 interface OverlayStore {
@@ -118,12 +121,19 @@ export function promptDialog(opts: {
 let toastId = 0;
 export function toast(text: string, opts?: { action?: ToastState['action']; ms?: number }): void {
   const id = ++toastId;
-  useOverlays.setState((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, action: opts?.action }] }));
-  setTimeout(
-    () => useOverlays.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-    opts?.ms ?? (opts?.action ? 7000 : 3500),
-  );
+  useOverlays.setState((s) => {
+    // At most four: the oldest one leaves (with its exit) to make room.
+    const live = s.toasts.filter((t) => !t.leaving);
+    const drop = new Set(live.slice(0, Math.max(0, live.length - 3)).map((t) => t.id));
+    return { toasts: [...s.toasts.map((t) => (drop.has(t.id) ? { ...t, leaving: true } : t)), { id, text, action: opts?.action }] };
+  });
+  setTimeout(() => dismissToast(id), opts?.ms ?? (opts?.action ? 7000 : 3500));
 }
+
+function dismissToast(id: number): void {
+  useOverlays.setState((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t)) }));
+}
+const removeToast = (id: number) => useOverlays.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 
 type ItemDef = Exclude<MenuItem, 'sep' | { kind: 'label' }>;
 const isItem = (i: MenuItem | undefined): i is ItemDef => !!i && i !== 'sep' && i.kind !== 'label';
@@ -146,13 +156,16 @@ function MenuList({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
+  // Opened with the pointer: grows out of the click point. Opened by keyboard (Shift+F10, menu key, arrows): no motion.
+  const [animate] = useState(() => !byKeyboard());
   const [sub, setSub] = useState<{ index: number; rect: DOMRect; focus: boolean } | null>(null);
 
   // Keep the menu inside the window.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
+    // Layout size, not getBoundingClientRect(): the entry scale would make the menu look smaller than it is.
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
     setPos({
       x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
       y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
@@ -210,7 +223,8 @@ function MenuList({
       ref={ref}
       className="menu fixed"
       role="menu"
-      style={{ left: pos.x, top: pos.y }}
+      data-enter={animate || undefined}
+      style={{ left: pos.x, top: pos.y, transformOrigin: `${x - pos.x}px ${y - pos.y}px` }}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -318,9 +332,11 @@ function Dialog({ dialog }: { dialog: DialogState }) {
     if (dialog.kind === 'prompt') inputRef.current?.select();
   }, [dialog]);
   const submit = () => close(dialog.kind === 'prompt' ? value.trim() || null : true);
+  // Enters with a short scale + fade when the pointer asked for it; leaves at once (the decision is made).
+  const [animate] = useState(() => !byKeyboard());
   return (
-    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close(null)}>
-      <div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-label={dialog.title} tabIndex={-1}>
+    <div className="overlay" data-enter={animate || undefined} onPointerDown={(e) => e.target === e.currentTarget && close(null)}>
+      <div ref={ref} className="dialog" data-enter={animate || undefined} role="dialog" aria-modal="true" aria-label={dialog.title} tabIndex={-1}>
         <h2>{dialog.title}</h2>
         {dialog.text ? <p>{dialog.text}</p> : null}
         {dialog.kind === 'prompt' ? (
@@ -356,24 +372,64 @@ export function Overlays() {
     <>
       {menu ? <Menu key={`${menu.x}:${menu.y}`} menu={menu} /> : null}
       {dialog ? <Dialog key={dialog.id} dialog={dialog} /> : null}
-      <div className="toasts" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className="toast">
-            <span>{t.text}</span>
-            {t.action ? (
-              <button
-                onClick={() => {
-                  t.action?.onSelect();
-                  useOverlays.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== t.id) }));
-                }}
-              >
-                {t.action.label}
-              </button>
-            ) : null}
-          </div>
-        ))}
-      </div>
+      <Toasts toasts={toasts} />
     </>
+  );
+}
+
+/** Bottom stack: new toasts rise from the edge, leaving ones sink back, the others slide to their new place (FLIP). */
+function Toasts({ toasts }: { toasts: ToastState[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const tops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>(':scope > .toast') ?? [])];
+    const next = new Map<string, number>();
+    for (const el of items) {
+      const id = el.dataset.id!;
+      const top = el.getBoundingClientRect().top;
+      next.set(id, top);
+      const before = tops.current.get(id);
+      if (before !== undefined && before !== top && !prefersReducedMotion())
+        el.animate([{ transform: `translateY(${before - top}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', composite: 'add' });
+    }
+    tops.current = next;
+  }, [toasts]);
+  return (
+    <div ref={ref} className="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <ToastItem key={t.id} t={t} />
+      ))}
+    </div>
+  );
+}
+
+function ToastItem({ t }: { t: ToastState }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!t.leaving) return;
+    const anims = ref.current?.getAnimations().filter((a) => a instanceof CSSTransition) ?? [];
+    if (!anims.length) return removeToast(t.id);
+    let done = false;
+    const finish = () => !done && ((done = true), removeToast(t.id));
+    void Promise.all(anims.map((a) => a.finished)).then(finish, finish);
+    const timer = window.setTimeout(finish, 1500);
+    return () => window.clearTimeout(timer);
+  }, [t.leaving, t.id]);
+  return (
+    <div ref={ref} className="toast" data-id={t.id} data-state={t.leaving ? 'closed' : 'open'} role={t.leaving ? 'presentation' : undefined}>
+      <span>{t.text}</span>
+      {t.action ? (
+        <button
+          disabled={t.leaving}
+          onClick={() => {
+            t.action?.onSelect();
+            dismissToast(t.id);
+          }}
+        >
+          {t.action.label}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
