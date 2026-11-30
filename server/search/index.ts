@@ -3,8 +3,11 @@ import path from 'node:path';
 import express, { type Express } from 'express';
 import type { ChatFile, SearchHit } from '@shared/types';
 import type { ServerContext } from '../context';
+import { isSecretDir, isSecretName, isSecretPath } from '../secrets';
 
 const MAX_FILE_BYTES = 1024 * 1024;
+/** Chats are JSON with every step; above this they are skipped instead of parsed. */
+const MAX_CHAT_BYTES = 5 * 1024 * 1024;
 const MAX_FILES = 20_000;
 const MAX_MS = 3000;
 const CHAT_HITS = 3;
@@ -12,25 +15,13 @@ const NOTE_HITS = 3;
 const FILE_HITS = 2;
 const CONTEXT = 60;
 
-/** Files that never get read, listed or reported (credentials, keys, tokens). */
-export function isSecretName(name: string): boolean {
-  const n = name.toLowerCase();
-  return (
-    n === '.env' ||
-    n.startsWith('.env.') ||
-    /\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk)$/.test(n) ||
-    /^id_(rsa|dsa|ecdsa|ed25519)/.test(n) ||
-    n.startsWith('credentials') ||
-    n === 'auth.json' ||
-    ['.npmrc', '.pypirc', '.netrc', '.pgpass', '.htpasswd', 'secrets'].includes(n) ||
-    n.startsWith('secrets.')
-  );
-}
+/** Files that never get read, listed or reported (credentials, keys, tokens): the shared list in server/secrets.ts. */
+export { isSecretName };
 
 const SKIPPED_DIRS = new Set(
   ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.git', 'node_modules', '.next', '.venv', 'venv', 'target', 'dist', 'build', '__pycache__', '.tessera'],
 );
-export const isSkippedDir = (name: string): boolean => SKIPPED_DIRS.has(name.toLowerCase());
+export const isSkippedDir = (name: string): boolean => SKIPPED_DIRS.has(name.toLowerCase()) || isSecretDir(name);
 
 const BINARY_EXT = /\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|7z|rar|woff2?|ttf|otf|mp[34]|mov|wav|class|jar|exe|dll|so|dylib|o|a|bin|sqlite3?|db)$/i;
 
@@ -80,7 +71,9 @@ async function searchChats(ctx: ServerContext, words: string[], limit: number, b
     budget.files++;
     let chat: ChatFile;
     try {
-      chat = JSON.parse(await fs.readFile(await ctx.vault.abs(p), 'utf8')) as ChatFile;
+      const abs = await ctx.vault.abs(p);
+      if ((await fs.stat(abs)).size > MAX_CHAT_BYTES) continue;
+      chat = JSON.parse(await fs.readFile(abs, 'utf8')) as ChatFile;
     } catch {
       continue;
     }
@@ -98,7 +91,7 @@ async function searchChats(ctx: ServerContext, words: string[], limit: number, b
 }
 
 async function searchNotes(ctx: ServerContext, words: string[], limit: number, budget: Budget, out: SearchHit[]): Promise<void> {
-  const files = await ctx.vault.listFiles((p) => p.endsWith('.md') && !isSecretName(path.posix.basename(p)));
+  const files = await ctx.vault.listFiles((p) => p.endsWith('.md') && !isSecretPath(p));
   for (const p of files) {
     if (out.length >= limit || exhausted(budget)) return;
     budget.files++;
@@ -128,7 +121,7 @@ async function searchProject(folder: string, workdir: string, words: string[], l
         if (!isSkippedDir(d.name)) await walk(childAbs, childRel);
         continue;
       }
-      if (!d.isFile() || isSecretName(d.name) || BINARY_EXT.test(d.name)) continue;
+      if (!d.isFile() || isSecretPath(childRel) || BINARY_EXT.test(d.name)) continue;
       budget.files++;
       const st = await fs.stat(childAbs).catch(() => null);
       if (!st || st.size > MAX_FILE_BYTES) continue;

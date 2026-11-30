@@ -7,52 +7,16 @@ import { api } from '../../lib/api';
 import { displayName } from '../../lib/paths';
 import { useFileJson } from '../../store/vault';
 import { promptDialog, toast } from '../../ui/overlays';
+import { embeddable, openExternal, safeHttpUrl as normalizeAddress } from '../../lib/urls';
 import './web.css';
 
 const LOAD_HINT_MS = 5000;
 const HINT_KEY = 'tessera.web.hint-dismissed';
 
-/** "example.com" → https, "localhost:3000" / IP addresses → http. Returns null for anything that is no web address. */
-export function normalizeAddress(raw: string): string | null {
-  const s = raw.trim();
-  if (!s || /\s/.test(s)) return null;
-  let url = s;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
-    if (!/^https?:\/\//i.test(s)) return null;
-  } else if (/^(localhost|\[[0-9a-f:]+\]|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(s) || /^[^/]+\.(local|localhost)(:\d+)?([/?#]|$)/i.test(s)) {
-    url = 'http://' + s;
-  } else {
-    url = 'https://' + s;
-  }
-  try {
-    const u = new URL(url);
-    return u.hostname ? u.href : null;
-  } catch {
-    return null;
-  }
-}
+/** Address rules live in lib/urls.ts (shared with canvas links and notes). */
+export { embeddable, safeHttpUrl as normalizeAddress } from '../../lib/urls';
 
 const isLocalHost = (h: string) => h === 'localhost' || h === '[::1]' || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /\.local(host)?$/.test(h);
-
-/**
- * allow-same-origin is only safe for foreign origins. Never frame the app itself (also not via its loopback alias);
- * the one exception are vault files, whose responses carry a CSP sandbox that gives them an opaque origin again.
- */
-export function embeddable(url: string): boolean {
-  try {
-    const u = new URL(url, location.href);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
-    if (u.origin === location.origin) return u.pathname.startsWith('/vault-raw/');
-    const loop = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
-    return !(loop(u.hostname) && loop(location.hostname) && u.port === location.port);
-  } catch {
-    return false;
-  }
-}
-
-function openExternal(url: string) {
-  if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
-}
 
 interface Controls {
   reload(): void;

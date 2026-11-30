@@ -1,7 +1,9 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { CanvasEdge, CanvasFile, CanvasNode } from '@shared/types';
-import { flushSave, useVault } from '../store/vault';
+import { flushSave, useVault, type CachedFile } from '../store/vault';
+import { toast } from '../ui/overlays';
 import type { Guide, Point, Rect } from './geometry';
+import { readCanvas, shareStructure, writeCanvas, type ParsedCanvas, type Rejected } from './doc';
 
 /**
  * One store per open .canvas file. The file is the truth: the store parses it, renders from it and
@@ -79,10 +81,27 @@ export class CanvasStore {
   private lastCoalesce: { key: string; at: number } | null = null;
   /** Text of the file as last parsed or written by us; anything else in the vault cache is an outside change. */
   private text = '';
+  private rejected: Rejected = { nodes: [], edges: [] };
   private unsubVault: () => void;
   private frontCounter = 1;
+  /** The controller of the most recently mounted board of this canvas (null while none is mounted). */
   controller: CanvasController | null = null;
   mounted = 0;
+  private live: CanvasController[] = [];
+
+  /** A board mounts: its controller becomes the current one. Returns the detach function for its cleanup. */
+  attach(c: CanvasController): () => void {
+    this.live.push(c);
+    this.mounted = this.live.length;
+    this.controller = c;
+    return () => {
+      const i = this.live.indexOf(c);
+      if (i >= 0) this.live.splice(i, 1);
+      this.mounted = this.live.length;
+      // Only the board's own controller goes; another board of the same canvas that is still mounted takes over.
+      if (this.controller === c) this.controller = this.live.at(-1) ?? null;
+    };
+  }
 
   constructor(readonly path: string) {
     this.store = createStore<CanvasState>(() => ({
@@ -104,10 +123,43 @@ export class CanvasStore {
     }));
     this.unsubVault = useVault.subscribe((s, prev) => {
       const f = s.files[path];
-      if (f && f !== prev.files[path]) this.adopt(f.content);
+      if (!f || f === prev.files[path]) return;
+      if (f.conflict) return this.resolveConflict(f);
+      if (f.saveError && f.saveError !== prev.files[path]?.saveError) {
+        toast(`Canvas speichern fehlgeschlagen: ${f.saveError}`, { action: { label: 'Erneut versuchen', onSelect: () => void useVault.getState().retrySave(path) } });
+      }
+      this.adopt(f.content);
+      if (!f.dirty) this.saved = this.state.doc;
     });
     const cached = useVault.getState().files[path];
-    if (cached) this.adopt(cached.content);
+    if (cached) {
+      this.adopt(cached.content);
+      if (!cached.dirty) this.saved = this.state.doc;
+    }
+  }
+
+  /** The document as it is on disk (last adopted or last saved by us); base for re-applying a change after a conflict. */
+  private saved: CanvasFile | null = null;
+
+  /**
+   * Our save met a newer version on disk (another writer in the debounce window). The disk version is
+   * taken over; our unsaved change is applied again when it only moved or resized nodes, else it is dropped.
+   */
+  private resolveConflict(f: CachedFile): void {
+    const base = this.saved;
+    useVault.getState().clearConflict(this.path); // the disk text comes in through the subscription (adopt)
+    const disk = this.state.doc;
+    let local: CanvasFile | null = null;
+    try {
+      local = f.mine ? readCanvas(f.mine).doc : null;
+    } catch {}
+    const merged = base && local && disk ? reapplyRects(base, local, disk) : null;
+    if (merged) {
+      this.setDoc(merged);
+      this.write(merged);
+    } else {
+      toast('Die Canvas wurde gleichzeitig von außen geändert – deine letzte Änderung wurde verworfen.');
+    }
   }
 
   get state(): CanvasState {
@@ -126,17 +178,23 @@ export class CanvasStore {
   private adopt(content: string): void {
     if (content === this.text) return;
     this.text = content;
-    let doc: CanvasFile;
+    let parsed: ParsedCanvas;
     try {
-      doc = content.trim() ? (JSON.parse(content) as CanvasFile) : { nodes: [], edges: [] };
-    } catch {
-      this.store.setState({ error: 'Die Canvas-Datei ist kein gültiges JSON' });
+      parsed = readCanvas(content);
+    } catch (err) {
+      this.store.setState({ error: err instanceof SyntaxError ? 'Die Canvas-Datei ist kein gültiges JSON' : (err as Error).message });
       return;
     }
-    this.setDoc(normalize(doc));
+    // Entries the board cannot show stay aside and are written back as they were.
+    this.rejected = parsed.rejected;
+    if (parsed.rejected.nodes.length || parsed.rejected.edges.length)
+      console.warn(`[tessera] ${this.path}: ${parsed.rejected.nodes.length} Elemente und ${parsed.rejected.edges.length} Pfeile übersprungen`);
+    this.setDoc(parsed.doc);
   }
 
-  private setDoc(doc: CanvasFile): void {
+  private setDoc(next: CanvasFile): void {
+    // Unchanged nodes and edges keep their identity, so only changed elements render again.
+    const doc = shareStructure(this.state.doc, next);
     const index: Record<string, CanvasNode> = {};
     for (const n of doc.nodes) index[n.id] = n;
     const s = this.state;
@@ -151,7 +209,7 @@ export class CanvasStore {
   }
 
   private write(doc: CanvasFile): void {
-    const text = JSON.stringify(doc, null, 2) + '\n';
+    const text = writeCanvas(doc, this.rejected);
     this.text = text;
     useVault.getState().saveFileDebounced(this.path, text, 250);
   }
@@ -161,7 +219,8 @@ export class CanvasStore {
     const prev = this.state.doc;
     if (!prev) return;
     const draft = structuredClone(prev);
-    const next = normalize(fn(draft) ?? draft);
+    const next = shareStructure(prev, normalize(fn(draft) ?? draft));
+    if (next === prev) return;
     const record = opts.record ?? true;
     if (record) {
       const now = Date.now();
@@ -288,3 +347,18 @@ export function dropCanvasStore(path: string): void {
 
 export const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Carries the node moves/resizes of `local` (against `base`) over onto `disk`; null when `local` changed anything else. */
+function reapplyRects(base: CanvasFile, local: CanvasFile, disk: CanvasFile): CanvasFile | null {
+  const shape = (d: CanvasFile) => JSON.stringify({ ...d, nodes: d.nodes.map(({ x: _x, y: _y, width: _w, height: _h, ...rest }) => rest) });
+  if (shape(base) !== shape(local)) return null;
+  const before = new Map(base.nodes.map((n) => [n.id, n]));
+  const out = structuredClone(disk);
+  for (const n of local.nodes) {
+    const b = before.get(n.id);
+    if (!b || (b.x === n.x && b.y === n.y && b.width === n.width && b.height === n.height)) continue;
+    const target = out.nodes.find((x) => x.id === n.id);
+    if (target) Object.assign(target, { x: n.x, y: n.y, width: n.width, height: n.height });
+  }
+  return out;
+}

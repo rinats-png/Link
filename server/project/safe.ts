@@ -3,37 +3,25 @@ import path from 'node:path';
 import { HttpError } from '../errors';
 import type { ServerContext } from '../context';
 import { normalizeVaultPath } from '../vault/paths';
+import { isSecretDir, isSecretName as isSecretFile, isSecretPath } from '../secrets';
 
 /** Folders that are never listed (huge or machine-made). They stay readable by path except `.git`. */
 const HIDDEN_DIRS = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.next', '.nuxt', '.cache', '.gradle', '.tessera']);
 const HIDDEN_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
-const SECRET_DIRS = new Set(['.ssh', '.aws', '.gnupg']);
-const SECRET_FILE = [
-  /^\.env(\..*)?$/,
-  /\.(pem|key|p12|pfx)$/,
-  /^id_(rsa|dsa|ecdsa|ed25519)/,
-  /^\.npmrc$/,
-  /^\.netrc$/,
-  /^credentials/,
-  /^secrets\./,
-];
-
 export function isHiddenInList(name: string, dir: boolean): boolean {
-  return dir ? HIDDEN_DIRS.has(name) : HIDDEN_FILES.has(name);
+  return dir ? HIDDEN_DIRS.has(name.toLowerCase()) : HIDDEN_FILES.has(name);
 }
 
-/** True when a single path segment names a secret (file) or sits in a secret folder. */
+/** True when a single path segment names a secret (file) or a secret folder. */
 export function isSecretName(name: string, dir = false): boolean {
-  const n = name.toLowerCase();
-  if (dir) return SECRET_DIRS.has(n);
-  return SECRET_DIRS.has(n) || SECRET_FILE.some((re) => re.test(n));
+  return dir ? isSecretDir(name) : isSecretDir(name) || isSecretFile(name);
 }
 
-/** Secret anywhere on a relative POSIX path (any folder segment or the file name). */
-export function isSecretPath(rel: string): boolean {
-  return rel.split('/').filter(Boolean).some((seg) => isSecretName(seg));
-}
+export { isSecretPath };
+
+/** `.git` in any letter case (case-insensitive file systems treat `.GIT` as the same folder). */
+const hasGitSegment = (parts: string[]) => parts.some((p) => p.toLowerCase() === '.git');
 
 const isInside = (root: string, target: string) => {
   const rel = path.relative(root, target);
@@ -78,7 +66,7 @@ export async function resolveInWorkdir(wd: Workdir, input: unknown, opts: { secr
   const rel = parts.join('/');
   const abs = path.join(wd.link.workdir, ...parts);
   if (opts.secrets) {
-    if (parts.includes('.git')) throw new HttpError(403, 'Dieser Ordner ist gesperrt');
+    if (hasGitSegment(parts)) throw new HttpError(403, 'Dieser Ordner ist gesperrt');
     if (isSecretPath(rel)) throw new HttpError(403, 'Diese Datei ist gesperrt, weil sie Geheimnisse enthalten kann');
   }
   // Follow symlinks of the deepest existing ancestor.
@@ -89,7 +77,7 @@ export async function resolveInWorkdir(wd: Workdir, input: unknown, opts: { secr
       if (!isInside(wd.real, real)) throw new HttpError(403, 'Pfad zeigt aus dem Arbeitsordner heraus');
       if (opts.secrets) {
         const relReal = path.relative(wd.real, real).split(path.sep).join('/');
-        if (relReal.split('/').includes('.git') || isSecretPath(relReal)) throw new HttpError(403, 'Diese Datei ist gesperrt, weil sie Geheimnisse enthalten kann');
+        if (hasGitSegment(relReal.split('/')) || isSecretPath(relReal)) throw new HttpError(403, 'Diese Datei ist gesperrt, weil sie Geheimnisse enthalten kann');
       }
       break;
     } catch (err) {

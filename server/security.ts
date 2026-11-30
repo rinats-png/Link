@@ -121,3 +121,43 @@ export function guardUpgrades(server: Server): void {
     return emit(event, ...args);
   }) as typeof server.emit;
 }
+
+/**
+ * Extra rule for `/vault-raw`: another site (or another port on localhost, which is "same-site") may not pull vault
+ * files in as images, scripts or styles. Allowed are navigations (opening a file, a card in its iframe) and
+ * subresources of our own pages — cards included: a card has an opaque origin, so its requests count as
+ * cross-site, but its Referer is the card's own `/vault-raw/` address on this server, which no foreign page can send.
+ */
+export function rawRefusal(req: IncomingMessage): string | null {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== 'cross-site' && site !== 'same-site') return null;
+  const dest = String(req.headers['sec-fetch-dest'] ?? '');
+  if (req.headers['sec-fetch-mode'] === 'navigate' && (dest === 'document' || dest === 'iframe')) return null;
+  const referer = req.headers.referer;
+  if (typeof referer === 'string') {
+    try {
+      const r = new URL(referer);
+      if (r.host.toLowerCase() === String(req.headers.host ?? '').toLowerCase() && r.pathname.startsWith('/vault-raw/')) return null;
+    } catch {
+      /* no usable referer */
+    }
+  }
+  return 'Fremde Seite';
+}
+
+/** Headers for the app's pages and /api (not /vault-raw, which sets its own CSP and must stay embeddable by the app). */
+export function appHeaders(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (!isRawPath(req.path)) {
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+  }
+  next();
+}
+
+export const isRawPath = (p: string) => p === '/vault-raw' || p.startsWith('/vault-raw/');
+
+/** CSP of a card (`.html` from the vault): own opaque origin, scripts and forms, no network, no frames. */
+export const CARD_CSP =
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'";

@@ -99,7 +99,8 @@ const tab: Command = (view) => {
 const keys = keymap.of([
   { key: 'Mod-b', run: wrap('**'), preventDefault: true },
   { key: 'Mod-i', run: wrap('*'), preventDefault: true },
-  { key: 'Mod-k', run: link, preventDefault: true, stopPropagation: true },
+  // Mod-K belongs to the command palette everywhere.
+  { key: 'Mod-Shift-k', run: link, preventDefault: true, stopPropagation: true },
   { key: 'Mod-l', run: toggleTask, preventDefault: true },
   { key: 'Tab', run: tab },
   { key: 'Shift-Tab', run: indentLess },

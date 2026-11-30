@@ -511,6 +511,25 @@
   background: var(--surface-3);
   color: var(--text);
 }
+/* Outside image in agent text: loads only on click. */
+.md-img-load,
+.md-img-blocked {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.md-img-load:hover,
+.md-img-blocked:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
 .md-code pre {
   margin: 0;
   padding: 0 var(--s3) var(--s3);
@@ -860,7 +879,7 @@
   flex: none;
   padding-bottom: var(--s3);
 }
-.dock {
+.chat-composer-dock {
   display: grid;
   gap: var(--s2);
 }
@@ -900,7 +919,7 @@
   transition: border-color var(--t-fast) var(--ease);
 }
 .composer:focus-within {
-  border-color: var(--line-strong);
+  border-color: var(--accent-line);
 }
 .composer .chips {
   margin-bottom: var(--s2);
@@ -1071,4 +1090,11 @@
   .start-suggest {
     margin-top: var(--s1);
   }
+}
+
+/* A message jumped to from search: marked briefly. */
+.msg.is-revealed {
+  border-radius: var(--r-md);
+  box-shadow: var(--ring);
+  transition: box-shadow var(--t-med) var(--ease);
 }

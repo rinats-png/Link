@@ -36,7 +36,16 @@ export const EdgeLayer = memo(function EdgeLayer() {
   );
 });
 
-function Edge({ edge, a, b, selected, visual }: { edge: CanvasEdge; a: Rect; b: Rect; selected: boolean; visual: 'active' | 'waiting' | null }) {
+type EdgeProps = { edge: CanvasEdge; a: Rect; b: Rect; selected: boolean; visual: 'active' | 'waiting' | null };
+const sameRect = (p: Rect, q: Rect) => p === q || (p.x === q.x && p.y === q.y && p.width === q.width && p.height === q.height);
+
+/** Rects are rebuilt on every render of the layer, so they are compared by value: only arrows whose ends moved redraw. */
+const Edge = memo(
+  EdgeView,
+  (p: EdgeProps, n: EdgeProps) => p.edge === n.edge && p.selected === n.selected && p.visual === n.visual && sameRect(p.a, n.a) && sameRect(p.b, n.b),
+);
+
+function EdgeView({ edge, a, b, selected, visual }: EdgeProps) {
   const board = useBoard();
   const ends = edgeEnds(edge, a, b);
   const g = edgePath(ends.a, ends.aSide, ends.b, ends.bSide);

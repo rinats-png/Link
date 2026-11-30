@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { FocusFile } from '@shared/types';
 import { registerCommand, formatShortcut } from '../lib/commands';
@@ -8,6 +8,7 @@ import { useChats } from '../store/chats';
 import { useTabs } from '../store/tabs';
 import { useVault } from '../store/vault';
 import { toast } from '../ui/overlays';
+import { useModal } from '../ui/useModal';
 import { activeFocus, activeFolder, controllers } from './state';
 
 const G = 'Fokus';
@@ -28,7 +29,7 @@ registerCommand({ id: 'focus.next', title: 'Nächster wartender Chat', group: G,
 registerCommand({ id: 'focus.prev', title: 'Vorheriger wartender Chat', group: G, shortcut: 'Mod+ArrowLeft', when, run: withFocus((c) => c.nextWaiting(-1)) });
 registerCommand({ id: 'focus.broadcast', title: 'An alle senden', group: G, keywords: 'broadcast alle chats', when, run: withFocus((c) => c.openBroadcast()) });
 registerCommand({ id: 'focus.newChat', title: 'Neuer Chat im Fokus', group: G, when, run: withFocus((c) => c.newChat()) });
-registerCommand({ id: 'focus.create', title: 'Neuer Fokus …', group: 'Neu', keywords: 'agenten mehrere chats parallel', run: () => openNewFocus() });
+registerCommand({ id: 'focus.create', title: 'Neuer Fokus …', group: 'Neu', keywords: 'agenten mehrere chats parallel leer', run: () => openNewFocus() });
 
 // ───────────── "Neuer Fokus …" ─────────────
 
@@ -47,7 +48,8 @@ function openNewFocus(): void {
   );
 }
 
-const COUNTS = [2, 3, 4, 6];
+/** 0 = an empty focus (items are added later by dragging them in). */
+const COUNTS = [0, 2, 3, 4, 6];
 
 function NewFocusDialog({ folder, close }: { folder: string; close: () => void }) {
   const providers = useChats((s) => s.providers);
@@ -55,6 +57,9 @@ function NewFocusDialog({ folder, close }: { folder: string; close: () => void }
   const [provider, setProvider] = useState<string>('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const okRef = useRef<HTMLButtonElement>(null);
+  useModal(ref, close, okRef);
   useEffect(() => void useChats.getState().loadProviders().catch(() => undefined), []);
   const usable = providers.filter((p) => p.available);
   const chosen = provider || usable[0]?.id || '';
@@ -78,7 +83,7 @@ function NewFocusDialog({ folder, close }: { folder: string; close: () => void }
       await vault.saveFile(focus.path, JSON.stringify(file, null, 2) + '\n');
       useTabs.getState().open(focus.path);
       close();
-      if (text.trim()) await api.chats.broadcast(chats, text.trim());
+      if (chats.length && text.trim()) await api.chats.broadcast(chats, text.trim());
     } catch (err) {
       toast(`Fokus ging nicht: ${(err as Error).message}`);
       setBusy(false);
@@ -88,30 +93,34 @@ function NewFocusDialog({ folder, close }: { folder: string; close: () => void }
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div
+        ref={ref}
         className="dialog new-focus"
         role="dialog"
         aria-modal="true"
         aria-label="Neuer Fokus"
+        tabIndex={-1}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') (e.stopPropagation(), close());
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (e.preventDefault(), void create());
         }}
       >
         <h2>Neuer Fokus</h2>
-        <p>Mehrere Agenten nebeneinander{folder ? ` in „${folder}“` : ''}.</p>
+        <p>
+          {count ? 'Mehrere Agenten nebeneinander' : 'Ein leerer Fokus, in den du Chats und Dateien ziehst'}
+          {folder ? ` in „${folder}“` : ''}.
+        </p>
         <div className="nf-grid">
           <span className="nf-label">Agenten</span>
           <div className="segmented" role="group" aria-label="Anzahl Agenten">
             {COUNTS.map((c) => (
               <button key={c} aria-pressed={count === c} onClick={() => setCount(c)}>
-                {c}
+                {c || 'leer'}
               </button>
             ))}
           </div>
           <label className="nf-label" htmlFor="nf-provider">
             KI
           </label>
-          <select id="nf-provider" className="input" value={chosen} onChange={(e) => setProvider(e.target.value)}>
+          <select id="nf-provider" className="input" value={chosen} disabled={!count} onChange={(e) => setProvider(e.target.value)}>
             {(usable.length ? usable : providers).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -121,14 +130,22 @@ function NewFocusDialog({ folder, close }: { folder: string; close: () => void }
           <label className="nf-label" htmlFor="nf-text">
             Starttext
           </label>
-          <textarea id="nf-text" className="input" rows={3} placeholder="Optional: geht gleich an alle" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea
+            id="nf-text"
+            className="input"
+            rows={3}
+            placeholder="Optional: geht gleich an alle"
+            value={text}
+            disabled={!count}
+            onChange={(e) => setText(e.target.value)}
+          />
         </div>
         <div className="dialog-actions">
           <span className="nf-hint">{formatShortcut('Mod+Enter')}</span>
           <button className="btn ghost" onClick={close}>
             Abbrechen
           </button>
-          <button className="btn primary" disabled={busy} autoFocus onClick={() => void create()}>
+          <button ref={okRef} className="btn primary" disabled={busy} onClick={() => void create()}>
             {busy ? 'Legt an …' : 'Anlegen'}
           </button>
         </div>

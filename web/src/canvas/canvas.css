@@ -561,7 +561,7 @@
   max-width: none;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  background: var(--surface);
+  background: var(--surface-2);
   box-shadow: var(--shadow-1);
   cursor: pointer;
 }
@@ -591,7 +591,7 @@
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--surface);
+  background: var(--surface-2);
 }
 .canvas-zoom {
   min-width: 52px;
@@ -682,4 +682,34 @@
   position: absolute;
   right: var(--s2);
   bottom: var(--s2);
+}
+
+/* Text elements: rendered Markdown until double click / Enter edits them. */
+.cn-text-md {
+  overflow: auto;
+  cursor: default;
+  user-select: text;
+}
+.cn-text-md .md > .md-block:first-child > :first-child {
+  margin-top: 0;
+}
+.cn-text-empty {
+  color: var(--text-3);
+}
+
+/* Multiple selection: one box, its lower right corner scales the group. */
+.canvas-selbox {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1px dashed var(--accent-line);
+  border-radius: var(--r-md);
+  pointer-events: none;
+  z-index: 200001;
+}
+.canvas-selbox .rz-se {
+  pointer-events: auto;
+  border: 1px solid var(--accent-line);
+  border-radius: 3px;
+  background: var(--surface-2);
 }

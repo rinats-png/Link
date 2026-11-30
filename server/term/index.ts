@@ -68,7 +68,8 @@ function reject(socket: Duplex, status: number, text: string): void {
  * With an id the shell survives the socket: reconnecting replays the last ~200 KB of output.
  */
 export function registerTerminal(server: Server, ctx: ServerContext): () => void {
-  const wss = new WebSocketServer({ noServer: true });
+  // Typed text and control frames; a paste larger than 256 KiB closes the socket (ws default is 100 MiB).
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   const registry = new SessionRegistry();
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {

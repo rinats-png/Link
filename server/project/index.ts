@@ -74,7 +74,7 @@ export function registerProject(app: Express, ctx: ServerContext): void {
     const list = [];
     for (const f of recentFiles(wd.link.workdir)) {
       const st = await fs.stat(path.join(wd.link.workdir, f.path)).catch(() => null);
-      if (st?.isFile() && !isSecretName(path.basename(f.path))) list.push(f);
+      if (st?.isFile() && !isSecretPath(f.path)) list.push(f);
     }
     res.json(list);
   });

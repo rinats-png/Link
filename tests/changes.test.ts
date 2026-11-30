@@ -296,7 +296,8 @@ describe('Schattenkopien je Zug', () => {
     const r = await turn(home, (cwd, sink) => {
       sink.step({ id: 's1', kind: 'edit', label: 'ändert x', detail: path.join(cwd, 'x.txt'), at: Date.now(), ok: true });
     });
-    expect(r.changes).toEqual({ files: [{ path: 'x.txt', status: 'modified', added: 0, removed: 0 }] });
+    // Since the silent-failure round the turn also says why it has no shadow copy (changes.skipped).
+    expect(r.changes).toEqual({ files: [{ path: 'x.txt', status: 'modified', added: 0, removed: 0 }], skipped: 'Arbeitsordner ist das Home-Verzeichnis' });
     expect(await fs.readdir(path.join(root, '.tessera', 'checkpoints')).catch(() => [])).toEqual(before);
   });
 

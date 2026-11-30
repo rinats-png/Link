@@ -2,6 +2,7 @@ import { createElement, type ComponentType } from 'react';
 import type { EntryKind } from '@shared/types';
 import { kindOfPath } from '../lib/paths';
 import { useVault } from '../store/vault';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 
 /**
  * Maps an entry kind to the component that shows it. Tabs, canvas nodes and focus tiles render content
@@ -42,5 +43,15 @@ export function EntryView(props: ViewProps & { kind?: EntryKind }) {
   const kind = props.kind ?? known ?? kindOfPath(props.path);
   const View = getView(kind);
   if (!View) return null;
-  return createElement(View, { key: props.path, path: props.path, mode: props.mode, active: props.active });
+  // One broken file must not blank the app: the boundary is keyed by path, so another file starts clean.
+  return createElement(
+    ErrorBoundary,
+    {
+      key: props.path,
+      title: 'Diese Datei konnte nicht angezeigt werden',
+      compact: props.mode === 'canvas',
+      onReset: () => void useVault.getState().loadFile(props.path, true).catch(() => undefined),
+    },
+    createElement(View, { key: props.path, path: props.path, mode: props.mode, active: props.active }),
+  );
 }

@@ -2,6 +2,7 @@ import type { ChatFile } from '@shared/types';
 import { request } from '../actions';
 import { toast } from '../../ui/overlays';
 import { useVault } from '../../store/vault';
+import { displayName } from '../../lib/paths';
 
 /** Token values handed to cards (CSS variable → field name in `tessera.theme.tokens`). */
 const TOKEN_VARS = {
@@ -47,17 +48,23 @@ export async function findAssistantChat(): Promise<string | null> {
 }
 
 /**
- * Single place where text from a card reaches an agent. Today: straight to the assistant's composer
- * (`fill` only puts the text there, otherwise it is sent). Flow routing along the card's arrows hooks in here.
+ * Single place where text from a card reaches an agent. A card never sends by itself: `tessera.send` and
+ * `tessera.fill` only put the text into the assistant's composer, and a toast offers "Senden" — that click is the
+ * user's. Routing along a card's flow arrows (not built yet) must hook in behind the same click.
  */
-export async function deliverFromCard(cardPath: string, text: string, opts: { fill?: boolean } = {}): Promise<boolean> {
-  void cardPath;
+export async function deliverFromCard(cardPath: string, text: string): Promise<boolean> {
   const chat = await findAssistantChat();
   if (!chat) {
     toast('Kein Assistent-Chat gefunden');
     return false;
   }
-  const ok = request('fill-composer', { chat, text, send: !opts.fill });
-  if (!ok) toast('Der Chat ist gerade nicht erreichbar');
-  return ok;
+  const ok = request('fill-composer', { chat, text, send: false });
+  if (!ok) {
+    toast('Der Chat ist gerade nicht erreichbar');
+    return false;
+  }
+  toast(`${displayName(cardPath)} hat eine Nachricht vorbereitet`, {
+    action: { label: 'Senden', onSelect: () => void request('fill-composer', { chat, text, send: true }) },
+  });
+  return true;
 }

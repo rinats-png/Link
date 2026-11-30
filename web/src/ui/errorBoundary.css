@@ -1,0 +1,18 @@
+.error-boundary {
+  justify-items: center;
+}
+.error-boundary-text {
+  max-width: 60ch;
+  max-height: 6lh;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.error-boundary.compact {
+  padding: var(--s3);
+  gap: var(--s1);
+  font-size: var(--fs-sm);
+}

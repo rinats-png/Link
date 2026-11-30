@@ -1,6 +1,6 @@
 # Karten bauen: die Brücke
 
-Eine Karte ist eine einzelne `.html`-Datei im Vault. Sie läuft in einem `<iframe>` mit
+Eine Karte ist eine einzelne `.html`-Datei im Vault (CSS und JS inline). Sie läuft in einem `<iframe>` mit
 `sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"`, **ohne** `allow-same-origin`:
 eigener, undurchsichtiger Origin. Sie erreicht weder die App noch Vault-Dateien noch `localStorage`/Cookies.
 Reden kann sie nur über `postMessage` mit `window.parent`. Der Vertrag steht in `shared/types.ts` (`CardRequest`, `CardResponse`).
@@ -11,8 +11,8 @@ Reden kann sie nur über `postMessage` mit `window.parent`. Der Vertrag steht in
 |---|---|
 | `{ type: 'tessera.data.get', requestId }` | `{ type: 'tessera.data.result', requestId, ok, data }` |
 | `{ type: 'tessera.data.set', requestId, data }` | `{ type: 'tessera.data.result', requestId, ok }` (`ok: false` + `error` bei Fehler) |
-| `{ type: 'tessera.send', text }` | schickt `text` an den Assistenten, als hätte der Nutzer ihn getippt (im Flow: an den nächsten Chat). Höchstens eine pro 1,5 s. |
-| `{ type: 'tessera.fill', text }` | legt `text` nur ins Eingabefeld des Assistenten. Für alles, was der Nutzer lesen soll, bevor es losgeht. |
+| `{ type: 'tessera.send', text }` | legt `text` ins Eingabefeld des Assistenten und zeigt „<Karte> hat eine Nachricht vorbereitet“ mit **Senden**. Gesendet wird nie automatisch, erst nach dem Klick des Nutzers (auch im Flow). Höchstens eine pro 1,5 s. |
+| `{ type: 'tessera.fill', text }` | wie `tessera.send` (gleiches Verhalten, bleibt für ältere Karten). |
 | `{ type: 'tessera.ready' }` | Erweiterung: App schickt `tessera.theme` sofort noch einmal. |
 
 `send` und `fill` beantworten sich nur, wenn sie eine `requestId` mitschicken (`data.result` mit `ok`).
@@ -54,9 +54,12 @@ Farben mit Rückfall schreiben, dann sieht die Karte auch außerhalb von Tessera
 - **Normaler Dokumentfluss.** Keine Viewport-Einheiten (`vh`, `vw`), keine `height: 100%`-Layouts, keine Breiten-Media-Queries:
   die Karte wird beim Skalieren, im Canvas und im Fokus ständig neu gelayoutet.
 - **Skripte in `try/catch`**, damit eine kaputte Karte etwas zeigt statt einer leeren Fläche.
-- **Keine Schlüssel, keine Passwörter** in der Datei. Alles in einer Karte kann an beliebige Server gehen.
+- **Keine Schlüssel, keine Passwörter** in der Datei. Wer die Datei lesen kann, liest sie mit.
 - Gespeichertes in `tessera.data.set`, nicht in `localStorage` (gibt es in der Sandbox nicht). Daten überstehen Neustarts und Umbenennen.
-- Externe Skripte, Stile und Daten per `https://` sind möglich; auf die App-Adresse hat die Karte keinen Zugriff.
+- **Karten laden nichts aus dem Netz**: kein `fetch`/`XMLHttpRequest`/WebSocket, keine externen Skripte, Stile, Bilder oder Formulare
+  (CSP `connect-src 'none'; form-action 'none'; frame-src 'none'`, sonst nur die eigene Adresse, `data:` und `blob:`).
+  Frische Daten kommen über die gespeicherten Daten der Karte (`tessera.data.set` durch einen Chat oder Flow).
+  Auf die App hat die Karte ohnehin keinen Zugriff.
 - Die Karte lädt neu, sobald die Datei sich ändert, und schläft nach 30 s außerhalb des Bildausschnitts (frischer Start beim Wiedersehen):
   Zustand gehört in die gespeicherten Daten.
 - `<title>` ist der Name in der Kopfzeile des Tabs.

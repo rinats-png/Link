@@ -1,0 +1,97 @@
+/*
+  Tessera, Startseite. Palette = Tokens der App (web/src/styles/tokens.css):
+  ~65 % tiefes Petrol (--bg), ~25 % Schiefer-Petrol (.ground-surface), Kupfer als Akzent (Knopf, Fokusring, Links).
+  Schrift: Systemstapel wie in der App, keine externen Anfragen.
+  Liegt nach assets/*.css, damit diese :root-Werte die Standardpalette des Kits ersetzen.
+*/
+:root {
+  --p-bg: #0b1415; --p-surface: #192a2d; --p-ink: #e9e5db; --p-muted: #a8b4b1;
+  --p-accent: #e0956a; --p-accent-ink: #1d0f06; --p-action: #e0956a; --p-action-ink: #1d0f06;
+  --p-inv-bg: #111d1f; --p-inv-surface: #192a2d; --p-inv-ink: #e9e5db; --p-inv-muted: #a8b4b1;
+  --p-inv-accent: #e0956a; --p-inv-accent-ink: #1d0f06; --p-inv-action: #e0956a; --p-inv-action-ink: #1d0f06;
+  --font-display: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-text: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --display-weight: 500; --display-tracking: -0.028em; --display-tracking-xl: -0.036em; --display-stretch: 100%;
+  --ly-scale: 1;
+  color-scheme: dark;
+}
+/* hell: die Werte der App (tokens.css); nur das Kupfer ist für Text und Knöpfe abgedunkelt (4,5:1 auf den Flächen) */
+:root[data-theme="light"] {
+  --p-bg: #eef1ee; --p-surface: #e3e9e5; --p-ink: #17211f; --p-muted: #3d4b49;
+  --p-accent: #9c5228; --p-accent-ink: #ffffff; --p-action: #9c5228; --p-action-ink: #ffffff;
+  --p-inv-bg: #d3dbd7; --p-inv-surface: #e3e9e5; --p-inv-ink: #17211f; --p-inv-muted: #3d4b49;
+  --p-inv-accent: #9c5228; --p-inv-accent-ink: #ffffff; --p-inv-action: #9c5228; --p-inv-action-ink: #ffffff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --p-bg: #eef1ee; --p-surface: #e3e9e5; --p-ink: #17211f; --p-muted: #3d4b49;
+    --p-accent: #9c5228; --p-accent-ink: #ffffff; --p-action: #9c5228; --p-action-ink: #ffffff;
+    --p-inv-bg: #d3dbd7; --p-inv-surface: #e3e9e5; --p-inv-ink: #17211f; --p-inv-muted: #3d4b49;
+    --p-inv-accent: #9c5228; --p-inv-accent-ink: #ffffff; --p-inv-action: #9c5228; --p-inv-action-ink: #ffffff;
+    color-scheme: light;
+  }
+}
+html, body { background: var(--p-bg); }
+
+/* Bildpaare: dunkles und helles Bildschirmfoto, je nach Thema eins */
+picture[data-for="light"] { display: none; }
+:root[data-theme="light"] picture[data-for="dark"] { display: none; }
+:root[data-theme="light"] picture[data-for="light"] { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) picture[data-for="dark"] { display: none; }
+  :root:not([data-theme]) picture[data-for="light"] { display: block; }
+}
+
+/* Held: das Bild steigt aus einer flachen Schieferfläche auf, kein Verlauf außer dem Ausblenden am Fuß */
+.hero--centred .hero__window { background: var(--surface); }
+.hero--centred .hero__window > .ly-piece { display: block; width: min(1120px, calc(100% - 2 * var(--s-6))); }
+.hero--centred .hero__window > .ly-piece[data-for="light"] { display: none; }
+:root[data-theme="light"] .hero--centred .hero__window > .ly-piece[data-for="dark"] { display: none; }
+:root[data-theme="light"] .hero--centred .hero__window > .ly-piece[data-for="light"] { display: block; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .hero--centred .hero__window > .ly-piece[data-for="dark"] { display: none; }
+  :root:not([data-theme]) .hero--centred .hero__window > .ly-piece[data-for="light"] { display: block; }
+}
+.hero__shot img, .shot img { display: block; width: 100%; height: auto; border-radius: var(--r-md); border: 1px solid var(--line); }
+.hero--centred .hero__c h1 { max-width: 20ch; }
+.hero--centred .hero__lead { color: var(--ink); }
+
+/* Abschnitte */
+.stack { display: grid; gap: var(--s-5); align-content: start; }
+.lead-2 { margin: 0; color: var(--ink); font-size: var(--t-body); line-height: 1.6; max-width: 56ch; }
+.points { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
+.points li { padding-top: var(--s-4); border-top: 1px solid var(--line); color: var(--ink); font-size: var(--t-body); line-height: 1.55; }
+.points b { font-weight: 600; }
+.shot { margin: 0; }
+.shot--wide { margin-top: var(--s-6); }
+.phones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); align-items: start; }
+.shot--phone img { border-radius: var(--r-lg); }
+code { font-family: var(--font-mono); font-size: .92em; }
+.formats { margin: 0; display: grid; }
+.formats > div { display: grid; grid-template-columns: 7.5rem 1fr; gap: var(--s-4); padding-block: var(--s-3); border-top: 1px solid var(--line); }
+.formats dt { color: var(--ink); } .formats dd { margin: 0; color: var(--muted); }
+
+/* Terminal: die drei echten Befehle */
+.term { background: #0b1415; border: 1px solid #24383b; border-radius: var(--r-md); overflow: hidden; color: #e9e5db; }
+.term pre { margin: 0; padding: var(--s-6); font: 400 20px/1.9 var(--font-mono); overflow-x: auto; }
+.term .c { color: #a8b4b1; } .term .p { color: #e0956a; margin-right: .6ch; }
+.limits .t-card { margin: 0 0 var(--s-3); }
+
+/* Umschalter */
+.theme-toggle { width: var(--btn-h, 44px); height: var(--btn-h, 44px); display: inline-grid; place-items: center; border-radius: var(--r-btn, 10px); border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.theme-toggle:hover { background: var(--surface); }
+.nav__actions { display: flex; align-items: center; gap: var(--s-3); }
+.footer--dark .shot, .footer--dark .nav__logo { color: var(--ink); }
+.cmds { margin-top: var(--s-4); }
+@media (max-width: 639px) { .term pre { font-size: 16px; padding: var(--s-5); } }
+
+.limits .t-label { margin: 0 0 var(--s-3); color: var(--ink); font-weight: 500; }
+.limits .rows__value { color: var(--muted); }
+@media (max-width: 639px) { .grid--top > .shot { margin-top: var(--s-6); } .shot--wide { margin-top: var(--s-6); } }
+.mo-la__type { max-width: 13ch; }
+.lead-2--full { max-width: none; }
+.limits { display: grid; gap: var(--s-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.shot--phone img { border: 0; border-radius: 0; }
+@media (max-width: 639px) { #kern .mo-la__type { font-size: clamp(56px, 22vw, 96px); } }

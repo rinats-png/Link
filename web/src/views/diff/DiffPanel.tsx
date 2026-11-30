@@ -267,7 +267,9 @@ function FileView() {
   const undone = data?.undoneFiles?.includes(file.path);
 
   let body;
-  if (patch?.binary) body = <p className="dv-empty">Binärdatei, kein Textvergleich.</p>;
+  if (patch?.hidden) body = <p className="dv-empty">Geändert (Inhalt verborgen): diese Datei kann Geheimnisse enthalten.</p>;
+  else if (patch?.binary) body = <p className="dv-empty">Binärdatei, kein Textvergleich.</p>;
+  else if (patch?.truncated && !patch.patch) body = <p className="dv-empty">Der Vergleich ist zu groß, um ihn hier zu zeigen.</p>;
   else if (!patch?.patch) body = <p className="dv-empty">{data?.exact ? 'Für diese Datei gibt es keinen Textvergleich.' : 'Ohne Schattenkopie gibt es hier keinen Textvergleich.'}</p>;
   else if (!rows.length) body = <p className="dv-empty">{file.status === 'renamed' ? 'Nur umbenannt, Inhalt unverändert.' : 'Keine Textänderung (nur Rechte oder leere Datei).'}</p>;
   else {

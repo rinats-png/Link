@@ -7,7 +7,8 @@ import { parsePatch, type ParsedPatch } from './parse';
 
 /** Fields the change module sends beyond the contract (see the module report). */
 export type DiffData = Omit<TurnDiff, 'patches'> & {
-  patches: (TurnDiff['patches'][number] & { truncated?: boolean })[];
+  /** `hidden`: secret file (e.g. `.env`) — the server never sends its content. */
+  patches: (TurnDiff['patches'][number] & { truncated?: boolean; hidden?: boolean })[];
   concurrent?: string[];
   undone?: boolean;
   undoneFiles?: string[];

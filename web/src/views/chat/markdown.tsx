@@ -22,6 +22,8 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { copyText } from './util';
+import { autoLoadImage, imageHtml, safeHttpUrl } from '../../lib/urls';
+import { Lru, renderCached } from './blockCache';
 
 const LANGS = { bash, c, cpp, csharp, css, diff, go, java, javascript, json, markdown, php, python, ruby, rust, sql, typescript, xml, yaml };
 for (const [name, def] of Object.entries(LANGS)) hljs.registerLanguage(name, def);
@@ -36,6 +38,9 @@ md.use({
       const html = l && hljs.getLanguage(l) ? hljs.highlight(text, { language: l, ignoreIllegals: true }).value : esc(text);
       return `<div class="md-code"><div class="md-code-bar"><span>${esc(l)}</span><button type="button" class="md-copy">Kopieren</button></div><pre><code class="hljs">${html}</code></pre></div>`;
     },
+    image({ href, title, text }: Tokens.Image) {
+      return imageHtml(href ?? '', title, text ?? '');
+    },
   },
 });
 
@@ -47,25 +52,61 @@ purify.addHook('afterSanitizeAttributes', (node) => {
     node.setAttribute('rel', 'noopener noreferrer');
   }
   if (node.tagName === 'INPUT') node.setAttribute('disabled', '');
+  // Raw <img> in the text: an outside image does not load by itself (see imageHtml).
+  if (node.tagName === 'IMG') {
+    const src = node.getAttribute('src') ?? '';
+    if (!autoLoadImage(src)) {
+      node.removeAttribute('src');
+      node.removeAttribute('srcset');
+      const url = safeHttpUrl(src);
+      if (url && /^https?:\/\//i.test(src.trim())) {
+        node.setAttribute('data-src', url);
+        node.setAttribute('class', 'md-img-blocked');
+        node.setAttribute('title', `Bild von ${new URL(url).host} laden`);
+      }
+    }
+  }
 });
 
 /** One sanitized HTML string per top-level block, so blocks that did not change are not touched while text streams in. */
 export function renderBlocks(text: string): string[] {
   const tokens = md.lexer(text);
-  const out: string[] = [];
-  for (const t of tokens as Token[]) {
-    if (t.type === 'space') continue;
-    const list = Object.assign([t], { links: tokens.links });
-    out.push(purify.sanitize(md.parser(list), { ADD_ATTR: ['target'] }));
-  }
-  return out;
+  const blocks = (tokens as Token[]).filter((t) => t.type !== 'space');
+  return renderCached(blocks, tokens.links, blockCache, (t) =>
+    purify.sanitize(md.parser(Object.assign([t], { links: tokens.links })), { ADD_ATTR: ['target'] }),
+  );
 }
+
+/** Rendered blocks by source; shared by all messages (an unchanged block is not rendered again on the next delta). */
+const blockCache = new Lru<string>(800);
+
+/** Drops the rendered blocks, e.g. when a rendering rule changes. */
+export const clearBlockCache = () => blockCache.clear();
 
 const Block = memo(function Block({ html }: { html: string }) {
   return <div className="md-block" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
+/** Loads an outside image the user clicked ("Bild von … laden"). */
+function loadImage(el: HTMLElement): void {
+  const url = safeHttpUrl(el.dataset.src);
+  if (!url) return;
+  const img = el instanceof HTMLImageElement ? el : document.createElement('img');
+  img.referrerPolicy = 'no-referrer';
+  img.alt = el.dataset.alt ?? img.alt;
+  img.removeAttribute('class');
+  img.removeAttribute('data-src');
+  img.src = url;
+  if (img !== el) el.replaceWith(img);
+}
+
 function onClick(e: MouseEvent<HTMLDivElement>) {
+  const pending = (e.target as HTMLElement).closest<HTMLElement>('.md-img-load, .md-img-blocked');
+  if (pending) {
+    e.preventDefault();
+    loadImage(pending);
+    return;
+  }
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.md-copy');
   if (!btn) return;
   const code = btn.closest('.md-code')?.querySelector('code')?.textContent ?? '';

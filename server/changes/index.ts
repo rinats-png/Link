@@ -7,9 +7,10 @@ import type { ChatFile, ChatMessage, FileChange, TurnChanges, TurnDiff } from '@
 import type { ServerContext, TurnInfo } from '../context';
 import { HttpError, requireString } from '../errors';
 import { displayName } from '../vault/paths';
-import { Checkpoints, LIMITS, type CheckpointMeta, type Snapshot, type Store } from './checkpoints';
+import { Checkpoints, LIMITS, type CheckpointMeta, type SkipReason, type Snapshot, type Store } from './checkpoints';
 import { formatReview, parseComments } from './review';
-import { applyWorktree, createWorktree, removeWorktree, worktreeView } from './worktree';
+import { isSecretPath } from '../secrets';
+import { applyWorktree, createWorktree, removeWorktree, worktreeView, WorktreeRegistry } from './worktree';
 
 /**
  * Change module: shadow copies around every turn (TurnChanges), diff/undo/redo, review comments
@@ -18,7 +19,8 @@ import { applyWorktree, createWorktree, removeWorktree, worktreeView } from './w
 
 /** Fields beyond the contract (wished for in shared/types.ts). */
 export type TurnDiffX = Omit<TurnDiff, 'patches'> & {
-  patches: (TurnDiff['patches'][number] & { truncated?: boolean })[];
+  /** `hidden`: a secret file (server/secrets.ts) — listed as changed, content not delivered. */
+  patches: (TurnDiff['patches'][number] & { truncated?: boolean; hidden?: boolean })[];
   /** Other chats that worked in the same folder during the turn — some changes may be theirs. */
   concurrent?: string[];
   undone?: boolean;
@@ -27,6 +29,29 @@ export type TurnDiffX = Omit<TurnDiff, 'patches'> & {
   worktree?: boolean;
 };
 export type UndoResult = TurnChanges & { kept: string[]; undoneFiles: string[] };
+// TODO Vertrag: TurnChanges.skipped?: string — why the turn has no shadow copy (so "Rückgängig" is missing).
+export type TurnChangesX = TurnChanges & { skipped?: string };
+
+const BLOCK_TEXT: Record<string, string> = {
+  missing: 'Arbeitsordner nicht gefunden',
+  root: 'Arbeitsordner ist die Wurzel des Dateisystems',
+  home: 'Arbeitsordner ist das Home-Verzeichnis',
+  personal: 'Persönliche Ordner werden nicht gesichert',
+  vault: 'Der Vault-Ordner selbst wird nicht gesichert',
+};
+const SKIP_TEXT: Record<SkipReason, string> = {
+  'no-git': 'Git nicht gefunden',
+  'too-big': 'Ordner zu groß für eine Schattenkopie',
+  timeout: 'Zeitlimit',
+  error: 'Fehler beim Anlegen der Schattenkopie',
+};
+const skipText = (snap: Snapshot | { skip: SkipReason } | undefined) => (!snap ? SKIP_TEXT.timeout : 'skip' in snap ? SKIP_TEXT[snap.skip] : undefined);
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const stamp = (t: number) => {
+  const d = new Date(t);
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 const PATCH_MAX_LINES = 4000;
 const PATCH_MAX_BYTES = 400 * 1024;
@@ -36,6 +61,8 @@ interface TurnState {
   start: number;
   store?: Store;
   before?: Snapshot;
+  /** Why there is no shadow copy. */
+  skipped?: string;
 }
 
 interface Interval {
@@ -106,6 +133,7 @@ export function changesFromSteps(m: ChatMessage | undefined, workdir: string): F
 export function registerChanges(app: Express, ctx: ServerContext): void {
   const vaultReal = realSync(ctx.config.root);
   const worktreesDir = path.join(ctx.config.appDir, 'worktrees');
+  const worktrees = new WorktreeRegistry(ctx.config.appDir);
   const cp = new Checkpoints(path.join(ctx.config.appDir, 'checkpoints'), (store) => {
     const extra: string[] = [];
     if (isInside(vaultReal, store.workTree)) extra.push('*.chat', '*.canvas', '*.focus', '/.tessera/');
@@ -114,7 +142,7 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
   });
   const turns = new Map<string, TurnState>();
   const intervals = new Map<string, Interval[]>();
-  /** Undo/redo notes for the agent, handed over with the next message this module sends. */
+  /** Undo/redo notes for the agent, handed over once with the next turn of that chat (context hook). */
   const notes = new Map<string, string[]>();
 
   /** Why a folder gets no shadow copy (null = it does). */
@@ -154,7 +182,11 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     async before(info: TurnInfo) {
       const state: TurnState = { start: Date.now() };
       turns.set(info.messageId, state);
-      if (await blockReason(info.workdir)) return;
+      const blocked = await blockReason(info.workdir);
+      if (blocked) {
+        state.skipped = BLOCK_TEXT[blocked] ?? blocked;
+        return;
+      }
       const store = await cp.locate(info.workdir);
       state.store = store;
       const list = intervals.get(store.key) ?? [];
@@ -162,6 +194,7 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
       intervals.set(store.key, list);
       const snap = await within(cp.snapshot(store), LIMITS.waitMs);
       if (snap && !('skip' in snap)) state.before = snap;
+      else state.skipped = skipText(snap);
     },
 
     async after(info) {
@@ -173,7 +206,8 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
         if (own) own.end = Date.now();
         if (state.before) {
           const snap = await within(cp.snapshot(state.store), LIMITS.waitMs);
-          if (snap && !('skip' in snap)) {
+          if (!snap || 'skip' in snap) state.skipped = skipText(snap);
+          else {
             const store = state.store;
             const files = await cp.files(store, state.before.tree, snap.tree, { ignored: state.before.ignored });
             if (!files.length) return;
@@ -196,7 +230,16 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
         }
       }
       const files = changesFromSteps(msg, info.workdir);
-      return files.length ? { changes: { files } } : undefined;
+      if (!files.length) return undefined;
+      const changes: TurnChangesX = { files, ...(state?.skipped ? { skipped: state.skipped } : {}) };
+      return { changes };
+    },
+
+    context(info) {
+      const pending = notes.get(info.path);
+      if (!pending?.length) return;
+      notes.delete(info.path);
+      return pending.join('\n');
     },
   });
 
@@ -229,7 +272,10 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     }
     const map = await cp.patches(store, a, b, paths, focus ? 1_000_000 : 3);
     return files.map((f) => {
+      // Secrets: listed as changed, content never sent.
+      if (isSecretPath(f.path)) return { path: f.path, hidden: true };
       const p = map.get(f.path);
+      if (p === null) return { path: f.path, truncated: true };
       if (!p) return { path: f.path };
       if (isBinaryPatch(p)) return { path: f.path, binary: true };
       return { path: f.path, ...truncatePatch(p) };
@@ -256,8 +302,9 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
 
   /** Everything the chat changed since its first turn (in its current folder), as it is now. */
   async function chatDiff(chatPath: string, chat: ChatFile, focus?: string): Promise<TurnDiffX> {
-    if (chat.worktree) {
-      const { store, base, now } = await worktreeView(chat.worktree);
+    const wt = await worktrees.get(chat.id);
+    if (wt) {
+      const { store, base, now } = await worktreeView(wt);
       const files = await cp.files(store, base, now);
       return { files, patches: await buildPatches(store, base, now, files, undefined, focus), exact: true, worktree: true };
     }
@@ -360,8 +407,8 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
       note(
         chatPath,
         direction === 'undo'
-          ? `Der Nutzer hat Änderungen aus einem deiner früheren Züge rückgängig gemacht (${fileList(changed)}). Diese Dateien haben wieder den Stand von vor jenem Zug; bau nicht auf den verworfenen Änderungen auf.`
-          : `Der Nutzer hat zuvor rückgängig gemachte Änderungen wiederhergestellt (${fileList(changed)}).`,
+          ? `Der Nutzer hat deinen Zug vom ${stamp(meta.at)} rückgängig gemacht; betroffene Dateien: ${fileList(changed)}${kept.length ? ` (unberührt blieben: ${fileList(kept)})` : ''}.`
+          : `Der Nutzer hat zuvor rückgängig gemachte Änderungen deines Zugs vom ${stamp(meta.at)} wiederhergestellt (${fileList(changed)}).`,
       );
     }
     return { ...changes, kept, undoneFiles: meta.undoneFiles };
@@ -393,12 +440,8 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     const noteText = typeof b.note === 'string' ? b.note.trim().slice(0, 20_000) : '';
     if (!comments.length && !noteText) throw new HttpError(400, 'Keine Anmerkungen');
     await ctx.chats.read(chatPath);
-    const hidden = notes.get(chatPath);
-    notes.delete(chatPath);
-    const result = await ctx.chats.send(chatPath, formatReview(comments, noteText), {
-      via: { kind: 'review', from: 'Review' },
-      ...(hidden?.length ? { hiddenContext: hidden.join('\n') } : {}),
-    });
+    // Undo notes reach the agent through the context hook with this turn.
+    const result = await ctx.chats.send(chatPath, formatReview(comments, noteText), { via: { kind: 'review', from: 'Review' } });
     res.json(result);
   });
 
@@ -411,8 +454,9 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     if (action !== 'apply' && ctx.chats.isBusy(chatPath)) throw new HttpError(409, 'Nicht, während der Chat arbeitet');
 
     if (action === 'create') {
-      if (chat.worktree) throw new HttpError(409, 'Der Chat arbeitet schon in einer eigenen Kopie');
+      if (await worktrees.get(chat.id)) throw new HttpError(409, 'Der Chat arbeitet schon in einer eigenen Kopie');
       const wt = await createWorktree(ctx.projects.workdirFor(chatPath), worktreesDir, displayName(chatPath, false));
+      await worktrees.set(chat.id, wt);
       res.json(
         await ctx.chats.update(chatPath, (c) => {
           c.worktree = wt;
@@ -422,12 +466,22 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
       );
       return;
     }
-    if (!chat.worktree) throw new HttpError(400, 'Der Chat hat keine eigene Kopie');
+    const wt = await worktrees.get(chat.id);
+    if (!wt) {
+      // A display-only entry without a trusted record (or one that fails the checks) is dropped, nothing else.
+      if (chat.worktree && action === 'remove') {
+        await worktrees.remove(chat.id);
+        res.json(await ctx.chats.update(chatPath, (c) => void delete c.worktree));
+        return;
+      }
+      throw new HttpError(400, 'Der Chat hat keine eigene Kopie');
+    }
     if (action === 'apply') {
-      res.json(await applyWorktree(chat.worktree));
+      res.json(await applyWorktree(wt));
       return;
     }
-    const { keptBranch } = await removeWorktree(chat.worktree);
+    const { keptBranch } = await removeWorktree(wt, worktreesDir);
+    await worktrees.remove(chat.id);
     const updated = await ctx.chats.update(chatPath, (c) => {
       delete c.worktree;
       delete c.sessionId;

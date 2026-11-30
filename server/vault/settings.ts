@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { DEFAULT_SETTINGS, type PermissionMode, type Settings } from '@shared/types';
 import { HttpError } from '../errors';
-import { readJson, writeJson } from './fsutil';
+import { corruptText, type Health } from '../health';
+import { readJson, withLock, writeJson } from './fsutil';
 
 const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
 const THEMES: Settings['theme'][] = ['dark', 'light', 'system'];
@@ -11,12 +12,17 @@ export class SettingsStore {
   private current: Settings = { ...DEFAULT_SETTINGS };
   private file: string;
 
-  constructor(appDir: string) {
+  constructor(
+    appDir: string,
+    private health?: Health,
+  ) {
     this.file = path.join(appDir, 'settings.json');
   }
 
   async load(): Promise<Settings> {
-    const stored = await readJson<Partial<Settings>>(this.file, {});
+    const stored = await readJson<Partial<Settings>>(this.file, {}, {
+      onCorrupt: (backup) => this.health?.add('warn', corruptText('Einstellungen (settings.json)', backup, 'Es gelten die Standardwerte.')),
+    });
     this.current = { ...DEFAULT_SETTINGS, ...sanitize(stored, false) };
     this.current.routing = { ...DEFAULT_SETTINGS.routing, ...this.current.routing };
     return this.get();
@@ -26,10 +32,15 @@ export class SettingsStore {
     return { ...this.current };
   }
 
-  async update(patch: unknown): Promise<Settings> {
-    this.current = { ...this.current, ...sanitize(patch, true) };
-    await writeJson(this.file, this.current);
-    return this.get();
+  /** Takes the new settings over only once they are written. */
+  update(patch: unknown): Promise<Settings> {
+    const clean = sanitize(patch, true);
+    return withLock(this.file, async () => {
+      const next = { ...this.current, ...clean };
+      await writeJson(this.file, next);
+      this.current = next;
+      return this.get();
+    });
   }
 }
 

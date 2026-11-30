@@ -5,7 +5,8 @@ import { nanoid } from 'nanoid';
 import type { Schedule } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
-import { readJson, writeJson } from '../vault/fsutil';
+import { corruptText } from '../health';
+import { backupFile, readJson, withLock, writeJson } from '../vault/fsutil';
 import { isSameOrBelow, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
 
@@ -13,6 +14,21 @@ export const MIN_INTERVAL_MS = 5 * 60_000;
 export const MAX_SCHEDULES = 200;
 const TICK_MS = 20_000;
 const UNIT_MS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 } as const;
+
+/** A failed send is tried again after RETRY_MS, at most MAX_TRIES times per due date. */
+export const RETRY_MS = 2 * 60_000;
+export const MAX_TRIES = 3;
+const FLOW_START_TIMEOUT_MS = 30_000;
+
+// TODO Vertrag: Schedule.lastError?, Schedule.failures?, Schedule.retryAt? (shown by the schedule list).
+export type ScheduleX = Schedule & {
+  /** Why the last send failed (cleared by the next success). */
+  lastError?: string;
+  /** Failed tries for the current due date. */
+  failures?: number;
+  /** When the failed send is tried again. */
+  retryAt?: number;
+};
 
 export const intervalMs = (e: NonNullable<Schedule['every']>): number => e.n * UNIT_MS[e.unit];
 
@@ -27,7 +43,7 @@ export interface SchedulerOptions {
 
 /** Chat schedules: sends due messages through ctx.chats. Stored in `<appDir>/schedules.json`. */
 export class Scheduler {
-  private items: Schedule[] = [];
+  private items: ScheduleX[] = [];
   private file: string;
   private now: () => number;
   private timer?: NodeJS.Timeout;
@@ -45,8 +61,16 @@ export class Scheduler {
   }
 
   private async load(): Promise<void> {
-    const raw = await readJson<Schedule[]>(this.file, []);
-    this.items = Array.isArray(raw) ? raw.filter(isSchedule) : [];
+    const raw = await readJson<Schedule[]>(this.file, [], {
+      onCorrupt: (backup) => this.ctx.health.add('error', corruptText('Zeitpläne (schedules.json)', backup, 'Bis zur Reparatur laufen keine gespeicherten Zeitpläne.')),
+    });
+    const list = Array.isArray(raw) ? raw : [];
+    this.items = list.filter(isSchedule);
+    if (this.items.length !== list.length) {
+      // Keep what cannot be read: the next save would drop it for good.
+      const backup = await backupFile(this.file, false);
+      this.ctx.health.add('warn', `${list.length - this.items.length} Zeitpläne waren unlesbar und wurden übersprungen; die Datei ist als ${path.basename(backup)} gesichert.`);
+    }
   }
 
   /** Subscribes to the bus and starts the timer. The first tick catches up on what came due while the server was off. */
@@ -109,7 +133,7 @@ export class Scheduler {
       sched.nextAt = sched.at;
     } else {
       const e = b.every as Record<string, unknown>;
-      if (!e || typeof e.unit !== 'string' || !(e.unit in UNIT_MS) || !Number.isInteger(e.n) || (e.n as number) < 1)
+      if (!e || typeof e.unit !== 'string' || !Object.hasOwn(UNIT_MS, e.unit) || !Number.isInteger(e.n) || (e.n as number) < 1)
         throw new HttpError(400, 'Ungültiges Intervall');
       const every = { unit: e.unit as keyof typeof UNIT_MS, n: e.n as number };
       if (intervalMs(every) < MIN_INTERVAL_MS) throw new HttpError(400, 'Das Intervall muss mindestens 5 Minuten betragen');
@@ -140,16 +164,22 @@ export class Scheduler {
   private async runDue(): Promise<void> {
     await this.ready;
     const now = this.now();
-    const due = this.items.filter((s) => s.nextAt <= now);
+    const gaveUp = (s: ScheduleX) => !s.every && (s.failures ?? 0) >= MAX_TRIES;
+    const due = this.items.filter((s) => !gaveUp(s) && (s.nextAt <= now || (s.retryAt !== undefined && s.retryAt <= now)));
     if (!due.length) return;
-    // Advance / drop first, so a slow or failing send never fires twice.
+    // Advance / drop first, so a slow send never fires twice; a failed one comes back below.
     for (const s of due) {
+      delete s.retryAt;
       if (s.every) {
-        const step = intervalMs(s.every);
-        s.nextAt += step * (Math.floor((now - s.nextAt) / step) + 1);
+        if (s.nextAt <= now) {
+          const step = intervalMs(s.every);
+          s.nextAt += step * (Math.floor((now - s.nextAt) / step) + 1);
+          delete s.failures;
+        }
       } else this.items = this.items.filter((x) => x.id !== s.id);
     }
     await this.save();
+    let changed = false;
     for (const s of due) {
       try {
         if (s.target.kind === 'chat') {
@@ -157,10 +187,22 @@ export class Scheduler {
         } else {
           await (this.opts.flowStart ?? this.defaultFlowStart)(s.target.canvas, s.target.groupId, s.text);
         }
+        if (s.every && (s.lastError || s.failures)) {
+          delete s.lastError;
+          delete s.failures;
+          changed = true;
+        }
       } catch (err) {
-        console.error(`[schedules] ${s.id} konnte nicht gesendet werden:`, err instanceof Error ? err.message : err);
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`[schedules] ${s.id} konnte nicht gesendet werden:`, msg);
+        s.lastError = msg;
+        s.failures = (s.failures ?? 0) + 1;
+        if (s.failures < MAX_TRIES) s.retryAt = now + RETRY_MS;
+        if (!s.every) this.items.push(s);
+        changed = true;
       }
     }
+    if (changed) await this.save();
   }
 
   private defaultFlowStart = async (canvas: string, groupId: string, text: string): Promise<void> => {
@@ -168,6 +210,7 @@ export class Scheduler {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ canvas, groupId, text }),
+      signal: AbortSignal.timeout(FLOW_START_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Flow-Start: HTTP ${res.status}`);
   };
@@ -195,7 +238,7 @@ export class Scheduler {
   }
 
   private async save(): Promise<void> {
-    await writeJson(this.file, this.items);
+    await withLock(this.file, () => writeJson(this.file, this.items));
     this.ctx.hub.broadcast({ type: 'schedules.changed', schedules: [...this.items].sort((a, b) => a.nextAt - b.nextAt) });
   }
 }

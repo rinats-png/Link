@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FileChange } from '@shared/types';
 import { EMPTY_TREE, git, gitAvailable, gitText, splitZ, type GitOptions } from './git';
+import { secretPathspecs } from '../secrets';
+import { writeFileAtomic } from '../vault/fsutil';
 
 /**
  * Shadow copies of a working folder in a git store of our own:
@@ -24,6 +26,9 @@ export const LIMITS = {
   maxStoreBytes: 2 * 1024 * 1024 * 1024,
   maxIgnoredEntries: 20_000,
 };
+
+/** Largest diff text read into memory at once (per call); bigger diffs are marked as truncated. */
+const DIFF_MAX_BYTES = 20 * 1024 * 1024;
 
 /** Never copied, in addition to the project's own ignore rules. */
 const DEFAULT_EXCLUDES = [
@@ -264,8 +269,11 @@ export class Checkpoints {
           (await this.g(store, ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory', '--', '.'], { timeout: left() })).stdout,
         ).slice(0, LIMITS.maxIgnoredEntries);
 
-        const spec = ['.', ...large.map((l) => `:(exclude,literal)${l}`)];
+        const secrets = secretPathspecs();
+        const spec = ['.', ...large.map((l) => `:(exclude,literal)${l}`), ...secrets.map((s) => s.replace(':(', ':(exclude,'))];
         await this.g(store, ['add', '-A', '--ignore-errors', '--', ...spec], { timeout: left(), ok: [0, 1] });
+        // Secrets never go into a shadow copy (also drops ones an older version had taken in).
+        await this.g(store, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...secrets], { timeout: left(), ok: [0, 1, 128] });
         let tree = EMPTY_TREE;
         try {
           const args = store.prefix ? ['write-tree', `--prefix=${store.prefix}/`] : ['write-tree'];
@@ -333,25 +341,40 @@ export class Checkpoints {
     return files.sort((x, y) => y.added + y.removed - (x.added + x.removed) || x.path.localeCompare(y.path));
   }
 
-  /** Unified diff per file (same order as `raw` with renames). */
-  async patches(store: Store, a: string, b: string, paths?: string[], context = 3): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
+  /** Unified diff per file (same order as `raw` with renames). `null` = the file's diff is larger than DIFF_MAX_BYTES. */
+  async patches(store: Store, a: string, b: string, paths?: string[], context = 3): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
     if (paths && !paths.length) return out;
     const spec = paths ? ['--', ...paths.map((p) => `:(literal)${p}`)] : [];
     const u = `-U${context}`;
-    const text = (
-      await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', u, a, b, ...spec], { maxBuffer: 512 * 1024 * 1024 })
-    ).stdout.toString('utf8');
-    const chunks = text.split(/^(?=diff --git )/m).filter((c) => c.startsWith('diff --git '));
-    const raw = await this.raw(store, a, b, true, paths);
-    if (chunks.length === raw.length) {
-      raw.forEach((e, i) => out.set(e.path, chunks[i]));
-      return out;
+    const tooBig = (err: unknown) => /maxBuffer/i.test((err as Error)?.message ?? '');
+    let text: string | null = null;
+    try {
+      text = (
+        await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', u, a, b, ...spec], { maxBuffer: DIFF_MAX_BYTES })
+      ).stdout.toString('utf8');
+    } catch (err) {
+      if (!tooBig(err)) throw err;
     }
-    // Order could not be matched (unusual names): one call per file.
+    const raw = await this.raw(store, a, b, true, paths);
+    if (text !== null) {
+      const chunks = text.split(/^(?=diff --git )/m).filter((c) => c.startsWith('diff --git '));
+      if (chunks.length === raw.length) {
+        raw.forEach((e, i) => out.set(e.path, chunks[i]));
+        return out;
+      }
+    }
+    // Order could not be matched (unusual names) or the whole diff is too big: one call per file.
     for (const p of paths ?? raw.map((e) => e.path)) {
-      const one = (await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', u, a, b, '--', `:(literal)${p}`])).stdout.toString('utf8');
-      if (one) out.set(p, one);
+      try {
+        const one = (
+          await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', u, a, b, '--', `:(literal)${p}`], { maxBuffer: DIFF_MAX_BYTES })
+        ).stdout.toString('utf8');
+        if (one) out.set(p, one);
+      } catch (err) {
+        if (!tooBig(err)) throw err;
+        out.set(p, null);
+      }
     }
     return out;
   }
@@ -362,7 +385,7 @@ export class Checkpoints {
     await this.g(store, ['update-ref', `refs/tessera/${meta.id}/before`, meta.before]);
     await this.g(store, ['update-ref', `refs/tessera/${meta.id}/after`, meta.after]);
     await fs.mkdir(path.join(store.dir, 'meta'), { recursive: true });
-    await fs.writeFile(path.join(store.dir, 'meta', `${meta.id}.json`), JSON.stringify(meta) + '\n');
+    await writeFileAtomic(path.join(store.dir, 'meta', `${meta.id}.json`), JSON.stringify(meta) + '\n');
   }
 
   async load(key: string, id: string): Promise<CheckpointMeta | null> {
@@ -379,7 +402,7 @@ export class Checkpoints {
   }
 
   async update(key: string, meta: CheckpointMeta): Promise<void> {
-    await fs.writeFile(path.join(this.root, key, 'meta', `${meta.id}.json`), JSON.stringify(meta) + '\n');
+    await writeFileAtomic(path.join(this.root, key, 'meta', `${meta.id}.json`), JSON.stringify(meta) + '\n');
   }
 
   // ───────────── undo / redo ─────────────

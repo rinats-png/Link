@@ -16,7 +16,10 @@ export function PanelHost() {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) closePanel();
+      // A menu or dialog above the panel closes first.
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.menu.fixed, .overlay')) return;
+      e.preventDefault();
+      closePanel();
     };
     window.addEventListener('keydown', onKey);
     ref.current?.focus({ preventScroll: true });

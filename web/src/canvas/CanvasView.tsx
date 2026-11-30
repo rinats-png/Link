@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AppWindow,
   ArrowLeftRight,
@@ -27,8 +28,11 @@ import { getEntryActions } from '../views/actions';
 import { api } from '../lib/api';
 import { formatShortcut, isMac } from '../lib/commands';
 import { useTabs } from '../store/tabs';
+import { useChats } from '../store/chats';
+import { kindOfPath } from '../lib/paths';
 import { openMenu, promptDialog, toast, type MenuItem } from '../ui/overlays';
-import { BoardContext, type BoardApi, type ResizeDir } from './context';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { BoardContext, useBoard, type BoardApi, type ResizeDir } from './context';
 import { getCanvasStore, type CanvasStore, type View } from './store';
 import {
   bounds,
@@ -71,6 +75,7 @@ import { CanvasCard, GroupView, NodeView } from './NodeView';
 import { EdgeLabels, EdgeLayer } from './EdgeLayer';
 import { MapHud, SearchBox, SelectionToolbar, colorItems } from './Hud';
 import { isCanvasOnly, setActiveCanvas, setCanvasOnly } from './commands';
+import { openExternal } from '../lib/urls';
 import './canvas.css';
 import './flow';
 
@@ -86,7 +91,10 @@ export function CanvasView({ path, mode, active }: ViewProps) {
 
 type Gesture =
   | { kind: 'pan'; sx: number; sy: number; view: View }
-  | { kind: 'marquee'; p0: Point; base: string[]; additive: boolean }
+  /** `frame`: the press was on an empty spot inside this frame; a plain click (no drag) selects it. */
+  | { kind: 'marquee'; p0: Point; s0: Point; base: string[]; additive: boolean; frame?: string }
+  /** Several elements scaled together by the corner of the selection box. */
+  | { kind: 'scale'; ids: string[]; start: Record<string, Rect>; box: Rect; p0: Point; min: number }
   | { kind: 'move'; id: string; ids: string[]; start: Record<string, Rect>; p0: Point; s0: Point; moved: boolean; collapse: boolean }
   | { kind: 'resize'; id: string; dir: ResizeDir; start: Rect; p0: Point; ratio: number | null }
   | { kind: 'connect'; from: string; side: CanvasSide }
@@ -117,7 +125,19 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const view = useStore(canvas.store, (s) => s.view);
   const size = useStore(canvas.store, (s) => s.size);
   const selection = useStore(canvas.store, (s) => s.selection);
-  const temp = useStore(canvas.store, (s) => s.temp);
+  // Chats that work or wait for you stay mounted when they leave the view (their state and scroll stay alive).
+  const chatFiles = useMemo(
+    () => (doc?.nodes ?? []).flatMap((n) => (n.type === 'file' && kindOfPath(n.file) === 'chat' ? [n.file] : [])),
+    [doc],
+  );
+  const busyChats = useChats(
+    useShallow((s) =>
+      chatFiles.filter((f) => {
+        const st = s.byPath[f]?.status ?? s.activity.find((a) => a.path === f)?.status;
+        return st === 'working' || st === 'waiting';
+      }),
+    ),
+  );
 
   // ───── view ─────
 
@@ -215,9 +235,8 @@ function Board({ path, active }: { path: string; active: boolean }) {
 
   // Mount: load, measure, restore the view, controller for commands and the public API.
   useEffect(() => {
-    canvas.mounted++;
     canvas.load();
-    canvas.controller = {
+    const detach = canvas.attach({
       toWorld,
       viewCenter: () => {
         const v = canvas.state.view;
@@ -239,15 +258,12 @@ function Board({ path, active }: { path: string; active: boolean }) {
         commitView({ ...v, x: width / 2 - (r.x + r.width / 2) * v.zoom, y: height / 2 - (r.y + r.height / 2) * v.zoom });
       },
       focusRoot: () => rootRef.current?.focus({ preventScroll: true }),
-    };
+    });
     api.flows
       .templates()
       .then((t) => setTemplates(Array.isArray(t) ? t : null))
       .catch(() => setTemplates(null));
-    return () => {
-      canvas.mounted--;
-      if (canvas.mounted === 0) canvas.controller = null;
-    };
+    return detach;
   }, [canvas, toWorld, commitView, zoomAt, fitAll, reveal]);
 
   useLayoutEffect(() => {
@@ -358,6 +374,7 @@ function Board({ path, active }: { path: string; active: boolean }) {
     }
     const w = toWorld(e);
     if (g.kind === 'marquee') {
+      if (!st.temp.marquee && Math.hypot(e.clientX - g.s0.x, e.clientY - g.s0.y) < 4) return;
       const m = { x: Math.min(g.p0.x, w.x), y: Math.min(g.p0.y, w.y), width: Math.abs(w.x - g.p0.x), height: Math.abs(w.y - g.p0.y) };
       const hit = (st.doc?.nodes ?? []).filter((n) => (n.type === 'group' ? inside(n, m) : intersects(n, m))).map((n) => n.id);
       canvas.store.setState({ temp: { marquee: m }, selection: g.additive ? [...new Set([...g.base, ...hit])] : hit, selectedEdge: null });
@@ -399,6 +416,17 @@ function Board({ path, active }: { path: string; active: boolean }) {
             .sort((a, b) => a.width * a.height - b.width * b.height)[0]?.id ?? null;
       }
       canvas.store.setState({ overrides, temp: { guides, dropGroup } });
+      return;
+    }
+    if (g.kind === 'scale') {
+      // Proportional: the corner follows the pointer along the axis it moved more; no element gets below its minimum.
+      const kx = (g.box.width + w.x - g.p0.x) / g.box.width;
+      const ky = (g.box.height + w.y - g.p0.y) / g.box.height;
+      const k = Math.max(g.min, Math.max(kx, ky));
+      const overrides: Record<string, Rect> = {};
+      for (const [id, r] of Object.entries(g.start))
+        overrides[id] = { x: g.box.x + (r.x - g.box.x) * k, y: g.box.y + (r.y - g.box.y) * k, width: r.width * k, height: r.height * k };
+      canvas.store.setState({ overrides, temp: {}, busy: true });
       return;
     }
     if (g.kind === 'resize') {
@@ -481,7 +509,18 @@ function Board({ path, active }: { path: string; active: boolean }) {
       canvas.store.setState({ overrides: {}, temp: {}, busy: false });
       return;
     }
-    if (g.kind === 'move') {
+    if (g.kind === 'marquee' && g.frame && !st.temp.marquee) {
+      canvas.select([g.frame]);
+    } else if (g.kind === 'scale') {
+      const ov = st.overrides;
+      if (Object.keys(ov).length)
+        canvas.mutate((d) => {
+          for (const n of d.nodes) {
+            const r = ov[n.id];
+            if (r) (n.x = Math.round(r.x)), (n.y = Math.round(r.y)), (n.width = Math.round(r.width)), (n.height = Math.round(r.height));
+          }
+        });
+    } else if (g.kind === 'move') {
       if (g.moved) {
         const ov = st.overrides;
         canvas.mutate((d) => {
@@ -537,6 +576,22 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const moveRaf = useRef(0);
   const moveEvent = useRef<{ clientX: number; clientY: number; altKey: boolean } | null>(null);
 
+  // Unmount: stop every pending frame and timer, and drop what a running gesture left in the shared store.
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(raf.current);
+      cancelAnimationFrame(moveRaf.current);
+      cancelAnimationFrame(autoScrollRaf.current);
+      const root = rootRef.current as (HTMLDivElement & { _t?: number }) | null;
+      if (root) clearTimeout(root._t);
+      if (gesture.current) {
+        gesture.current = null;
+        canvas.store.setState({ overrides: {}, temp: {}, busy: false });
+      }
+    },
+    [canvas],
+  );
+
   const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
     if (!gesture.current) return;
     if (moveRaf.current) {
@@ -562,7 +617,17 @@ function Board({ path, active }: { path: string; active: boolean }) {
     rootRef.current?.focus({ preventScroll: true });
     const additive = e.shiftKey;
     if (!additive) canvas.store.setState({ selection: [], selectedEdge: null });
-    begin(e, { kind: 'marquee', p0: toWorld(e), base: additive ? canvas.state.selection : [], additive });
+    const p0 = toWorld(e);
+    // An empty spot inside a frame belongs to the frame: a click selects it, a drag still draws a selection box.
+    const frame = additive ? undefined : nodeAt(p0, new Set(), true);
+    begin(e, {
+      kind: 'marquee',
+      p0,
+      s0: { x: e.clientX, y: e.clientY },
+      base: additive ? canvas.state.selection : [],
+      additive,
+      frame: frame && canvas.state.index[frame]?.type === 'group' ? frame : undefined,
+    });
   };
 
   const board: BoardApi = useMemo(
@@ -601,6 +666,22 @@ function Board({ path, active }: { path: string; active: boolean }) {
         if (!canvas.state.selection.includes(id)) canvas.select([id]);
         const ratio = kindOfNode(n) === 'image' ? r.height / r.width : null;
         begin(e, { kind: 'resize', id, dir, start: r, p0: toWorld(e), ratio });
+      },
+      startScale(e) {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        const ids = withMembers(canvas, canvas.state.selection);
+        const start: Record<string, Rect> = {};
+        let min = 0;
+        for (const nid of ids) {
+          const r = canvas.rectOf(nid);
+          if (!r) continue;
+          start[nid] = r;
+          min = Math.max(min, MIN_W / Math.max(1, r.width), MIN_H / Math.max(1, r.height));
+        }
+        const box = bounds(Object.values(start));
+        if (!box || box.width < 1 || box.height < 1) return;
+        begin(e, { kind: 'scale', ids, start, box, p0: toWorld(e), min: Math.min(1, min) });
       },
       startConnect(e, id, side) {
         if (e.button !== 0) return;
@@ -659,7 +740,9 @@ function Board({ path, active }: { path: string; active: boolean }) {
   // Space held = pan with the left button.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !isTyping(e.target) && rootRef.current?.contains(document.activeElement)) {
+      // Focused buttons, links and menu items keep their own Space (activate).
+      const own = (e.target as Element | null)?.closest?.('button, a[href], summary, [role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="radio"], [role="checkbox"], [role="tab"]');
+      if (e.code === 'Space' && !isTyping(e.target) && !own && rootRef.current?.contains(document.activeElement)) {
         space.current = true;
         rootRef.current.dataset.space = '1';
         e.preventDefault();
@@ -682,7 +765,10 @@ function Board({ path, active }: { path: string; active: boolean }) {
   // Esc ends "Nur Canvas" even when focus is elsewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isCanvasOnly() && !e.defaultPrevented && canvas.state.selection.length === 0 && !gesture.current) setCanvasOnly(false);
+      if (e.key !== 'Escape' || !isCanvasOnly() || e.defaultPrevented || canvas.state.selection.length > 0 || gesture.current) return;
+      // Menus, dialogs and panels above close first.
+      if (document.querySelector('.menu.fixed, .overlay, [data-panel-host]')) return;
+      setCanvasOnly(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -887,11 +973,15 @@ function Board({ path, active }: { path: string; active: boolean }) {
       height: (size.height * (1 + margin * 2)) / z,
     };
     const sel = new Set(selection);
+    const keep = new Set(busyChats);
     const groups = doc.nodes.filter((n) => n.type === 'group').sort((a, b) => b.width * b.height - a.width * a.height);
     // Document order in the DOM (stacking comes from z-index): moving DOM nodes would break double clicks.
-    const nodes = doc.nodes.filter((n) => n.type !== 'group' && (sel.has(n.id) || intersects(n, vp))).map((n) => n.id);
+    const nodes = doc.nodes
+      .filter((n) => n.type !== 'group' && (sel.has(n.id) || (n.type === 'file' && keep.has(n.file)) || intersects(n, vp)))
+      .map((n) => n.id);
     return { groups: groups.map((g) => g.id), nodes };
-  }, [doc, view, size, selection]);
+  }, [doc, view, size, selection, busyChats]);
+  const zoom100 = useCallback(() => zoomAt(1 / curView().zoom), [zoomAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dot = 20 * view.zoom < 9 ? 40 * view.zoom : 20 * view.zoom;
   const empty = doc && doc.nodes.length === 0;
@@ -932,15 +1022,14 @@ function Board({ path, active }: { path: string; active: boolean }) {
           ))}
           <EdgeLayer />
           {visible.nodes.map((id) => (
-            <NodeView key={id} id={id} />
+            // An element that cannot render at all disappears (error in the console) instead of taking the board down.
+            <ErrorBoundary key={id} silent>
+              <NodeView id={id} />
+            </ErrorBoundary>
           ))}
           <EdgeLabels />
-          {temp.marquee && (
-            <div
-              className="canvas-marquee"
-              style={{ transform: `translate(${temp.marquee.x}px, ${temp.marquee.y}px)`, width: temp.marquee.width, height: temp.marquee.height }}
-            />
-          )}
+          <SelectionBox />
+          <Marquee />
         </div>
         {error && <div className="view-empty canvas-error">{error}</div>}
         {!doc && !error && <div className="view-empty">Lädt …</div>}
@@ -961,13 +1050,46 @@ function Board({ path, active }: { path: string; active: boolean }) {
             onJump={reveal}
           />
         )}
-        <MapHud onFit={fitAll} onZoom100={() => zoomAt(1 / curView().zoom)} setView={centerOn} />
+        <MapHud onFit={fitAll} onZoom100={zoom100} setView={centerOn} />
       </div>
     </BoardContext.Provider>
   );
 }
 
 const icon = (C: LucideIcon) => <C size={14} strokeWidth={1.75} />;
+
+/** The selection rectangle while dragging over the background (own subscription: the board does not re-render per frame). */
+const Marquee = memo(function Marquee() {
+  const { canvas } = useBoard();
+  const m = useStore(canvas.store, (s) => s.temp.marquee);
+  if (!m) return null;
+  return <div className="canvas-marquee" style={{ transform: `translate(${m.x}px, ${m.y}px)`, width: m.width, height: m.height }} />;
+});
+
+/** Box around a multiple selection; its lower right corner scales all selected elements together. */
+const SelectionBox = memo(function SelectionBox() {
+  const board = useBoard();
+  const { canvas } = board;
+  const box = useStore(
+    canvas.store,
+    useShallow((s) => {
+      if (s.selection.length < 2 || (s.busy && !Object.keys(s.overrides).length)) return null;
+      const rects = s.selection.flatMap((id) => {
+        const r = s.overrides[id] ?? s.index[id];
+        return r ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];
+      });
+      if (rects.length < 2) return null;
+      const b = bounds(rects)!;
+      return { x: b.x, y: b.y, width: b.width, height: b.height };
+    }),
+  );
+  if (!box) return null;
+  return (
+    <div className="canvas-selbox" style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.width, height: box.height }}>
+      <span className="rz rz-se" title="Auswahl skalieren" onPointerDown={(e) => board.startScale(e)} aria-hidden />
+    </div>
+  );
+});
 
 function nodeMenuItems(canvas: CanvasStore, id: string, board: BoardApi): MenuItem[] {
   const n = canvas.state.index[id];
@@ -1009,7 +1131,7 @@ function nodeMenuItems(canvas: CanvasStore, id: string, board: BoardApi): MenuIt
     items.push({ label: 'Umbenennen', icon: icon(Pencil), onSelect: () => canvas.store.setState({ renaming: id }) });
   }
   if (n.type === 'link') {
-    items.push({ label: 'Im Browser öffnen', icon: icon(ExternalLink), onSelect: () => window.open(n.url, '_blank', 'noopener') });
+    items.push({ label: 'Im Browser öffnen', icon: icon(ExternalLink), onSelect: () => void openExternal(n.url) });
     items.push({
       label: 'Adresse ändern …',
       icon: icon(Globe),

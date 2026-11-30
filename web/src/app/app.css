@@ -37,7 +37,8 @@
   min-height: 0;
   min-width: 0;
   border-right: 1px solid var(--line);
-  background: var(--surface);
+  /* Frame of the app = secondary colour; the workspace and canvas stay deep. */
+  background: var(--surface-2);
 }
 .sidebar-head {
   display: flex;
@@ -76,7 +77,7 @@
   padding: 0 var(--s1) 0 var(--s2);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text-3);
   transition: border-color var(--t-fast) var(--ease);
 }
@@ -165,6 +166,7 @@
 }
 .tree-row.is-active {
   background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
   color: var(--text);
 }
 .tree-row.is-active .kind-icon {
@@ -323,7 +325,7 @@
   font-weight: 500;
 }
 .needs .foot-title {
-  color: var(--text);
+  color: var(--accent);
 }
 .foot-list {
   min-height: 0;
@@ -498,7 +500,7 @@
   flex: none;
   height: var(--tabbar-h);
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--surface-2);
 }
 .tabbar-sidebar {
   align-self: center;
@@ -532,7 +534,7 @@
     color var(--t-fast) var(--ease);
 }
 .tab:hover {
-  background: var(--surface-2);
+  background: var(--surface-3);
   color: var(--text-2);
 }
 .tab.is-active {
@@ -547,6 +549,9 @@
   bottom: -1px;
   height: 1px;
   background: var(--bg);
+}
+.tabbar.is-focused .tab.is-active {
+  color: var(--accent);
 }
 .tabbar.is-focused .tab.is-active::before {
   content: '';

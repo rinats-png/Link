@@ -1,8 +1,11 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { AgentAnswer, AgentQuestion, ChatStep, ProviderInfo } from '@shared/types';
 import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, labelForTool, THINK_LABEL, truncate } from '../labels';
-import { commandDecision } from '../permissions';
+import { AlwaysRules, ruleFor } from '../always';
+import { EDIT_TOOLS, toolDecision, type ToolContext } from '../permissions';
 import { findExecutable } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
@@ -12,14 +15,10 @@ type PermissionUpdate = import('@anthropic-ai/claude-agent-sdk').PermissionUpdat
 type HookCallback = import('@anthropic-ai/claude-agent-sdk').HookCallback;
 type SDKMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 
-/** Tools that only look. In `readonly` everything else is denied without asking. */
-const READ_TOOLS = new Set([
-  'Read', 'Glob', 'Grep', 'LS', 'NotebookRead', 'WebFetch', 'WebSearch', 'TodoWrite', 'Task', 'Agent',
-  'ToolSearch', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ExitPlanMode', 'EnterPlanMode',
-]);
-const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const READONLY_DENIAL = 'Dieser Chat darf nur lesen. Erkläre stattdessen, was du ändern würdest.';
+const TESSERA_DENIAL = 'Tesseras eigene Einstellungen (.tessera/ in der Vault) sind für Agenten gesperrt.';
+/** Project instructions (CLAUDE.md) the adapter reads itself, at most this many bytes. */
+const INSTRUCTIONS_MAX = 20 * 1024;
 
 const MODELS = [
   { id: 'default', label: 'Standard' },
@@ -29,11 +28,6 @@ const MODELS = [
   { id: 'sonnet', label: 'Sonnet' },
   { id: 'haiku', label: 'Haiku' },
 ];
-
-const isInside = (dir: string, p: string) => {
-  const rel = path.relative(dir, p);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-};
 
 /**
  * Claude Code through @anthropic-ai/claude-agent-sdk (which drives the installed `claude` CLI).
@@ -46,10 +40,14 @@ export class ClaudeProvider implements Provider {
   readonly systemPrompt = true;
   private sdk?: Promise<Sdk>;
   private costFile: string;
+  private rules: AlwaysRules;
+  private vaultRoot: string;
 
   constructor(opts: { stateDir: string }) {
     // total_cost_usd is cumulative per session (also across resumes); we keep the last total per session.
     this.costFile = path.join(opts.stateDir, 'claude-session-costs.json');
+    this.rules = new AlwaysRules(opts.stateDir);
+    this.vaultRoot = path.dirname(opts.stateDir);
   }
 
   private cli(): string | undefined {
@@ -95,43 +93,47 @@ export class ClaudeProvider implements Provider {
     // Claude Code refuses --dangerously-skip-permissions as root unless it is told it runs in a sandbox.
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
+    const pctx: ToolContext = { cwd: turn.cwd, roots, vaultRoot: this.vaultRoot };
+    const denial = () => ({ behavior: 'deny' as const, message: turn.permission === 'readonly' ? READONLY_DENIAL : TESSERA_DENIAL });
     const canUseTool = async (
       name: string,
       input: Record<string, unknown>,
       opts: { signal: AbortSignal; suggestions?: PermissionUpdate[] },
     ): Promise<PermissionResult> => {
       if (name === 'AskUserQuestion') return this.question(input, sink);
-      const shell = SHELL_TOOLS.has(name) ? commandDecision(turn.permission, String(input.command ?? '')) : undefined;
-      if (shell === 'deny' || (turn.permission === 'readonly' && !shell && !READ_TOOLS.has(name))) return { behavior: 'deny', message: READONLY_DENIAL };
-      if (turn.permission === 'full' || shell === 'allow' || READ_TOOLS.has(name)) return { behavior: 'allow', updatedInput: input };
-      if (turn.permission === 'edits' && EDIT_TOOLS.has(name)) {
-        const file = String(input.file_path ?? input.notebook_path ?? '');
-        if (file && roots.some((r) => isInside(r, path.resolve(turn.cwd, file)))) return { behavior: 'allow', updatedInput: input };
-      }
+      const decision = await toolDecision(turn.permission, name, input, pctx);
+      if (decision === 'deny') return denial();
+      if (decision === 'allow' || (await this.rules.matches(turn.chatPath, name, input, turn.cwd))) return { behavior: 'allow', updatedInput: input };
       const l = labelForTool(name, input, turn.cwd);
       const answer = await sink.ask({ kind: 'permission', tool: name, summary: summaryFor(name, l.label), detail: permissionDetail(name, input) });
       if (opts.signal.aborted) return { behavior: 'deny', message: 'Abgebrochen', interrupt: true };
       if (answer.kind !== 'permission' || answer.decision === 'deny') {
         return { behavior: 'deny', message: answer.kind === 'permission' && answer.note ? `Abgelehnt: ${answer.note}` : 'Vom Nutzer abgelehnt' };
       }
-      return answer.decision === 'always' && opts.suggestions?.length
-        ? { behavior: 'allow', updatedInput: input, updatedPermissions: opts.suggestions }
-        : { behavior: 'allow', updatedInput: input };
+      // "Immer erlauben" is Tessera's own rule for this chat; protected folders (.git/, .claude/ …) ask every time.
+      const guarded = EDIT_TOOLS.has(name) && (await toolDecision('edits', name, input, pctx)) !== 'allow';
+      if (answer.decision === 'always' && !guarded) await this.rules.add(turn.chatPath, await ruleFor(name, input, turn.cwd, opts.suggestions)).catch(() => {});
+      return { behavior: 'allow', updatedInput: input };
     };
 
     // `edits` runs in `default` too: acceptEdits would let the CLI run file commands (`printf > x`, mkdir, mv …)
     // without asking us; in `default` those reach canUseTool, which allows edits inside the working dirs itself.
     const permissionMode = turn.permission === 'full' ? 'bypassPermissions' : 'default';
-    // readonly: the hook runs before the CLI's own shortcuts (allow rules, commands it deems harmless),
-    // so nothing outside the read tools and the read-only command list gets through.
-    const readonlyGate: HookCallback = async (hookInput) => {
+    // The hook runs before the CLI's own shortcuts (allow rules, reads it deems harmless, commands it deems
+    // read-only): what Tessera denies is denied, what Tessera wants to ask about reaches canUseTool.
+    const gate: HookCallback = async (hookInput) => {
       if (hookInput.hook_event_name !== 'PreToolUse') return {};
       const name = hookInput.tool_name;
       const input = (hookInput.tool_input ?? {}) as Record<string, unknown>;
-      if (name === 'AskUserQuestion' || READ_TOOLS.has(name)) return {};
-      if (SHELL_TOOLS.has(name) && commandDecision('readonly', String(input.command ?? '')) === 'allow') return {};
-      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: READONLY_DENIAL } };
+      if (name === 'AskUserQuestion') return {};
+      const decision = await toolDecision(turn.permission, name, input, pctx);
+      if (decision === 'deny') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial().message } };
+      if (decision === 'ask' && !(await this.rules.matches(turn.chatPath, name, input, turn.cwd)))
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Tessera fragt den Nutzer' } };
+      return {};
     };
+    const instructions = await projectInstructions(turn.cwd);
+    const append = [turn.systemAppend, instructions].filter(Boolean).join('\n\n');
     const q = sdk.query({
       prompt: turn.prompt,
       options: {
@@ -140,13 +142,17 @@ export class ClaudeProvider implements Provider {
         model: turn.model,
         effort: turn.effort,
         additionalDirectories: turn.addDirs?.length ? turn.addDirs : undefined,
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: turn.systemAppend || undefined },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: append || undefined },
+        // Only the user's own settings (~/.claude). A working folder's .claude/settings(.local).json could bring
+        // hooks (commands that run on every tool call) and allow rules that skip canUseTool — also in readonly.
+        // Its CLAUDE.md still reaches the agent, through `append` above.
+        settingSources: ['user'],
         includePartialMessages: true,
         pathToClaudeCodeExecutable: cli,
         permissionMode,
         allowDangerouslySkipPermissions: permissionMode === 'bypassPermissions' || undefined,
         canUseTool,
-        hooks: turn.permission === 'readonly' ? { PreToolUse: [{ hooks: [readonlyGate] }] } : undefined,
+        hooks: turn.permission === 'full' ? undefined : { PreToolUse: [{ hooks: [gate] }] },
         abortController: abort,
         env,
         stderr: (d) => {
@@ -236,7 +242,11 @@ export class ClaudeProvider implements Provider {
             inputTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0),
             outputTokens: u?.output_tokens ?? 0,
             cacheReadTokens: u?.cache_read_input_tokens ?? 0,
-            costUsd: total === undefined ? undefined : await this.turnCost(m.session_id, total),
+            costUsd: total === undefined ? undefined : await this.turnCost(m.session_id, total).catch((err) => {
+              // Bookkeeping only: never turns a successful turn into an error.
+              console.error('[claude] cost bookkeeping failed:', err);
+              return undefined;
+            }),
             model: model ?? Object.keys(m.modelUsage ?? {})[0],
           });
           if (m.subtype === 'success' && !m.is_error) {
@@ -275,9 +285,16 @@ export class ClaudeProvider implements Provider {
     return { behavior: 'allow', updatedInput: { ...input, answers } };
   }
 
-  /** Converts the cumulative session total into this turn's cost. */
-  private async turnCost(sessionId: string, total: number): Promise<number> {
-    const costs = await readJson<Record<string, number>>(this.costFile, {});
+  /** Converts the cumulative session total into this turn's cost (undefined when the earlier total is unknown). */
+  private async turnCost(sessionId: string, total: number): Promise<number | undefined> {
+    let lost = false;
+    const costs = await readJson<Record<string, number>>(this.costFile, {}, { onCorrupt: () => (lost = true) });
+    if (lost) {
+      // Without the earlier total the whole session total would count as this turn's cost.
+      costs[sessionId] = total;
+      await writeJson(this.costFile, costs).catch(() => {});
+      return undefined;
+    }
     const before = costs[sessionId] ?? 0;
     costs[sessionId] = total;
     await writeJson(this.costFile, costs).catch(() => {});
@@ -296,4 +313,37 @@ function permissionDetail(tool: string, input: Record<string, unknown>): string 
   if (tool === 'Write') return truncate(`${input.file_path}\n\n${String(input.content ?? '')}`, 1500);
   if (tool === 'Edit') return truncate(`${input.file_path}\n\n− ${String(input.old_string ?? '')}\n+ ${String(input.new_string ?? '')}`, 1500);
   return clipDetail(JSON.stringify(input));
+}
+
+/**
+ * CLAUDE.md files of the working folder and the folders above it (up to the home folder, whose own file the CLI
+ * loads as user setting), outermost first, together at most INSTRUCTIONS_MAX bytes.
+ */
+export async function projectInstructions(cwd: string): Promise<string> {
+  const home = path.resolve(os.homedir());
+  const dirs: string[] = [];
+  for (let dir = path.resolve(cwd); dir !== home; ) {
+    dirs.unshift(dir);
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const parts: string[] = [];
+  let size = 0;
+  for (const dir of dirs) {
+    for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md']) {
+      const file = path.join(dir, name);
+      const st = await fs.stat(file).catch(() => null);
+      if (!st?.isFile()) continue;
+      const left = INSTRUCTIONS_MAX - size;
+      if (left <= 0) break;
+      const buf = await fs.readFile(file).catch(() => null);
+      if (!buf) continue;
+      const text = buf.subarray(0, left).toString('utf8');
+      size += Buffer.byteLength(text);
+      parts.push(`### ${file}\n${text.trim()}${buf.length > left ? '\n[… gekürzt]' : ''}`);
+    }
+  }
+  if (!parts.length) return '';
+  return `## Projekt-Anweisungen (CLAUDE.md des Arbeitsordners)\n${parts.join('\n\n')}`;
 }

@@ -11,19 +11,40 @@ function baseEnv(): NodeJS.ProcessEnv {
   env.GIT_TERMINAL_PROMPT = '0';
   env.GIT_ASKPASS = '';
   env.GCM_INTERACTIVE = 'never';
+  // Attributes come from an empty tree: no clean/smudge filter, diff driver or textconv named in a
+  // .gitattributes runs (a filter's command would come from a config file the agent may have written).
+  Object.assign(env, SAFE_GIT_ENV);
   return env;
 }
 
+/** Empty tree (SHA-1), used as attribute source. */
+const SAFE_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
 /**
  * Overrides applied to every call (never written to any config): no line-ending conversion,
- * no fsmonitor daemons, no hooks, paths unquoted.
+ * no fsmonitor daemons, no hooks, no programs named in a repository's config (pager, editor, gpg), paths unquoted.
+ * Porcelain `diff` calls also pass --no-ext-diff --no-textconv (an empty `diff.external` would be run as a command).
  */
+export const SAFE_GIT_CONFIG = [
+  '-c', 'core.fsmonitor=false',
+  '-c', 'core.hooksPath=/dev/null',
+  '-c', 'core.untrackedCache=false',
+  '-c', 'core.attributesFile=/dev/null',
+  '-c', 'core.pager=cat',
+  '-c', 'core.editor=:',
+  '-c', 'sequence.editor=:',
+  '-c', 'log.showSignature=false',
+  '-c', 'submodule.recurse=false',
+];
+
+/** Environment additions that belong to SAFE_GIT_CONFIG. */
+export const SAFE_GIT_ENV = { GIT_ATTR_SOURCE: SAFE_ATTR_SOURCE, GIT_PAGER: 'cat', GIT_EDITOR: ':' } as const;
+
 const OVERRIDES = [
+  ...SAFE_GIT_CONFIG,
   '-c', 'core.autocrlf=false',
   '-c', 'core.safecrlf=false',
   '-c', 'core.quotePath=false',
-  '-c', 'core.fsmonitor=false',
-  '-c', 'core.hooksPath=/dev/null',
   '-c', 'gc.auto=0',
   '-c', 'maintenance.auto=false',
   '-c', 'advice.addEmbeddedRepo=false',

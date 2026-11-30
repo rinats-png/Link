@@ -7,7 +7,7 @@ import { useVault } from '../store/vault';
 import { toast } from '../ui/overlays';
 import { RemoteSettings } from '../remote/RemoteSettings';
 import { closeSettings, useShell, type SettingsSection } from './shell';
-import { useModal } from './useModal';
+import { useModal } from '../ui/useModal';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'look', label: 'Aussehen', icon: <PaletteIcon size={15} /> },

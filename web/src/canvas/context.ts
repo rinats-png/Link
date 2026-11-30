@@ -13,6 +13,8 @@ export interface BoardApi {
   /** Header/body press. `drag` false = only select (content that takes its own pointer input). */
   pressNode(e: Pointer, id: string, drag: boolean): void;
   startResize(e: Pointer, id: string, dir: ResizeDir): void;
+  /** Corner of the multiple-selection box: scales the selected elements together. */
+  startScale(e: Pointer): void;
   startConnect(e: Pointer, id: string, side: CanvasSide): void;
   startRehang(e: Pointer, edgeId: string, end: 'from' | 'to'): void;
   nodeMenu(at: At | DOMRect, id: string): void;

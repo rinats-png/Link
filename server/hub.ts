@@ -5,13 +5,16 @@ import type { ServerEvent } from '@shared/types';
 
 /** Event channel to all browser clients: WS `/ws`, one JSON object per message. */
 export class Hub {
-  private wss = new WebSocketServer({ noServer: true });
+  // Clients only send pings; 1 MiB is plenty (ws defaults to 100 MiB).
+  private wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   private ping?: NodeJS.Timeout;
 
   constructor(private version: string) {
     this.wss.on('connection', (ws) => {
       (ws as WebSocket & { alive?: boolean }).alive = true;
       ws.on('pong', () => ((ws as WebSocket & { alive?: boolean }).alive = true));
+      // e.g. a message above maxPayload: ws closes with 1009 and reports it here.
+      ws.on('error', () => ws.terminate());
       this.send(ws, { type: 'hello', version: this.version });
     });
   }

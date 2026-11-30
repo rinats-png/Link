@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { SAFE_GIT_CONFIG, SAFE_GIT_ENV } from '../changes/git';
 
 export type GitCode = 'M' | 'U' | 'A' | 'D' | 'R';
 
@@ -19,8 +20,8 @@ function run(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
       'git',
-      ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=off', ...args],
-      { cwd, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
+      [...SAFE_GIT_CONFIG, '-c', 'core.quotepath=off', ...args],
+      { cwd, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
       (err, stdout) => resolve(err ? null : stdout),
     );
   });

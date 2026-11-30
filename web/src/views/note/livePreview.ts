@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import { openExternal } from '../../lib/urls';
 
 /**
  * Live preview for markdown: styles the text in place and hides the markup characters on every line the
@@ -47,10 +48,19 @@ class CheckWidget extends WidgetType {
 }
 
 /** Minimal inline renderer for table cells (bold, italic, strike, mark, code, links). Text only, never HTML. */
-function renderInline(parent: HTMLElement, text: string) {
+/** Longer cells stay plain text: the inline pattern is quadratic on input like 60,000 "[" (seconds of blocking). */
+export const MAX_INLINE_CHARS = 2000;
+
+/** Inline markup matches of a table cell; none for cells over MAX_INLINE_CHARS. */
+export function inlineMatches(text: string): RegExpExecArray[] {
+  if (text.length > MAX_INLINE_CHARS) return [];
   const re = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~|==[^=]+==|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+  return [...text.matchAll(re)] as RegExpExecArray[];
+}
+
+function renderInline(parent: HTMLElement, text: string) {
   let last = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of inlineMatches(text)) {
     if (m.index > last) parent.append(text.slice(last, m.index));
     const t = m[0];
     let el: HTMLElement;
@@ -307,8 +317,8 @@ export const linkClicks = EditorView.domEventHandlers({
     const el = (e.target as HTMLElement).closest?.('.cm-link') as HTMLElement | null;
     const href = el?.dataset.href;
     if (!el || !href || !(e.ctrlKey || e.metaKey)) return false;
-    if (/^(https?:|mailto:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
-    else if (/^[\w-]+\.[\w.-]+/.test(href)) window.open('https://' + href, '_blank', 'noopener,noreferrer');
+    if (/^mailto:/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
+    else openExternal(href);
     e.preventDefault();
     return true;
   },

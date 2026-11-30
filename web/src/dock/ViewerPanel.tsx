@@ -245,12 +245,12 @@ export function ViewerPanel({ visible }: { visible: boolean }) {
 
   return (
     <div className="dock-viewer">
-      <div className="dock-filetabs" role="tablist">
+      <div className="dock-filetabs" role="group" aria-label="Offene Dateien">
         {files.map((f) => {
           const k = fileKey(f);
           return (
-            <div key={k} className="dock-filetab" role="tab" aria-selected={k === active} title={f.path}>
-              <button className="dock-filetab-name" onClick={() => setActive(k)} onAuxClick={(e) => e.button === 1 && close(k)}>
+            <div key={k} className="dock-filetab" data-active={k === active || undefined} title={f.path}>
+              <button className="dock-filetab-name" aria-pressed={k === active} onClick={() => setActive(k)} onAuxClick={(e) => e.button === 1 && close(k)}>
                 {basename(f.path)}
               </button>
               <button className="icon-btn sm" aria-label={`${basename(f.path)} schließen`} onClick={() => close(k)}>

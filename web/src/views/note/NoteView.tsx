@@ -32,6 +32,47 @@ const codeLanguages = [
 ];
 
 const nf = new Intl.NumberFormat('de-DE');
+
+// One shared subscription and one set of key listeners for all open notes (a board can show many).
+
+const watchers = new Map<string, Set<() => void>>();
+let unsubscribeWs: (() => void) | null = null;
+
+/** Calls `fn` when the server reports a change of `path`. */
+function onFileChanged(path: string, fn: () => void): () => void {
+  let set = watchers.get(path);
+  if (!set) watchers.set(path, (set = new Set()));
+  set.add(fn);
+  unsubscribeWs ??= subscribe((e) => {
+    if (e.type !== 'vault.changed') return;
+    for (const p of e.paths) watchers.get(p)?.forEach((f) => f());
+  });
+  return () => {
+    set.delete(fn);
+    if (!set.size) watchers.delete(path);
+    if (!watchers.size && unsubscribeWs) (unsubscribeWs(), (unsubscribeWs = null));
+  };
+}
+
+let modUsers = 0;
+const setMod = (e: KeyboardEvent) => document.documentElement.classList.toggle('mod-down', e.ctrlKey || e.metaKey);
+const clearMod = () => document.documentElement.classList.remove('mod-down');
+
+/** Links show a pointer only while Ctrl/Cmd is held (that is what opens them): one listener set while notes are open. */
+function trackModKey(): () => void {
+  if (modUsers++ === 0) {
+    window.addEventListener('keydown', setMod);
+    window.addEventListener('keyup', setMod);
+    window.addEventListener('blur', clearMod);
+  }
+  return () => {
+    if (--modUsers > 0) return;
+    window.removeEventListener('keydown', setMod);
+    window.removeEventListener('keyup', setMod);
+    window.removeEventListener('blur', clearMod);
+    clearMod();
+  };
+}
 const wordsOf = (s: string) => s.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu)?.length ?? 0;
 
 interface Counts {
@@ -57,7 +98,7 @@ function applyExternal(view: EditorView, next: string) {
 }
 
 export function NoteView({ path, mode, active }: ViewProps) {
-  const { loaded, error, setText } = useFileText(path);
+  const { loaded, error, saveError, setText } = useFileText(path);
   const host = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -141,6 +182,7 @@ export function NoteView({ path, mode, active }: ViewProps) {
   // Changes made by someone else (an agent, another editor): follow in place, or ask when the user has unsaved typing.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let gone = false;
     const check = async () => {
       const view = viewRef.current;
       if (!view) return;
@@ -150,6 +192,8 @@ export function NoteView({ path, mode, active }: ViewProps) {
       } catch {
         return;
       }
+      // Meanwhile the note may have been closed or its editor rebuilt.
+      if (gone || viewRef.current !== view) return;
       const mine = view.state.doc.toString();
       if (disk === mine) {
         typed.current = false;
@@ -168,12 +212,12 @@ export function NoteView({ path, mode, active }: ViewProps) {
         setConflict(null);
       }
     };
-    const off = subscribe((e) => {
-      if (e.type !== 'vault.changed' || !e.paths.includes(path)) return;
+    const off = onFileChanged(path, () => {
       clearTimeout(timer);
       timer = setTimeout(() => void check(), 0);
     });
     return () => {
+      gone = true;
       off();
       clearTimeout(timer);
     };
@@ -188,19 +232,18 @@ export function NoteView({ path, mode, active }: ViewProps) {
     return () => ro.disconnect();
   }, [mode]);
 
-  // Links show a pointer only while Ctrl/Cmd is held (that is what opens them).
+  useEffect(trackModKey, []);
+
+  // A save of ours met a newer version on disk (409): the store holds the disk text now; ask as for any outside change.
+  const storeConflict = useVault((s) => (s.files[path]?.conflict ? s.files[path].content : null));
   useEffect(() => {
-    const set = (e: KeyboardEvent) => root.current?.classList.toggle('mod-down', e.ctrlKey || e.metaKey);
-    const off = () => root.current?.classList.remove('mod-down');
-    window.addEventListener('keydown', set);
-    window.addEventListener('keyup', set);
-    window.addEventListener('blur', off);
-    return () => {
-      window.removeEventListener('keydown', set);
-      window.removeEventListener('keyup', set);
-      window.removeEventListener('blur', off);
-    };
-  }, []);
+    if (storeConflict === null) return;
+    useVault.getState().clearConflict(path);
+    const view = viewRef.current;
+    if (!view || view.state.doc.toString() === storeConflict) return;
+    remember(storeConflict);
+    setConflict(storeConflict);
+  }, [storeConflict, path]);
 
   // A selected canvas note scrolls itself instead of panning/zooming the canvas.
   useEffect(() => {
@@ -217,7 +260,7 @@ export function NoteView({ path, mode, active }: ViewProps) {
     const mine = view.state.doc.toString();
     remember(mine);
     setConflict(null);
-    void useVault.getState().saveFile(path, mine);
+    void useVault.getState().saveFile(path, mine).catch(() => undefined); // a failure shows as saveError
   };
   const reload = async () => {
     const view = viewRef.current;
@@ -227,7 +270,7 @@ export function NoteView({ path, mode, active }: ViewProps) {
     setConflict(null);
     typed.current = false;
     // Writing the disk text through the store drops the pending (older) save of the user's typing.
-    await useVault.getState().saveFile(path, disk);
+    await useVault.getState().saveFile(path, disk).catch(() => undefined);
     applyExternal(view, disk);
   };
 
@@ -246,6 +289,14 @@ export function NoteView({ path, mode, active }: ViewProps) {
           </button>
           <button className="btn sm" onClick={() => void reload()}>
             Neu laden
+          </button>
+        </div>
+      ) : null}
+      {saveError && conflict === null ? (
+        <div className="note-banner" role="alert">
+          <span>Speichern fehlgeschlagen</span>
+          <button className="btn sm" onClick={() => void useVault.getState().retrySave(path).catch(() => undefined)}>
+            Erneut versuchen
           </button>
         </div>
       ) : null}

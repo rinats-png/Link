@@ -15,8 +15,9 @@ import type {
 } from '@shared/types';
 import type { Bus } from '../bus';
 import { HttpError } from '../errors';
+import type { Health } from '../health';
 import { DEFAULT_NAME, EXT_BY_KIND, defaultContent } from './defaults';
-import { exists, readJson, writeFileAtomic, writeJson } from './fsutil';
+import { exists, readJson, withLock, writeFileAtomic, writeJson } from './fsutil';
 import { remapPath, rewriteCanvasRefs, rewriteFocusRefs } from './refs';
 import {
   dirnameOf,
@@ -39,7 +40,13 @@ export interface VaultOptions {
   bus?: Bus;
   /** Current settings, used for default chat contents. */
   settings: () => Settings;
+  /** Where problems go that the user should see (optional in tests). */
+  health?: Health;
 }
+
+/** Largest file `readFile` returns (413 above); chats get more room. */
+export const MAX_READ_BYTES = 5 * 1024 * 1024;
+const MAX_CHAT_BYTES = 50 * 1024 * 1024;
 
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 
@@ -93,7 +100,7 @@ export class Vault {
         if (!childStat || !(childStat.isFile() || childStat.isDirectory())) continue;
         children.push(await build(joinVault(rel, name), childAbs, childStat));
       }
-      entry.children = sortChildren(children, order[rel]);
+      entry.children = sortChildren(children, Object.hasOwn(order, rel) && Array.isArray(order[rel]) ? order[rel] : undefined);
       return entry;
     };
 
@@ -120,10 +127,46 @@ export class Vault {
     const abs = await this.abs(rel);
     const st = await fs.stat(abs);
     if (st.isDirectory()) throw new HttpError(400, 'Ist ein Ordner');
+    // Chats are written by the server and only grow with use; everything else above 5 MB is no text to edit here.
+    const max = rel.endsWith('.chat') ? MAX_CHAT_BYTES : MAX_READ_BYTES;
+    if (st.size > max) throw new HttpError(413, `Die Datei ist zu groß zum Öffnen (${Math.round(st.size / 1024 / 1024)} MB, höchstens ${max / 1024 / 1024} MB).`);
     return { path: rel, content: await fs.readFile(abs, 'utf8'), mtime: st.mtimeMs };
   }
 
-  async writeFile(vaultPath: string, content: string, ifMtime?: number): Promise<{ mtime: number }> {
+  /**
+   * Runs `fn` after every earlier withLock/writeFile/updateJson on the same vault path has finished.
+   * Every read-modify-write of a vault file goes through here, so concurrent writers never lose changes.
+   */
+  withLock<T>(vaultPath: string, fn: () => Promise<T>): Promise<T> {
+    return withLock(`vault\0${this.root}\0${normalizeVaultPath(vaultPath)}`, fn);
+  }
+
+  /**
+   * Reads the JSON file, lets `mutate` change it (in place or by returning a new value) and writes it back,
+   * all under the path's lock. A blank file starts as `empty()`; a file that is not JSON is refused (422).
+   */
+  updateJson<T>(vaultPath: string, mutate: (data: T) => T | void | Promise<T | void>, empty?: () => T): Promise<{ data: T; mtime: number }> {
+    return this.withLock(vaultPath, async () => {
+      const { content } = await this.readFile(vaultPath);
+      let data: T;
+      try {
+        data = !content.trim() && empty ? empty() : (JSON.parse(content) as T);
+      } catch {
+        throw new HttpError(422, 'Datei ist kein gültiges JSON');
+      }
+      data = (await mutate(data)) ?? data;
+      const { mtime } = await this.writeUnlocked(vaultPath, JSON.stringify(data, null, 2) + '\n');
+      return { data, mtime };
+    });
+  }
+
+  /** Writes atomically; with `ifMtime` only if the file still has that mtime (checked under the path's lock, else 409). */
+  writeFile(vaultPath: string, content: string, ifMtime?: number): Promise<{ mtime: number }> {
+    return this.withLock(vaultPath, () => this.writeUnlocked(vaultPath, content, ifMtime));
+  }
+
+  /** writeFile for callers that already hold the path's lock. */
+  async writeUnlocked(vaultPath: string, content: string, ifMtime?: number): Promise<{ mtime: number }> {
     const rel = normalizeVaultPath(vaultPath);
     if (rel === '') throw new HttpError(400, 'Pfad fehlt');
     const abs = await this.abs(rel);
@@ -174,9 +217,17 @@ export class Vault {
     await fs.mkdir(path.dirname(toAbs), { recursive: true });
     await fs.rename(fromAbs, toAbs);
 
-    await this.rewriteRefs(from, to);
-    await this.moveOrder(from, to);
-    this.opts.bus?.emit('vault.moved', { from, to });
+    // The move has happened: everyone must hear of it, even if the follow-up work fails.
+    try {
+      await this.rewriteRefs(from, to);
+      await this.moveOrder(from, to);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[vault] follow-up after move failed:', err);
+      this.opts.health?.add('warn', `„${from}“ wurde nach „${to}“ verschoben, aber Verweise oder Reihenfolge konnten nicht nachgezogen werden: ${msg}`);
+    } finally {
+      this.opts.bus?.emit('vault.moved', { from, to });
+    }
     return { path: to };
   }
 
@@ -185,20 +236,22 @@ export class Vault {
     const touched: string[] = [];
     for (const rel of await this.listFiles((p) => p.endsWith('.canvas') || p.endsWith('.focus'))) {
       const abs = path.join(this.root, rel);
-      let data: unknown;
-      try {
-        data = JSON.parse(await fs.readFile(abs, 'utf8'));
-      } catch {
-        continue;
-      }
-      if (!data || typeof data !== 'object') continue;
-      const changed = rel.endsWith('.canvas')
-        ? rewriteCanvasRefs(data as CanvasFile, from, to)
-        : rewriteFocusRefs(data as FocusFile, from, to);
-      if (changed) {
-        await writeJson(abs, data);
-        touched.push(rel);
-      }
+      await this.withLock(rel, async () => {
+        let data: unknown;
+        try {
+          data = JSON.parse(await fs.readFile(abs, 'utf8'));
+        } catch {
+          return;
+        }
+        if (!data || typeof data !== 'object') return;
+        const changed = rel.endsWith('.canvas')
+          ? rewriteCanvasRefs(data as CanvasFile, from, to)
+          : rewriteFocusRefs(data as FocusFile, from, to);
+        if (changed) {
+          await writeJson(abs, data);
+          touched.push(rel);
+        }
+      });
     }
     return touched;
   }
@@ -229,8 +282,15 @@ export class Vault {
     const trashId = `${Date.now()}-${nanoid(8)}`;
     const item: TrashItem = { trashId, path: rel, kind: st.isDirectory() ? 'folder' : kindOfPath(rel), deletedAt: Date.now() };
     await fs.mkdir(this.trashDir, { recursive: true });
-    await fs.rename(abs, path.join(this.trashDir, trashId));
-    await writeJson(path.join(this.trashDir, `${trashId}.json`), item);
+    // Metadata first: an item without it would be cleaned up as an orphan.
+    const metaFile = path.join(this.trashDir, `${trashId}.json`);
+    await writeJson(metaFile, item);
+    try {
+      await fs.rename(abs, path.join(this.trashDir, trashId));
+    } catch (err) {
+      await fs.rm(metaFile, { force: true });
+      throw err;
+    }
     await this.dropFromOrder(rel);
     this.opts.bus?.emit('vault.deleted', { path: rel, trashId });
     return { trashId };
@@ -270,15 +330,18 @@ export class Vault {
     const names = await fs.readdir(this.trashDir).catch(() => [] as string[]);
     let removed = 0;
     for (const n of names) {
+      if (n.includes('.corrupt-')) continue; // a broken metadata file that was set aside: keep it for the user
       if (n.endsWith('.json')) {
-        const item = await readJson<TrashItem | null>(path.join(this.trashDir, n), null);
+        let corrupt = false;
+        const item = await readJson<TrashItem | null>(path.join(this.trashDir, n), null, { onCorrupt: () => (corrupt = true) });
+        if (corrupt) continue;
         if (!item || now - item.deletedAt > maxAgeMs) {
           const id = n.slice(0, -5);
           await fs.rm(path.join(this.trashDir, id), { recursive: true, force: true });
           await fs.rm(path.join(this.trashDir, n), { force: true });
           removed++;
         }
-      } else if (!names.includes(`${n}.json`)) {
+      } else if (!names.includes(`${n}.json`) && !names.some((x) => x.startsWith(`${n}.json.corrupt-`))) {
         // Orphan without metadata (e.g. crash between rename and meta write).
         await fs.rm(path.join(this.trashDir, n), { recursive: true, force: true });
       }
@@ -295,17 +358,24 @@ export class Vault {
     }
     const st = await fs.stat(await this.abs(folder)).catch(() => null);
     if (!st?.isDirectory()) throw new HttpError(400, 'Ordner existiert nicht');
-    const map = await this.readOrder();
-    map[folder] = [...new Set(order as string[])];
-    await writeJson(this.orderFile, map);
+    await withLock(this.orderFile, async () => {
+      const map = await this.readOrder();
+      map[folder] = [...new Set(order as string[])];
+      await writeJson(this.orderFile, map);
+    });
   }
 
   async readOrder(): Promise<OrderMap> {
     const map = await readJson<OrderMap>(this.orderFile, {});
-    return map && typeof map === 'object' ? map : {};
+    // No prototype: folders may be called "constructor" or "__proto__".
+    return Object.assign(Object.create(null) as OrderMap, map && typeof map === 'object' ? map : {});
   }
 
-  private async moveOrder(from: string, to: string): Promise<void> {
+  private moveOrder(from: string, to: string): Promise<void> {
+    return withLock(this.orderFile, () => this.moveOrderUnlocked(from, to));
+  }
+
+  private async moveOrderUnlocked(from: string, to: string): Promise<void> {
     const map = await this.readOrder();
     let changed = false;
     const fromDir = dirnameOf(from);
@@ -327,7 +397,11 @@ export class Vault {
     if (changed) await writeJson(this.orderFile, map);
   }
 
-  private async dropFromOrder(rel: string): Promise<void> {
+  private dropFromOrder(rel: string): Promise<void> {
+    return withLock(this.orderFile, () => this.dropFromOrderUnlocked(rel));
+  }
+
+  private async dropFromOrderUnlocked(rel: string): Promise<void> {
     const map = await this.readOrder();
     const dir = dirnameOf(rel);
     const name = path.posix.basename(rel);

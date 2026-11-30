@@ -4,9 +4,10 @@ import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { CanvasEdge, FlowLogEntry, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
 import { RESTART_ERROR } from '../agents/runtime';
-import { cardDataFile } from '../cards';
+import { updateCardData } from '../cards';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
+import { corruptText } from '../health';
 import { exists, readJson, writeJson } from '../vault/fsutil';
 import { remapPath } from '../vault/refs';
 import {
@@ -40,6 +41,8 @@ const PREVIEW_MAX = 600;
 const MISSED_GRACE_MS = 2 * 60_000;
 const NEAR_NEXT_MS = 10 * 60_000;
 const START_FROM = 'Start';
+/** A state file that could not be written is tried again after this. */
+const FLUSH_RETRY_MS = 1000;
 const USER_FROM = 'Rückmeldung';
 
 /** A turn the engine asked a chat for. `msgId` once the runtime started it, `queueId` while it waits in chat.queue. */
@@ -157,6 +160,7 @@ export class FlowEngine {
   private chain: Promise<unknown> = Promise.resolve();
   private dir: string;
   private timer?: NodeJS.Timeout;
+  private retryTimer?: NodeJS.Timeout;
   private closed = false;
 
   constructor(private ctx: ServerContext) {
@@ -173,6 +177,7 @@ export class FlowEngine {
     ctx.onClose?.(async () => {
       this.closed = true;
       if (this.timer) clearInterval(this.timer);
+      clearTimeout(this.retryTimer);
       await this.chain;
     });
     this.ready = this.exclusive(() => this.boot());
@@ -220,10 +225,24 @@ export class FlowEngine {
       this.dirty.delete(key);
       const st = this.states.get(key);
       if (!st) continue;
-      await this.settle(st);
-      this.dirty.delete(key);
-      st.runs = st.runs.slice(-RUNS_MAX);
-      await writeJson(this.file(key), st);
+      try {
+        await this.settle(st);
+        this.dirty.delete(key);
+        st.runs = st.runs.slice(-RUNS_MAX);
+        await writeJson(this.file(key), st);
+      } catch (err) {
+        // Keep it dirty and try again soon; the other flows are written regardless.
+        console.error(`[flows] saving ${st.canvas} failed:`, err);
+        this.dirty.add(key);
+        if (!this.retryTimer && !this.closed) {
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = undefined;
+            void this.exclusive(async () => {}).catch(() => {});
+          }, FLUSH_RETRY_MS);
+          this.retryTimer.unref();
+        }
+        continue;
+      }
       const items = this.items(st);
       const sig = JSON.stringify(items);
       if (this.published.get(key) !== sig) {
@@ -329,16 +348,31 @@ export class FlowEngine {
   // ───────────── boot / recovery ─────────────
 
   private async boot(): Promise<void> {
+    // One broken flow must not keep the others from coming back.
     for (const name of await fs.readdir(this.dir).catch(() => [] as string[])) {
       if (!name.endsWith('.json')) continue;
-      const st = await readJson<FlowState | null>(path.join(this.dir, name), null);
-      if (!st || st.version !== 1 || typeof st.canvas !== 'string') continue;
-      for (const k of ['runs', 'turns', 'waiting', 'free', 'held', 'log'] as const) if (!Array.isArray(st[k])) (st as any)[k] = [];
-      this.states.set(flowKey(st.canvas, st.groupId), st);
-      this.published.set(flowKey(st.canvas, st.groupId), JSON.stringify(this.items(st)));
+      try {
+        const st = await readJson<FlowState | null>(path.join(this.dir, name), null, {
+          onCorrupt: (backup) =>
+            this.ctx.health.add('error', corruptText(`Zustand eines Flows (${name})`, backup, 'Der Flow beginnt ohne seine offenen Einträge und sein Protokoll.')),
+        });
+        if (!st || st.version !== 1 || typeof st.canvas !== 'string') continue;
+        for (const k of ['runs', 'turns', 'waiting', 'free', 'held', 'log'] as const) if (!Array.isArray(st[k])) (st as any)[k] = [];
+        this.states.set(flowKey(st.canvas, st.groupId), st);
+        this.published.set(flowKey(st.canvas, st.groupId), JSON.stringify(this.items(st)));
+      } catch (err) {
+        console.error(`[flows] loading ${name} failed:`, err);
+        this.ctx.health.add('error', `Ein Flow-Zustand (${name}) konnte nicht geladen werden: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     for (const st of this.states.values()) {
-      for (const turn of [...st.turns]) await this.recoverTurn(st, turn);
+      for (const turn of [...st.turns]) {
+        try {
+          await this.recoverTurn(st, turn);
+        } catch (err) {
+          console.error(`[flows] recovering a turn of ${st.canvas} failed:`, err);
+        }
+      }
       if (st.free.length) this.touch(st);
     }
     await this.drain();
@@ -433,10 +467,19 @@ export class FlowEngine {
       hit = this.findTurn(e.messageId);
     }
     if (hit) {
-      hit.st.turns = hit.st.turns.filter((t) => t !== hit!.turn);
-      this.touch(hit.st);
-      if (e.status === 'done' && e.text.trim()) await this.finishTurn(hit.st, hit.turn, 'done', e.text, e.usage);
-      else await this.failTurn(hit.st, hit.turn, e.status, e.error);
+      const { st, turn } = hit;
+      st.turns = st.turns.filter((t) => t !== turn);
+      this.touch(st);
+      try {
+        if (e.status === 'done' && e.text.trim()) await this.finishTurn(st, turn, 'done', e.text, e.usage);
+        else await this.failTurn(st, turn, e.status, e.error);
+      } catch (err) {
+        // The turn is no longer tracked: keep its answer as an item the user can pass on again.
+        const msg = cut(err instanceof Error ? err.message : String(err), 160);
+        const name = this.nameOf(turn.path);
+        this.addWaiting(st, turn.runId, { kind: 'failed', text: `${name}: Weitergabe fehlgeschlagen – ${msg}`, preview: cut(e.text), nodeId: turn.nodeId }, { t: 'route', nodeId: turn.nodeId, text: e.text });
+        this.log(st, turn.runId, 'failed', `${name}: Weitergabe fehlgeschlagen – ${msg}`, { from: name });
+      }
     } else if (e.status === 'done' && e.text.trim()) {
       await this.onForeignAnswer(e.path, e.text, e.usage);
     }
@@ -707,14 +750,18 @@ export class FlowEngine {
       this.log(st, run.id, 'skipped', `${from} → ${target.name}: Ziel nicht gefunden (Knoten ${target.id}) – übersprungen`, { from, to: target.name, cost: d.cost });
       return;
     }
-    if (target.kind === 'note') {
-      await this.appendNote(target.file, from, text);
-      hop();
-      this.log(st, run.id, 'hop', `${from} → ${target.name}`, { from, to: target.name, cost: d.cost });
-      return;
-    }
-    if (target.kind === 'card') {
-      await this.toCard(target.file, from, text, run.id);
+    if (target.kind === 'note' || target.kind === 'card') {
+      try {
+        if (target.kind === 'note') await this.appendNote(target.file, from, text);
+        else await this.toCard(target.file, from, text, run.id);
+      } catch (err) {
+        // Not written: the answer waits as a failed item ("keep" tries the same handoff again).
+        const msg = cut(err instanceof Error ? err.message : String(err), 160);
+        const payload: Payload = { t: 'deliver', edgeIds: d.edges.map((e) => e.id), targetId: target.id, from, text };
+        this.addWaiting(st, run.id, { kind: 'failed', text: `${from} → ${target.name}: ${msg}`, preview: cut(text), nodeId: target.id }, payload);
+        this.log(st, run.id, 'failed', `${from} → ${target.name}: ${msg}`, { from, to: target.name, cost: d.cost });
+        return;
+      }
       hop();
       this.log(st, run.id, 'hop', `${from} → ${target.name}`, { from, to: target.name, cost: d.cost });
       return;
@@ -790,19 +837,27 @@ export class FlowEngine {
     }
   }
 
-  private async appendNote(file: string, from: string, text: string): Promise<void> {
-    const cur = await this.ctx.vault.readFile(file).then((f) => f.content, () => '');
-    const sep = cur.trim() ? (cur.endsWith('\n') ? '\n' : '\n\n') : '';
-    await this.ctx.vault.writeFile(file, `${cur}${sep}**${from}** · ${stamp(Date.now())}\n\n${text.trim()}\n`);
+  /** Appends under the note's lock; a missing note starts empty, any other read error fails the handoff. */
+  private appendNote(file: string, from: string, text: string): Promise<void> {
+    const { vault } = this.ctx;
+    return vault.withLock(file, async () => {
+      let cur = '';
+      try {
+        cur = (await vault.readFile(file)).content;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+      const sep = cur.trim() ? (cur.endsWith('\n') ? '\n' : '\n\n') : '';
+      await vault.writeUnlocked(file, `${cur}${sep}**${from}** · ${stamp(Date.now())}\n\n${text.trim()}\n`);
+    });
   }
 
   private async toCard(file: string, from: string, text: string, runId: string): Promise<void> {
-    const f = cardDataFile(this.ctx.config.appDir, file);
-    const rec = await readJson<{ path: string; data: unknown } | null>(f, null);
-    const data = rec?.data && typeof rec.data === 'object' && !Array.isArray(rec.data) ? (rec.data as Record<string, unknown>) : {};
-    const inbox = Array.isArray(data.inbox) ? data.inbox : [];
-    data.inbox = [...inbox, { from, text: text.trim(), at: Date.now(), runId }].slice(-INBOX_MAX);
-    await writeJson(f, { path: file, data });
+    await updateCardData(this.ctx, file, (stored) => {
+      const data = stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
+      const inbox = Array.isArray(data.inbox) ? data.inbox : [];
+      return { ...data, inbox: [...inbox, { from, text: text.trim(), at: Date.now(), runId }].slice(-INBOX_MAX) };
+    });
     this.ctx.hub.broadcast({ type: 'vault.changed', paths: [file] });
   }
 
@@ -955,78 +1010,92 @@ export class FlowEngine {
         const opt = w.item.options?.find((o) => o.toLowerCase() === text?.trim().toLowerCase());
         if (!opt) throw new HttpError(400, `Als welches Wort soll es weitergehen? Möglich: ${(w.item.options ?? []).join(', ')}`);
       }
+      const at = st.waiting.indexOf(w);
       st.waiting = st.waiting.filter((x) => x !== w);
       this.touch(st);
       if (run.stopped) return;
-      if (!st.currentRunId || this.current(st)?.state === 'done') st.currentRunId = run.id;
-      const p = w.p;
-
-      if (decision === 'drop') {
-        if (p.t === 'bucket') delete run.buckets[p.targetId];
-        const what =
-          w.item.kind === 'no-route' ? `Antwort bleibt im Chat: ${w.item.text}` : w.item.kind === 'limit' ? `Stopp: ${w.item.text}` : w.item.kind === 'failed' ? `Übersprungen: ${w.item.text}` : `Verworfen: ${w.item.text}`;
-        this.log(st, run.id, w.item.kind === 'failed' ? 'skipped' : 'dropped', what);
-        return;
+      try {
+        await this.carryOut(st, run, w, decision, text);
+      } catch (err) {
+        // Nothing was decided: the item waits again where it was.
+        if (!st.waiting.includes(w)) st.waiting.splice(Math.min(at, st.waiting.length), 0, w);
+        this.touch(st);
+        throw err;
       }
-
-      const flow = await this.readFlow(canvas, groupId);
-      if (!flow) {
-        this.log(st, run.id, 'skipped', 'Flow nicht mehr vorhanden');
-        return;
-      }
-      if (decision === 'sendback') {
-        if (p.t !== 'deliver') return;
-        const sender = flow.members.get(w.item.nodeId ?? '');
-        if (!sender || sender.kind !== 'chat') {
-          this.log(st, run.id, 'skipped', 'Absender nicht mehr im Flow');
-          return;
-        }
-        this.log(st, run.id, 'sentback', `Zurück an ${sender.name}: ${cut(text!.trim(), 120)}`, { to: sender.name });
-        await this.sendToChat(st, flow, run, sender, text!, USER_FROM, w.item.edgeId);
-        return;
-      }
-
-      // keep
-      if (p.t === 'deliver') {
-        const edges = p.edgeIds.map((id) => flow.edges.find((e) => e.id === id)).filter((e): e is CanvasEdge => !!e);
-        const target = flow.members.get(p.targetId);
-        if (!target || (p.edgeIds.length && !edges.length)) {
-          this.log(st, run.id, 'skipped', `${w.item.text}: Pfeil oder Ziel fehlt – übersprungen`);
-          return;
-        }
-        if (p.limit === 'tries' && edges[0]) {
-          const tries = edges[0].tries ?? DEFAULT_TRIES;
-          run.edgeLimit[edges[0].id] = (run.edgeLimit[edges[0].id] ?? tries) + tries;
-        } else if (p.limit === 'hops') {
-          const max = flow.config.budget?.maxHops ?? DEFAULT_MAX_HOPS;
-          run.hopLimit = (run.hopLimit ?? max) + max;
-        } else if (p.limit === 'cost') {
-          const max = flow.config.budget?.maxCostUsd ?? 0;
-          run.costLimit = (run.costLimit ?? max) + max;
-        }
-        this.log(st, run.id, 'kept', p.limit ? `Weiter: ${w.item.text}` : `Freigegeben: ${p.from} → ${target.name}`, { from: p.from, to: target.name });
-        await this.deliver(st, flow, run, { edges, target, text: p.text, from: p.from });
-      } else if (p.t === 'route') {
-        const member = flow.members.get(p.nodeId);
-        if (!member) return;
-        this.log(st, run.id, 'kept', `Antwort von ${member.name} geht weiter als ${text!.trim().toUpperCase()}`, { from: member.name });
-        await this.route(st, flow, run, member, p.text, { word: text!.trim() });
-      } else if (p.t === 'resend') {
-        const member = flow.members.get(p.nodeId);
-        if (!member || member.kind !== 'chat') {
-          this.log(st, run.id, 'skipped', `${w.item.text}: Chat gehört nicht mehr zum Flow`);
-          return;
-        }
-        this.log(st, run.id, 'kept', `Nochmal gesendet an ${member.name}`, { to: member.name });
-        await this.sendToChat(st, flow, run, member, p.text, p.from, p.onlyEdge);
-      } else if (p.t === 'bucket') {
-        const target = flow.members.get(p.targetId);
-        if (!target) return;
-        this.log(st, run.id, 'kept', `${target.name} bekommt, was da ist`, { to: target.name });
-        await this.releaseBucket(st, flow, run, target, await this.requiredWaitAll(flow, target.id), true);
-      }
-      await this.drain();
     });
+  }
+
+  private async carryOut(st: FlowState, run: RunRec, w: Waiting, decision: 'keep' | 'drop' | 'sendback', text?: string): Promise<void> {
+    const { canvas, groupId } = st;
+    if (!st.currentRunId || this.current(st)?.state === 'done') st.currentRunId = run.id;
+    const p = w.p;
+
+    if (decision === 'drop') {
+      if (p.t === 'bucket') delete run.buckets[p.targetId];
+      const what =
+        w.item.kind === 'no-route' ? `Antwort bleibt im Chat: ${w.item.text}` : w.item.kind === 'limit' ? `Stopp: ${w.item.text}` : w.item.kind === 'failed' ? `Übersprungen: ${w.item.text}` : `Verworfen: ${w.item.text}`;
+      this.log(st, run.id, w.item.kind === 'failed' ? 'skipped' : 'dropped', what);
+      return;
+    }
+
+    const flow = await this.readFlow(canvas, groupId);
+    if (!flow) {
+      this.log(st, run.id, 'skipped', 'Flow nicht mehr vorhanden');
+      return;
+    }
+    if (decision === 'sendback') {
+      if (p.t !== 'deliver') return;
+      const sender = flow.members.get(w.item.nodeId ?? '');
+      if (!sender || sender.kind !== 'chat') {
+        this.log(st, run.id, 'skipped', 'Absender nicht mehr im Flow');
+        return;
+      }
+      this.log(st, run.id, 'sentback', `Zurück an ${sender.name}: ${cut(text!.trim(), 120)}`, { to: sender.name });
+      await this.sendToChat(st, flow, run, sender, text!, USER_FROM, w.item.edgeId);
+      return;
+    }
+
+    // keep
+    if (p.t === 'deliver') {
+      const edges = p.edgeIds.map((id) => flow.edges.find((e) => e.id === id)).filter((e): e is CanvasEdge => !!e);
+      const target = flow.members.get(p.targetId);
+      if (!target || (p.edgeIds.length && !edges.length)) {
+        this.log(st, run.id, 'skipped', `${w.item.text}: Pfeil oder Ziel fehlt – übersprungen`);
+        return;
+      }
+      if (p.limit === 'tries' && edges[0]) {
+        const tries = edges[0].tries ?? DEFAULT_TRIES;
+        run.edgeLimit[edges[0].id] = (run.edgeLimit[edges[0].id] ?? tries) + tries;
+      } else if (p.limit === 'hops') {
+        const max = flow.config.budget?.maxHops ?? DEFAULT_MAX_HOPS;
+        run.hopLimit = (run.hopLimit ?? max) + max;
+      } else if (p.limit === 'cost') {
+        const max = flow.config.budget?.maxCostUsd ?? 0;
+        run.costLimit = (run.costLimit ?? max) + max;
+      }
+      this.log(st, run.id, 'kept', p.limit ? `Weiter: ${w.item.text}` : `Freigegeben: ${p.from} → ${target.name}`, { from: p.from, to: target.name });
+      await this.deliver(st, flow, run, { edges, target, text: p.text, from: p.from });
+    } else if (p.t === 'route') {
+      const member = flow.members.get(p.nodeId);
+      if (!member) return;
+      const word = text?.trim() || undefined;
+      this.log(st, run.id, 'kept', word ? `Antwort von ${member.name} geht weiter als ${word.toUpperCase()}` : `Antwort von ${member.name} geht weiter`, { from: member.name });
+      await this.route(st, flow, run, member, p.text, { word });
+    } else if (p.t === 'resend') {
+      const member = flow.members.get(p.nodeId);
+      if (!member || member.kind !== 'chat') {
+        this.log(st, run.id, 'skipped', `${w.item.text}: Chat gehört nicht mehr zum Flow`);
+        return;
+      }
+      this.log(st, run.id, 'kept', `Nochmal gesendet an ${member.name}`, { to: member.name });
+      await this.sendToChat(st, flow, run, member, p.text, p.from, p.onlyEdge);
+    } else if (p.t === 'bucket') {
+      const target = flow.members.get(p.targetId);
+      if (!target) return;
+      this.log(st, run.id, 'kept', `${target.name} bekommt, was da ist`, { to: target.name });
+      await this.releaseBucket(st, flow, run, target, await this.requiredWaitAll(flow, target.id), true);
+    }
+    await this.drain();
   }
 
   // ───────────── schedules ─────────────

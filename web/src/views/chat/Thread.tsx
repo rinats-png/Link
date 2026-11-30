@@ -44,6 +44,29 @@ import {
 
 const WINDOW = 40;
 
+/**
+ * Scroll position per chat, so a thread that unmounts (a canvas element panned out of view, a closed tab)
+ * comes back where it was. Pinned to the bottom stays pinned.
+ */
+const scrollMemory = new Map<string, { top: number; pinned: boolean; limit: number }>();
+
+/** "Show this message" requests (from the shell's `reveal`), kept briefly for a thread that mounts a moment later. */
+const pendingReveal = new Map<string, { id: string; at: number }>();
+const revealListeners = new Set<(path: string) => void>();
+const REVEAL_TTL = 10_000;
+if (typeof window !== 'undefined')
+  window.addEventListener('tessera:reveal-message', (e) => {
+    const d = (e as CustomEvent<{ path?: string; messageId?: string }>).detail;
+    if (!d?.path || !d.messageId) return;
+    pendingReveal.set(d.path, { id: d.messageId, at: Date.now() });
+    revealListeners.forEach((fn) => fn(d.path!));
+  });
+function takeReveal(path: string): string | null {
+  const r = pendingReveal.get(path);
+  pendingReveal.delete(path);
+  return r && Date.now() - r.at < REVEAL_TTL ? r.id : null;
+}
+
 const STEP_ICON: Record<StepKind, typeof FileText> = {
   read: FileText,
   edit: Pencil,
@@ -349,9 +372,11 @@ const AssistantMessage = memo(function AssistantMessage({
 export function Thread({ path, chat, status, note }: { path: string; chat: ChatFile; status: RunStatus; note?: string[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const colRef = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const [atBottom, setAtBottom] = useState(true);
-  const [limit, setLimit] = useState(WINDOW);
+  const remembered = useRef(scrollMemory.get(path)).current;
+  const pinned = useRef(remembered?.pinned ?? true);
+  const [atBottom, setAtBottom] = useState(remembered?.pinned ?? true);
+  const [limit, setLimit] = useState(remembered?.limit ?? WINDOW);
+  const [reveal, setReveal] = useState<string | null>(() => takeReveal(path));
   const switched = useChats((s) => s.switched[path]);
 
   const messages = chat.messages;
@@ -367,13 +392,50 @@ export function Thread({ path, chat, status, note }: { path: string; chat: ChatF
     const el = scrollRef.current!;
     pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     setAtBottom(pinned.current);
+    scrollMemory.set(path, { top: el.scrollTop, pinned: pinned.current, limit });
   };
 
-  // Sending a message always brings you down.
+  // Coming back: the old position (pinned threads go to the bottom below).
+  const restoring = useRef(!!remembered && !remembered.pinned);
   useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && remembered && !remembered.pinned) el.scrollTop = remembered.top;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    scrollMemory.set(path, { ...(scrollMemory.get(path) ?? { top: 0, pinned: pinned.current }), limit });
+  }, [path, limit]);
+
+  // Sending a message always brings you down (not the restore on mount).
+  useLayoutEffect(() => {
+    if (restoring.current) {
+      restoring.current = false;
+      return;
+    }
     pinned.current = true;
     toBottom();
   }, [lastUser?.id]);
+
+  // Jump to a message someone asked for (search hit): load older ones if needed, scroll there, mark it briefly.
+  useEffect(() => {
+    const on = (p: string) => p === path && setReveal(takeReveal(path));
+    revealListeners.add(on);
+    return () => void revealListeners.delete(on);
+  }, [path]);
+  useEffect(() => {
+    if (!reveal) return;
+    const idx = messages.findIndex((m) => m.id === reveal);
+    if (idx < 0) return setReveal(null);
+    if (idx < first) return setLimit(messages.length - idx + 5);
+    const el = colRef.current?.querySelector<HTMLElement>(`[data-mid="${CSS.escape(reveal)}"]`);
+    setReveal(null);
+    if (!el) return;
+    pinned.current = false;
+    setAtBottom(false);
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('is-revealed');
+    setTimeout(() => el.classList.remove('is-revealed'), 1800);
+  }, [reveal, messages, first]);
 
   useLayoutEffect(() => {
     if (pinned.current) toBottom();

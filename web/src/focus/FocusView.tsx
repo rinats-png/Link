@@ -10,6 +10,7 @@ import { dirname, displayName, kindOfPath } from '../lib/paths';
 import { formatShortcut } from '../lib/commands';
 import { openMenu, toast } from '../ui/overlays';
 import { KindIcon } from '../app/KindIcon';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { flattenSizes, parseSizes, rowCounts, LAYOUT_LABEL, type Grid, type Layout } from './layout';
 import { controllers, isChat, lastAnswer, plain, requestLine, STATUS_LABEL, useStatus } from './state';
 import { Compare } from './Compare';
@@ -51,7 +52,7 @@ function CardRow({ path }: { path: string }) {
     <li>
       <KindIcon kind={kindOfPath(path)} size={13} />
       <span>{displayName(path)}</span>
-      {isChat(path) && <span className="dot" data-status={status} />}
+      {isChat(path) && <span className="dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} />}
     </li>
   );
 }
@@ -167,7 +168,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
   useEffect(() => {
     if (!active || (!compare && !wallOpen && !max)) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.menu, .overlay')) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.menu, .overlay, [data-panel-host]')) return;
       if (compare) setCompare(false);
       else if (wallOpen) setWallOpen(null);
       else if (max) setMax(null);
@@ -194,8 +195,8 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
   const canvas = data.canvas;
 
   const tile = (p: string, opts: { small?: boolean; onPick?: () => void; big?: boolean } = {}) => (
+    <ErrorBoundary key={p} compact title="Diese Kachel konnte nicht angezeigt werden">
     <FocusTile
-      key={p}
       path={p}
       canvas={canvas}
       missing={missing(p)}
@@ -217,6 +218,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
         })
       }
     />
+    </ErrorBoundary>
   );
 
   const nextUp = layout === 'stage' ? pickWaiting(1, stage) : null;
@@ -517,7 +519,7 @@ function FocusTile(props: {
         <span className="ft-name" title={path}>
           {displayName(path)}
         </span>
-        {chat && <span className="dot" data-status={status} aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />}
+        {chat && <span className="dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} title={STATUS_LABEL[status]} />}
         <span className="ft-spacer" />
         {!small && (
           <>
@@ -729,7 +731,7 @@ function WallTile({ path, missing, dim, onOpen }: { path: string; missing: boole
       <span className="wall-head">
         <KindIcon kind={kindOfPath(path)} size={13} />
         <span className="wall-name">{displayName(path)}</span>
-        {chat && <span className="dot" data-status={status} aria-label={STATUS_LABEL[status]} />}
+        {chat && <span className="dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} />}
       </span>
       <span className="wall-line">{line ?? ' '}</span>
     </button>

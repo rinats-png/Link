@@ -30,10 +30,11 @@ Regeln:
 - normaler Dokumentfluss, die Höhe ergibt sich aus dem Inhalt; keine Viewport-Einheiten (vh/vw), kein position:fixed fürs Layout
 - jedes Skript in try/catch, damit ein Fehler nicht die ganze Karte leert
 - keine Schlüssel, Passwörter oder Tokens in die Datei
+- Karten laden nichts aus dem Netz (kein fetch, keine externen Skripte/Bilder); frische Daten kommen über ihre gespeicherten Daten (tessera.data.set aus einem Chat oder Flow)
 - Die Karte läuft in einer Sandbox (eigener Origin, kein Zugriff auf die App oder Dateien). Reden kann sie nur über postMessage mit window.parent:
   Karte → App:  { type: 'tessera.data.get', requestId }          liest den eigenen Datenspeicher
                 { type: 'tessera.data.set', requestId, data }    speichert (beliebiges JSON)
-                { type: 'tessera.send', requestId?, text }       schickt Text an den Assistenten bzw. entlang der Flow-Pfeile
+                { type: 'tessera.send', requestId?, text }       legt Text ins Eingabefeld des Assistenten; gesendet wird erst, wenn der Nutzer auf „Senden“ klickt
                 { type: 'tessera.fill', requestId?, text }       legt Text nur ins Eingabefeld
   App → Karte:  { type: 'tessera.data.result', requestId, ok, data?, error? }
                 { type: 'tessera.theme', theme: 'dark' | 'light', accent }

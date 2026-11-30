@@ -1,0 +1,300 @@
+<!doctype html>
+<!-- type: software · site-kind software
+     plan line 1: software (lokale Web-App, Entwicklerwerkzeug)
+     plan line 2: deal: hero centred (deal.mjs, zweite Karte der Hand), palette = Tessera-Tokens aus web/src/styles/tokens.css
+       (Vorgabe des Auftraggebers statt start.mjs deal), type = Systemschrift (Vorgabe: keine externen Anfragen), radius soft,
+       nav-centre entfällt (nav: einfache Leiste), footer-dark, close-type, rhythm: space + ein Schieferband (surface-pairs), buttons solid,
+       mark initial, grounds: keine, effect: keiner, moment: statement-Abschnitt "Stand" ohne Skript (siehe Bericht)
+     Screens: hero 1 · agenten 1 · dateien 1 · aenderungen 1 · flows 1 · fokus 1 · verbrauch 1 · handy 1 · start 1 · stand 1 · footer 1 -->
+<html lang="de" data-type="software" data-radius="soft" data-buttons="solid" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Tessera: Arbeitsplatz für mehrere KI-Coding-Agenten</title>
+<meta name="description" content="Tessera ist eine lokale, quelloffene Web-App: Claude Code, Codex und weitere Agenten arbeiten nebeneinander auf einer Canvas, alles liegt als Datei in deinem Ordner.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tessera: Arbeitsplatz für mehrere KI-Coding-Agenten">
+<meta property="og:description" content="Mehrere Agenten nebeneinander auf einer endlosen Canvas. Alles liegt als normale Datei in deinem Ordner.">
+<meta property="og:image" content="assets/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1415">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<script>
+  /* Thema vor dem ersten Zeichnen: gespeicherte Wahl, sonst gilt die Systemeinstellung (Standard: dunkel). */
+  try { var t = localStorage.getItem('tessera-site-theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js"><link rel="modulepreload" href="assets/moments/lib.js"><link rel="modulepreload" href="assets/moments/letters-assemble/moment.js">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Zum Inhalt</a>
+    <a class="nav__logo" href="#top">Tessera</a>
+    <nav class="nav__links" aria-label="Hauptmenü">
+      <div class="nav__item"><a class="nav__link" href="#agenten">Agenten</a></div>
+      <div class="nav__item"><a class="nav__link" href="#dateien">Dateien</a></div>
+      <div class="nav__item"><a class="nav__link" href="#aenderungen">Änderungen</a></div>
+      <div class="nav__item"><a class="nav__link" href="#flows">Flows</a></div>
+      <div class="nav__item"><a class="nav__link" href="#fokus">Fokus</a></div>
+    </nav>
+    <div class="nav__actions">
+      <button class="theme-toggle" type="button" aria-label="Hell oder dunkel umschalten" aria-pressed="false" data-theme-toggle>
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.2v2M10 15.8v2M2.2 10h2M15.8 10h2M4.5 4.5l1.4 1.4M14.1 14.1l1.4 1.4M4.5 15.5l1.4-1.4M14.1 5.9l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <a class="btn btn--primary" href="#start">Tessera starten</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menü">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <h1 id="hero-h">Arbeitsplatz für mehrere KI-Coding-Agenten</h1>
+        <p class="hero__lead">Tessera läuft lokal in deinem Browser, ab Node.js 22. Claude Code, Codex und weitere Agenten arbeiten nebeneinander auf einer Canvas, und alles, was entsteht, liegt als normale Datei in deinem Ordner.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="#start">Tessera starten</a><a class="btn btn--secondary" href="#agenten">Funktionen ansehen</a></div>
+      </div>
+      <div class="hero__window">
+        <picture class="ly-piece hero__shot" data-for="dark">
+          <source media="(max-width: 639px)" srcset="assets/hero-phone.webp" type="image/webp"><source srcset="assets/hero-flow.webp" type="image/webp">
+          <img src="assets/hero-flow.png" width="2400" height="892" alt="Drei Chats im Rahmen „Plan → Bau → Prüfung“ nebeneinander: Planer ist fertig, Bauer arbeitet, Prüfer fragt nach einer Freigabe, rechts folgt die Notiz Ergebnis." fetchpriority="high">
+        </picture>
+        <picture class="ly-piece hero__shot" data-for="light">
+          <source media="(max-width: 639px)" srcset="assets/hero-phone-hell.webp" type="image/webp"><source srcset="assets/hero-flow-hell.webp" type="image/webp">
+          <img src="assets/hero-flow-hell.png" width="2400" height="892" alt="Drei Chats im Rahmen „Plan → Bau → Prüfung“ nebeneinander: Planer ist fertig, Bauer arbeitet, Prüfer fragt nach einer Freigabe, rechts folgt die Notiz Ergebnis.">
+        </picture>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="agenten" style="--h: 1" aria-labelledby="agenten-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="agenten-h">Agenten arbeiten nebeneinander.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Jeder Chat ist ein eigener Agent mit eigener KI, eigenem Modell und eigenen Rechten. Auf der Canvas liegen sie neben Notizen, Karten und Rahmen.</p>
+          <ul class="points">
+            <li><b>Mehrere gleichzeitig.</b> Claude Code und Codex laufen parallel. Ohne KI-Konto probierst du alles mit dem Provider „Demo“.</li>
+            <li><b>Du siehst, wer wartet.</b> Ein Agent, der eine Freigabe braucht, leuchtet kupfer und steht in der Liste „Braucht dich“.</li>
+            <li><b>Eine Fläche statt zehn Fenster.</b> Schwenken und zoomen wie auf einer Karte.</li>
+          </ul>
+        </div>
+        <figure class="shot span-7 start-6">
+          <picture data-for="dark"><source srcset="assets/app-canvas-750.webp 750w, assets/app-canvas.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-canvas.png" width="1600" height="960" loading="lazy" alt="Die Tessera-Canvas mit dem Flow aus Planer, Bauer und Prüfer, darunter der Chat Zahlarten, die Notiz Checkout-Umbau und eine Karte Release-Stand. Links die Seitenleiste mit dem Ordner Shop."></picture>
+          <picture data-for="light"><source srcset="assets/app-canvas-hell-750.webp 750w, assets/app-canvas-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-canvas-hell.png" width="1600" height="960" loading="lazy" alt="Die Tessera-Canvas im hellen Thema mit dem Flow aus Planer, Bauer und Prüfer, darunter der Chat Zahlarten, die Notiz Checkout-Umbau und eine Karte Release-Stand."></picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="dateien" style="--h: 1" aria-labelledby="dateien-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="dateien-h">Alles liegt als Datei in deinem Ordner.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Die Seitenleiste zeigt genau einen Ordner auf deinem Rechner, den Vault. Eine Canvas zeigt Dateien nur an. Jeder Chat ist eine lesbare <code>.chat</code>-Datei mit allen Nachrichten und Schritten.</p>
+          <dl class="formats">
+            <div><dt><code>.chat</code></dt><dd>Agent mit Verlauf</dd></div>
+            <div><dt><code>.md</code></dt><dd>Notiz in Markdown</dd></div>
+            <div><dt><code>.canvas</code></dt><dd>JSON Canvas 1.0</dd></div>
+            <div><dt><code>.html</code></dt><dd>Karte, eine Mini-App</dd></div>
+            <div><dt><code>.focus</code></dt><dd>Fokus-Ansicht</dd></div>
+          </dl>
+        </div>
+        <figure class="shot span-7 start-6">
+          <picture data-for="dark"><source srcset="assets/app-dateien-750.webp 750w, assets/app-dateien.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-dateien.png" width="1600" height="1000" loading="lazy" alt="Links die Notiz Checkout-Umbau, rechts das Terminal im Vault: ls zeigt Board.canvas, Notizen.md und Planer.chat, head zeigt den Anfang der Chat-Datei als JSON."></picture>
+          <picture data-for="light"><source srcset="assets/app-dateien-hell-750.webp 750w, assets/app-dateien-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-dateien-hell.png" width="1600" height="1000" loading="lazy" alt="Links die Notiz Checkout-Umbau, rechts das Terminal im Vault: ls zeigt Board.canvas, Notizen.md und Planer.chat, head zeigt den Anfang der Chat-Datei als JSON."></picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="aenderungen" style="--h: 1" aria-labelledby="aenderungen-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="aenderungen-h">Diff und Zeilenkommentare für jeden Zug.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Jeder Zug zeigt seine geänderten Dateien mit Plus und Minus und dem Diff direkt am Chat.</p>
+          <ul class="points">
+            <li><b>Zeilenkommentare.</b> Klick auf eine Zeile, schreib deinen Hinweis. Alle Kommentare gehen gesammelt an den Agenten zurück.</li>
+            <li><b>Zug rückgängig.</b> Ein Knopf stellt den Stand vor dem Zug wieder her.</li>
+            <li><b>Dieser Zug oder alles.</b> Du wechselst zwischen dem letzten Zug und dem ganzen Chat.</li>
+          </ul>
+        </div>
+        <figure class="shot span-7 start-6">
+          <picture data-for="dark"><source srcset="assets/app-diff-750.webp 750w, assets/app-diff.webp 1500w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-diff.png" width="1500" height="1125" loading="lazy" alt="Die Änderungsansicht zu einem Zug: sechs Dateien mit +40 und −19, der Diff von cart.ts mit zwei Zeilenkommentaren, oben der Knopf Zug rückgängig."></picture>
+          <picture data-for="light"><source srcset="assets/app-diff-hell-750.webp 750w, assets/app-diff-hell.webp 1500w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-diff-hell.png" width="1500" height="1125" loading="lazy" alt="Die Änderungsansicht im hellen Thema: sechs Dateien, der Diff von cart.ts mit zwei Zeilenkommentaren, oben der Knopf Zug rückgängig."></picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="flows" style="--h: 1" aria-labelledby="flows-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="flows-h">Flows planen, bauen, prüfen.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Ein Flow ist ein Rahmen mit Pfeilen. Ist ein Chat fertig, geht seine Antwort an den nächsten.</p>
+          <ul class="points">
+            <li><b>Pfeile mit Wörtern.</b> Bei FAIL zurück an den Bauer, bei PASS ins Ergebnis.</li>
+            <li><b>Fünf Vorlagen.</b> Plan → Bau → Prüfung, Rat der Modelle, Team mit Aufgabenliste, Recherche → Text → Lektorat, Bauen und testen.</li>
+            <li><b>Modell-Routing.</b> Ein starkes Modell plant, günstigere führen aus. Die Stufen stellst du in den Einstellungen ein.</li>
+          </ul>
+        </div>
+        <figure class="shot span-7 start-6">
+          <picture data-for="dark"><source srcset="assets/app-flow-750.webp 750w, assets/app-flow.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-flow.png" width="1600" height="1126" loading="lazy" alt="Die Canvas mit geöffnetem Menü „Neuer Flow“: die Vorlagen Plan → Bau → Prüfung, Rat der Modelle, Team mit Aufgabenliste, Recherche → Text → Lektorat und Bauen und testen."></picture>
+          <picture data-for="light"><source srcset="assets/app-flow-hell-750.webp 750w, assets/app-flow-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-flow-hell.png" width="1600" height="1126" loading="lazy" alt="Die Canvas im hellen Thema mit geöffnetem Menü „Neuer Flow“ und den fünf Vorlagen."></picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="fokus" style="--h: 1" aria-labelledby="fokus-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="fokus-h">Fokus: eine Frage an alle Agenten.</h2></div>
+      <div class="grid grid--top">
+        <p class="t-lead span-5">Wähle mehrere Chats, schreib einmal und sende an alle. Kacheln, Bühne oder Wand füllen den Bildschirm.</p>
+        <p class="span-7 start-6 lead-2 lead-2--full">„Letzte Antworten vergleichen“ stellt die Antworten nebeneinander. Die Ansicht liegt als <code>.focus</code>-Datei im Vault.</p>
+      </div>
+      <figure class="shot shot--wide">
+        <picture data-for="dark"><source media="(max-width: 639px)" srcset="assets/app-fokus-phone.webp" type="image/webp"><source srcset="assets/app-fokus.webp" type="image/webp"><img src="assets/app-fokus.png" width="2200" height="881" loading="lazy" alt="Drei Chats nebeneinander, alle mit derselben Frage zu Rabattcodes: Claude Opus, Claude Sonnet und Codex GPT-5 antworten verschieden."></picture>
+        <picture data-for="light"><source media="(max-width: 639px)" srcset="assets/app-fokus-phone-hell.webp" type="image/webp"><source srcset="assets/app-fokus-hell.webp" type="image/webp"><img src="assets/app-fokus-hell.png" width="2200" height="881" loading="lazy" alt="Im hellen Thema: drei Chats nebeneinander mit derselben Frage zu Rabattcodes und drei verschiedenen Antworten."></picture>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="verbrauch" style="--h: 1" aria-labelledby="verbrauch-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="verbrauch-h">Verbrauch in Tokens und Kosten.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Tokens und Kosten je Zug, Chat, Ordner und Tag. Du siehst, welches Modell das Kontingent verbraucht, bevor es knapp wird.</p>
+          <ul class="points">
+            <li><b>Je Tag, Modell, Ordner und Chat.</b> Der Zeitraum ist 7, 30 oder 90 Tage.</li>
+            <li><b>Obergrenze je Flow.</b> Ein Flow stoppt, wenn seine Kosten die Grenze erreichen.</li>
+          </ul>
+        </div>
+        <figure class="shot span-7 start-6">
+          <picture data-for="dark"><source srcset="assets/app-verbrauch-750.webp 750w, assets/app-verbrauch.webp 1000w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-verbrauch.png" width="1000" height="794" loading="lazy" alt="Die Verbrauchsansicht: Kosten, Tokens und Züge der letzten 30 Tage, ein Balkendiagramm je Tag und die Aufteilung nach Modell und Ordner."></picture>
+          <picture data-for="light"><source srcset="assets/app-verbrauch-hell-750.webp 750w, assets/app-verbrauch-hell.webp 1000w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-verbrauch-hell.png" width="1000" height="794" loading="lazy" alt="Die Verbrauchsansicht im hellen Thema mit Balkendiagramm je Tag und der Aufteilung nach Modell und Ordner."></picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="kern" data-moment="letters-assemble" style="--h: 1" aria-labelledby="kern-h">
+    <div class="wrap">
+      <h2 class="mo-la__type" id="kern-h">Ein Ordner, viele Agenten</h2>
+      <p class="mo-la__sub">Jeder Agent arbeitet in seinem Chat. Alles Gemeinsame liegt im Vault: Notizen, Karten, Canvas und Fokus-Ansichten. Den Ordner sicherst, versionierst und durchsuchst du mit den Werkzeugen, die du schon hast.</p>
+    </div>
+  </section>
+
+  <section class="section" id="handy" style="--h: 1" aria-labelledby="handy-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="handy-h">Im Browser und auf dem Handy.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Tessera besteht aus einem lokalen Server und einer Oberfläche im Browser. Der Server ist der Dienst: Agenten, Zeitpläne und Flows hängen nicht am Fenster.</p>
+          <ul class="points">
+            <li><b>Auf dem Laptop oder einem Heimserver.</b> Nichts davon braucht ein Konto bei uns.</li>
+            <li><b>Das Handy im selben Netz.</b> Du koppelst es mit einem Code und beantwortest Freigaben von unterwegs. Diese Ansicht ist in Arbeit.</li>
+          </ul>
+        </div>
+        <figure class="shot shot--phone span-7 start-6"><picture><source srcset="assets/handy-750.webp 750w, assets/handy.webp 1416w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/handy.png" width="1416" height="1040" loading="lazy" alt="Zwei Handy-Ansichten nebeneinander: links die Liste „Braucht dich“ mit einem wartenden Chat und den Ordnern des Vaults, rechts ein Chat, der mit „Darf ich das ausführen?“ und den Knöpfen Erlauben, Immer und Ablehnen um eine Freigabe bittet."></picture></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="start" style="--h: 1" aria-labelledby="start-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="start-h">So startest du Tessera.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Du brauchst Node.js 22 oder neuer. Für echte Agenten kommt das Claude-Code-CLI <code>claude</code> dazu, angemeldet mit deinem Konto, optional <code>codex</code>.</p>
+          <div class="term" role="group" aria-label="Die drei Befehle zum Starten">
+            <pre><code><span class="p">$</span> npm install
+<span class="p">$</span> npm run build
+<span class="p">$</span> npm start
+<span class="c"># dann im Browser öffnen</span>
+http://localhost:4517</code></pre>
+          </div>
+          <p class="lead-2">Ohne KI-Konto wählst du beim Chat den Provider „Demo“. Der Vault liegt in <code>~/Tessera Vault</code>, mit <code>TESSERA_VAULT</code> wählst du einen anderen Ordner.</p>
+        </div>
+        <figure class="shot span-7 start-6">
+          <picture data-for="dark"><source srcset="assets/app-start-750.webp 750w, assets/app-start.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-start.png" width="1600" height="1000" loading="lazy" alt="Tessera beim ersten Start: ein Vault mit den Ordnern Beispiel und Vorlagen, in der Mitte die Knöpfe Neue Canvas, Neuer Chat und Projekt anlegen."></picture>
+          <picture data-for="light"><source srcset="assets/app-start-hell-750.webp 750w, assets/app-start-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-start-hell.png" width="1600" height="1000" loading="lazy" alt="Tessera beim ersten Start im hellen Thema: ein Vault mit den Ordnern Beispiel und Vorlagen, in der Mitte die Knöpfe Neue Canvas, Neuer Chat und Projekt anlegen."></picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="stand" style="--h: 1" aria-labelledby="stand-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="stand-h">Tessera im frühen Stand.</h2></div>
+      <div class="grid grid--top">
+        <div class="span-5 stack">
+          <p class="t-lead">Tessera ist ein eigenständiger Nachbau der Idee hinter Morphy. Code, Name, Texte und Design sind eigen, und es gibt keine Bezahlschranke.</p>
+          <p class="lead-2">Die Abbildungen auf dieser Seite sind Bildschirmfotos des Arbeitsstands, aufgenommen in einem Vault mit Demo-Inhalten.</p>
+        </div>
+        <div class="span-7 start-6 limits">
+          <p class="t-label">Das steht</p>
+          <p class="lead-2 lead-2--full">Vault und Seitenleiste, Canvas mit Chats, Notizen und Karten, Chats mit dem Demo-Provider, Flows mit fünf Vorlagen, Fokus, Diff mit Zeilenkommentaren und Verbrauch je Tag und Modell.</p>
+          <p class="t-label">Noch offen</p>
+          <ul class="rows">
+            <li><span class="rows__name">Zusammenspiel mit dem Claude-CLI</span><span class="rows__value">nicht abgenommen</span></li>
+            <li><span class="rows__name">Handy-Ansicht</span><span class="rows__value">in Arbeit</span></li>
+            <li><span class="rows__name">Plugin-Marktplatz</span><span class="rows__value">nicht geplant</span></li>
+            <li><span class="rows__name">Spracheingabe</span><span class="rows__value">nicht geplant</span></li>
+            <li><span class="rows__name">Rangliste, Skins, Wallpaper</span><span class="rows__value">nicht geplant</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Tessera starten.</h2>
+        <p>Drei Befehle, ein Ordner, keine Anmeldung bei uns.</p>
+      </div>
+      <a class="btn btn--primary btn--xl" href="#start">Tessera starten</a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top">Tessera</a>
+          <p class="footer__lede">Lokaler, quelloffener Arbeitsplatz für mehrere KI-Coding-Agenten.</p>
+        </div>
+        <div class="span-3 start-7 footer__col"><h3>Seite</h3><ul><li><a href="#agenten">Agenten</a></li><li><a href="#flows">Flows</a></li><li><a href="#verbrauch">Verbrauch</a></li><li><a href="#stand">Stand</a></li></ul></div>
+        <div class="span-3 start-10 footer__col"><h3>Im Repository</h3><ul><li><a href="../README.md">README</a></li><li><a href="../docs/ANALYSE.md">Analyse</a></li><li><a href="../docs/DESIGN.md">Design-Leitfaden</a></li><li><a href="../docs/FLOWS.md">Flows</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Tessera</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

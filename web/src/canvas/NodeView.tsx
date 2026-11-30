@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { ExternalLink, Ellipsis, FileX, Type, X } from 'lucide-react';
 import type { CanvasFile, CanvasGroupNode, CanvasNode, CanvasSide } from '@shared/types';
@@ -11,7 +11,12 @@ import { KindIcon } from '../app/KindIcon';
 import { useBoard, type ResizeDir } from './context';
 import { useGroupBar } from './api';
 import { groupMembers, rectOf, bounds } from './geometry';
-import { hostOf, nodeLabel, normalizeUrl, removeFromCanvas } from './ops';
+import { hostOf, nodeLabel, removeFromCanvas } from './ops';
+import { embeddable, openExternal, safeHttpUrl } from '../lib/urls';
+import { isValidNode } from './doc';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { Markdown } from '../views/chat/markdown';
+import { countRender } from '../lib/devRenders';
 
 const SIDES: CanvasSide[] = ['top', 'right', 'bottom', 'left'];
 const DIRS: ResizeDir[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
@@ -27,6 +32,7 @@ export function useChatStatus(path: string | null) {
 
 /** A non-group node. */
 export const NodeView = memo(function NodeView({ id }: { id: string }) {
+  countRender('NodeView');
   const board = useBoard();
   const { canvas } = board;
   const node = useStore(canvas.store, (s) => s.index[id]);
@@ -37,10 +43,14 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
   const renaming = useStore(canvas.store, (s) => s.renaming === id);
   const connectTarget = useStore(canvas.store, (s) => s.temp.connect?.target === id);
   const file = node?.type === 'file' ? node.file : null;
+  // Link nodes: only http(s), and never the app's own origin (the frame has allow-same-origin).
+  const linkUrl = node?.type === 'link' ? safeHttpUrl(node.url) : null;
+  const linkFramed = !!linkUrl && embeddable(linkUrl);
   const kind = file ? kindOfPath(file) : node?.type ?? 'text';
   const status = useChatStatus(kind === 'chat' ? file : null);
   const treeLoaded = useVault((s) => s.tree !== null);
   const exists = useVault((s) => (file ? !!s.index[file] : true));
+  const [editing, setEditing] = useState(false);
   if (!node || node.type === 'group') return null;
   const r = over ?? node;
   const missing = file !== null && treeLoaded && !exists;
@@ -97,9 +107,10 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
         if (e.key !== 'Enter') return;
         e.preventDefault();
         if (file) board.openFile(file);
-        else (e.currentTarget.querySelector('textarea') as HTMLTextAreaElement | null)?.focus();
+        else if (node.type === 'text') setEditing(true);
       }}
     >
+      <ErrorBoundary key={file ?? id} compact title="Dieses Element konnte nicht angezeigt werden">
       <header
         className="cn-head"
         onPointerDown={(e) => board.pressNode(e, id, true)}
@@ -129,13 +140,13 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
             title={file ?? (node.type === 'link' ? node.url : undefined)}
             onDoubleClick={() => file && !missing && canvas.store.setState({ renaming: id })}
           >
-            {node.type === 'link' ? hostOf(node.url) : node.type === 'text' ? 'Text' : displayName(file!)}
+            {node.type === 'link' ? hostOf(node.url) : node.type === 'text' ? 'Text' : file ? displayName(file) : String(node.type)}
           </span>
         )}
-        {kind === 'chat' && <span className="dot" data-status={status} aria-label={STATUS_LABEL[status]} />}
+        {kind === 'chat' && <span className="dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} />}
         <span className="cn-spacer" />
         {node.type === 'link' && (
-          <button tabIndex={-1} className="icon-btn sm" aria-label="Im Browser öffnen" title="Im Browser öffnen" onClick={() => window.open(normalizeUrl(node.url), '_blank', 'noopener')}>
+          <button tabIndex={-1} className="icon-btn sm" aria-label="Im Browser öffnen" title="Im Browser öffnen" onClick={() => openExternal(node.url)} disabled={!linkUrl}>
             <ExternalLink size={14} strokeWidth={1.75} />
           </button>
         )}
@@ -149,7 +160,10 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
       <div
         className="cn-body"
         onPointerDown={(e) => board.pressNode(e, id, drag)}
-        onDoubleClick={() => kind === 'image' && file && board.openFile(file)}
+        onDoubleClick={() => {
+          if (kind === 'image' && file) board.openFile(file);
+          else if (node.type === 'text' && !editing) setEditing(true);
+        }}
       >
         <div className="cn-zoom" style={zoom === 1 ? undefined : { transform: `scale(${zoom})`, width: `${100 / zoom}%`, height: `${100 / zoom}%` }}>
           {missing ? (
@@ -161,20 +175,53 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
               </button>
             </div>
           ) : node.type === 'text' ? (
-            <textarea
-              className="cn-text"
-              aria-label="Text"
-              value={node.text}
-              placeholder="Schreib etwas …"
-              onChange={(e) => canvas.updateNode(id, { text: e.target.value }, { coalesce: `text:${id}` })}
-            />
+            editing ? (
+              <textarea
+                className="cn-text"
+                aria-label="Text"
+                autoFocus
+                value={node.text}
+                placeholder="Schreib etwas …"
+                onChange={(e) => canvas.updateNode(id, { text: e.target.value }, { coalesce: `text:${id}` })}
+                onBlur={() => setEditing(false)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setEditing(false);
+                  (e.currentTarget.closest('.canvas-node') as HTMLElement | null)?.focus({ preventScroll: true });
+                }}
+              />
+            ) : (
+              <div className="cn-text cn-text-md" title="Doppelklick oder Enter bearbeitet">
+                {node.text.trim() ? <Markdown text={node.text} /> : <span className="cn-text-empty">Schreib etwas …</span>}
+              </div>
+            )
           ) : node.type === 'link' ? (
-            <iframe className="cn-frame" src={normalizeUrl(node.url)} title={node.url} referrerPolicy="no-referrer" />
+            linkFramed ? (
+              <iframe
+                className="cn-frame"
+                src={linkUrl!}
+                title={node.url}
+                sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="view-empty cn-missing">
+                <span>Diese Adresse wird nicht geladen</span>
+              </div>
+            )
+          ) : !file ? (
+            <div className="view-empty cn-missing">
+              <strong>Unbekanntes Element</strong>
+              <span>Typ „{String(node.type)}“ bleibt in der Datei erhalten</span>
+            </div>
           ) : (
             <EntryView key={file!} path={file!} mode="canvas" active={selected} />
           )}
         </div>
       </div>
+      </ErrorBoundary>
       <span className="cn-stripe" aria-hidden />
       {DIRS.map((d) => (
         <span key={d} className={`rz rz-${d}`} onPointerDown={(e) => board.startResize(e, id, d)} aria-hidden />
@@ -308,7 +355,7 @@ export function InlineRename({ value, onDone }: { value: string; onDone: (v: str
 /** A .canvas shown inside another canvas: a small live map with one block per node. */
 export function CanvasCard({ path }: { path: string }) {
   const { data } = useFileJson<CanvasFile>(path);
-  const nodes = data?.nodes ?? [];
+  const nodes = useMemo(() => (Array.isArray(data?.nodes) ? data.nodes.filter(isValidNode) : []), [data]);
   const b = bounds(nodes.map(rectOf));
   let body: ReactNode = <div className="view-empty">Leere Canvas</div>;
   if (b && nodes.length) {

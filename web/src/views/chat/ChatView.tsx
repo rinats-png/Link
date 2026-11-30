@@ -11,6 +11,7 @@ import { Composer } from './Composer';
 import { PendingCards } from './Pending';
 import { Thread } from './Thread';
 import { toneVar } from './util';
+import { saneChat } from './sane';
 import './actions';
 import './chat.css';
 
@@ -60,7 +61,9 @@ function StartScreen({ path, workdir, model, provider }: { path: string; workdir
 }
 
 export function ChatView({ path, mode, active }: ViewProps) {
-  const { chat, status, error, loading } = useChat(path);
+  const live = useChat(path);
+  const { status, error, loading } = live;
+  const chat = useMemo(() => (live.chat ? saneChat(live.chat) : live.chat), [live.chat]);
   const providers = useChats((s) => s.providers);
   const workdir = useWorkdir(path);
   const [note, setNote] = useState<string[] | undefined>();
@@ -144,7 +147,7 @@ export function ChatView({ path, mode, active }: ViewProps) {
         </div>
       )}
       <div className="col dock-col">
-        {chat.pending && chat.pending.length > 0 ? <PendingCards path={path} pending={chat.pending} /> : null}
+        {chat.pending && chat.pending.length > 0 ? <PendingCards path={path} pending={chat.pending} mode={mode} active={active} /> : null}
         <Composer path={path} chat={chat} status={status} active={active} focusOnMount={mode === 'tab'} onNote={setNote} />
       </div>
       {drag && <div className="drop-hint">Zum Anhängen loslassen</div>}

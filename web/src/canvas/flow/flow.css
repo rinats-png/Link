@@ -49,6 +49,7 @@
   color: var(--accent-2);
 }
 .icon-btn.flow-start {
+  background: var(--accent-soft);
   color: var(--accent);
 }
 .icon-btn.flow-start:hover {

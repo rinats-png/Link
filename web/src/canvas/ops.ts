@@ -6,6 +6,7 @@ import { useTabs } from '../store/tabs';
 import { toast } from '../ui/overlays';
 import { bounds, center, contains, groupMembers, rectOf, type Point, type Rect } from './geometry';
 import { newId, type CanvasStore } from './store';
+import { safeHttpUrl } from '../lib/urls';
 
 /** Default node sizes per kind (world px). */
 export const NODE_SIZE: Partial<Record<EntryKind, [number, number]>> = {
@@ -53,10 +54,8 @@ export function addLink(store: CanvasStore, url: string, at: Point): void {
 }
 
 export const isUrl = (s: string) => /^(https?:\/\/|www\.)[^\s]+$/i.test(s.trim());
-export const normalizeUrl = (s: string) => {
-  const t = s.trim();
-  return /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : 'https://' + t;
-};
+/** http(s) form of a pasted/typed address; anything else is kept as typed (and never loaded, see lib/urls.ts). */
+export const normalizeUrl = (s: string) => safeHttpUrl(s) ?? s.trim();
 
 const roundRect = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
 

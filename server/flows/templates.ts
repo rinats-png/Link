@@ -341,12 +341,14 @@ export async function createFromTemplate(ctx: ServerContext, canvasPath: string,
     return edge;
   });
 
-  // Re-read right before writing so concurrent edits in the meantime are not lost.
-  const fresh = parseCanvas((await vault.readFile(canvasRel)).content);
-  fresh.nodes.unshift(group);
-  fresh.nodes.push(...nodes);
-  fresh.edges.push(...edges);
-  await vault.writeFile(canvasRel, JSON.stringify(fresh, null, 2) + '\n');
+  // Re-read under the canvas lock right before writing so concurrent edits in the meantime are not lost.
+  await vault.withLock(canvasRel, async () => {
+    const fresh = parseCanvas((await vault.readFile(canvasRel)).content);
+    fresh.nodes.unshift(group);
+    fresh.nodes.push(...nodes);
+    fresh.edges.push(...edges);
+    await vault.writeUnlocked(canvasRel, JSON.stringify(fresh, null, 2) + '\n');
+  });
   ctx.hub.broadcast({ type: 'vault.changed', paths: [canvasRel, folder] });
   return { groupId };
 }

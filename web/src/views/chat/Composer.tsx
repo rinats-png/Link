@@ -275,7 +275,7 @@ export function Composer({
         return true;
       case 'stop':
         clearAll();
-        await useChats.getState().stop(path).catch(() => undefined);
+        await useChats.getState().stop(path).catch((e: Error) => toast(`Stoppen ging nicht: ${e.message}`));
         return true;
       case 'copy': {
         const last = [...fresh.messages].reverse().find((x) => x.role === 'assistant' && x.text);
@@ -446,7 +446,7 @@ export function Composer({
   const mode: 'send' | 'stop' | 'queue' = busy ? (hasContent ? 'queue' : 'stop') : 'send';
 
   return (
-    <div className="dock">
+    <div className="chat-composer-dock">
       {queue.length > 0 && (
         <ul className="queue" aria-label="Eingereiht">
           {queue.map((q) => (
@@ -537,7 +537,7 @@ export function Composer({
           </button>
           <span className="grow" />
           {mode === 'stop' ? (
-            <button className="send stop" aria-label="Stopp" title="Stopp" onClick={() => void useChats.getState().stop(path)}>
+            <button className="send stop" aria-label="Stopp" title="Stopp" onClick={() => void useChats.getState().stop(path).catch((e: Error) => toast(`Stoppen ging nicht: ${e.message}`))}>
               <Square size={13} strokeWidth={0} fill="currentColor" />
             </button>
           ) : mode === 'queue' ? (

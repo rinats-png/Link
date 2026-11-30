@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AArrowDown,
   AArrowUp,
@@ -52,7 +53,7 @@ export function colorItems(canvas: CanvasStore, ids: string[]): MenuItem[] {
 }
 
 /** Floating toolbar above the selection. */
-export function SelectionToolbar() {
+export const SelectionToolbar = memo(function SelectionToolbar() {
   const { canvas } = useBoard();
   const selection = useStore(canvas.store, (s) => s.selection);
   const index = useStore(canvas.store, (s) => s.index);
@@ -188,13 +189,13 @@ export function SelectionToolbar() {
       )}
     </div>
   );
-}
+});
 
 const MAP_W = 208;
 const MAP_H = 136;
 
 /** Minimap + zoom readout, bottom right. */
-export function MapHud({ onFit, onZoom100, setView }: { onFit(): void; onZoom100(): void; setView(x: number, y: number): void }) {
+export const MapHud = memo(function MapHud({ onFit, onZoom100, setView }: { onFit(): void; onZoom100(): void; setView(x: number, y: number): void }) {
   const { canvas } = useBoard();
   const doc = useStore(canvas.store, (s) => s.doc);
   const view = useStore(canvas.store, (s) => s.view);
@@ -206,9 +207,16 @@ export function MapHud({ onFit, onZoom100, setView }: { onFit(): void; onZoom100
       return true;
     }
   });
-  const statuses = useChats((s) => s.byPath);
-  const activity = useChats((s) => s.activity);
   const nodes = doc?.nodes ?? [];
+  // Only the status of the chats on this canvas: a streaming delta in some chat does not redraw the map.
+  const chatFiles = useMemo(() => nodes.flatMap((n) => (n.type === 'file' && kindOfPath(n.file) === 'chat' ? [n.file] : [])), [nodes]);
+  const statuses = useChats(
+    useShallow((s) => {
+      const out: Record<string, string | undefined> = {};
+      for (const f of chatFiles) out[f] = s.byPath[f]?.status ?? s.activity.find((a) => a.path === f)?.status;
+      return out;
+    }),
+  );
   const vp: Rect = { x: -view.x / view.zoom, y: -view.y / view.zoom, width: size.width / view.zoom, height: size.height / view.zoom };
   const world = useMemo(() => bounds(nodes.map(rectOf)), [nodes]);
   const all = bounds(world ? [world, vp] : [vp])!;
@@ -219,7 +227,7 @@ export function MapHud({ onFit, onZoom100, setView }: { onFit(): void; onZoom100
   const oy = (MAP_H - box.height * s) / 2;
   const tx = (x: number) => ox + (x - box.x) * s;
   const ty = (y: number) => oy + (y - box.y) * s;
-  const statusOf = (file: string) => statuses[file]?.status ?? activity.find((a) => a.path === file)?.status;
+  const statusOf = (file: string) => statuses[file];
 
   const jump = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -283,7 +291,7 @@ export function MapHud({ onFit, onZoom100, setView }: { onFit(): void; onZoom100
       </div>
     </div>
   );
-}
+});
 
 /** Ctrl+F: finds names, text nodes and the loaded text of elements; Enter jumps to the next hit. */
 export function SearchBox({ onClose, onJump }: { onClose(): void; onJump(id: string): void }) {

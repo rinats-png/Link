@@ -7,7 +7,7 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text);
   z-index: var(--z-dock);
 }
@@ -117,7 +117,7 @@
   padding: 0 var(--s2);
   height: 28px;
   border-radius: var(--r-sm);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text-3);
 }
 .dock-search:focus-within {
@@ -287,7 +287,7 @@
   color: var(--text-3);
   white-space: nowrap;
 }
-.dock-filetab[aria-selected='true'] {
+.dock-filetab[data-active] {
   background: var(--surface-3);
   color: var(--text);
 }
@@ -307,7 +307,7 @@
   opacity: 0.6;
 }
 .dock-filetab:hover .icon-btn,
-.dock-filetab[aria-selected='true'] .icon-btn {
+.dock-filetab[data-active] .icon-btn {
   opacity: 1;
 }
 
@@ -355,7 +355,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: var(--surface-2);
+  background: var(--surface);
   border-radius: var(--r-md) var(--r-md) 0 0;
   margin: 0 var(--s2);
 }

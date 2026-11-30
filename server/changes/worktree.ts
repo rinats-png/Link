@@ -6,6 +6,7 @@ import type { Worktree, WorktreeApplyResult } from '@shared/types';
 import { HttpError } from '../errors';
 import { git, gitText, type GitOptions } from './git';
 import type { Store } from './checkpoints';
+import { readJson, withLock, writeJson } from '../vault/fsutil';
 
 /**
  * A chat's own copy: `git worktree add` on a branch `tessera/<name>`, kept in <appDir>/worktrees.
@@ -40,6 +41,77 @@ function isInside(root: string, target: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/** Branches Tessera creates and is willing to delete. */
+export const BRANCH_RE = /^tessera\/[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * The trusted record of every chat's own copy: `<appDir>/worktrees.json` (chat id → path, repo, branch).
+ * `chat.worktree` in the .chat file is only for display; everything that runs git, deletes or picks the agent's
+ * folder takes the copy from here, after checking it again (path under `<appDir>/worktrees`, branch name, repository).
+ */
+export class WorktreeRegistry {
+  readonly dir: string;
+  private file: string;
+
+  constructor(appDir: string) {
+    this.dir = path.join(appDir, 'worktrees');
+    this.file = path.join(appDir, 'worktrees.json');
+  }
+
+  private async all(): Promise<Record<string, Worktree>> {
+    const raw = await readJson<Record<string, Worktree>>(this.file, {});
+    const out: Record<string, Worktree> = Object.create(null);
+    if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) out[k] = v;
+    return out;
+  }
+
+  /** The chat's copy, or null when there is none or the record does not pass the checks. */
+  async get(chatId: string | undefined): Promise<Worktree | null> {
+    if (!chatId) return null;
+    const wt = (await this.all())[chatId];
+    return wt ? validWorktree(wt, this.dir) : null;
+  }
+
+  async set(chatId: string, wt: Worktree): Promise<void> {
+    await withLock(this.file, async () => {
+      const map = await this.all();
+      map[chatId] = { path: wt.path, branch: wt.branch, repo: wt.repo };
+      await writeJson(this.file, map);
+    });
+  }
+
+  async remove(chatId: string): Promise<void> {
+    await withLock(this.file, async () => {
+      const map = await this.all();
+      if (!(chatId in map)) return;
+      delete map[chatId];
+      await writeJson(this.file, map);
+    });
+  }
+}
+
+/**
+ * Returns the worktree with real paths when it is one Tessera could have made: the folder lies (after symlinks)
+ * strictly below `worktreesDir`, the branch is `tessera/…`, and the folder's repository is `repo`.
+ */
+export async function validWorktree(wt: unknown, worktreesDir: string): Promise<Worktree | null> {
+  const w = wt as Partial<Worktree> | null;
+  if (!w || typeof w.path !== 'string' || typeof w.branch !== 'string' || typeof w.repo !== 'string') return null;
+  if (!BRANCH_RE.test(w.branch) || !path.isAbsolute(w.path) || !path.isAbsolute(w.repo)) return null;
+  const base = await fs.realpath(worktreesDir).catch(() => null);
+  const real = await fs.realpath(w.path).catch(() => null);
+  const repo = await fs.realpath(w.repo).catch(() => null);
+  if (!base || !real || !repo || real === base || !isInside(base, real) || isInside(base, repo)) return null;
+  try {
+    const common = await fs.realpath(path.resolve(real, await text(real, ['rev-parse', '--git-common-dir'])));
+    const top = path.basename(common) === '.git' ? path.dirname(common) : common;
+    if (top !== repo) return null;
+  } catch {
+    return null;
+  }
+  return { path: real, branch: w.branch, repo };
+}
+
 export async function createWorktree(workdir: string, worktreesDir: string, chatName: string): Promise<Worktree> {
   const real = await fs.realpath(workdir).catch(() => {
     throw new HttpError(400, 'Der Arbeitsordner existiert nicht');
@@ -64,7 +136,7 @@ export async function createWorktree(workdir: string, worktreesDir: string, chat
   const dir = path.join(worktreesDir, `${slug(path.basename(top))}-${short}-${tag}`);
   await fs.mkdir(worktreesDir, { recursive: true });
   try {
-    await run(top, ['worktree', 'add', '-q', '-b', branch, dir, head], { timeout: 300_000 });
+    await run(top, ['worktree', 'add', '-q', '-b', branch, '--', dir, head], { timeout: 300_000 });
   } catch (err) {
     throw new HttpError(500, `Die Kopie ließ sich nicht anlegen: ${(err as Error).message}`);
   }
@@ -224,8 +296,13 @@ export async function applyWorktree(wt: Worktree): Promise<WorktreeApplyResult> 
   return { applied, conflicts };
 }
 
-/** Removes the copy; its branch goes too unless it holds commits that were never brought in. */
-export async function removeWorktree(wt: Worktree): Promise<{ keptBranch?: string }> {
+/**
+ * Removes the copy; its branch goes too unless it holds commits that were never brought in.
+ * `wt` must come from WorktreeRegistry/validWorktree; the folder is only ever deleted below `worktreesDir`.
+ */
+export async function removeWorktree(wt: Worktree, worktreesDir: string): Promise<{ keptBranch?: string }> {
+  if (!BRANCH_RE.test(wt.branch)) throw new HttpError(400, 'Ungültiger Zweig');
+  const base = await fs.realpath(worktreesDir).catch(() => null);
   const repo = await fs.realpath(wt.repo).catch(() => wt.repo);
   let root: string | null = null;
   try {
@@ -246,12 +323,12 @@ export async function removeWorktree(wt: Worktree): Promise<{ keptBranch?: strin
     } catch {
       keep = true;
     }
-    await run(repo, ['worktree', 'remove', '--force', '--force', root], { timeout: 120_000 }).catch(async () => {
-      await fs.rm(root!, { recursive: true, force: true });
+    await run(repo, ['worktree', 'remove', '--force', '--force', '--', root], { timeout: 120_000 }).catch(async () => {
+      if (base && root && root !== base && isInside(base, root)) await fs.rm(root, { recursive: true, force: true });
     });
   }
   await run(repo, ['worktree', 'prune'], { ok: [0, 1] }).catch(() => {});
   if (keep) return { keptBranch: wt.branch };
-  await run(repo, ['branch', '-D', wt.branch], { ok: [0, 1] }).catch(() => {});
+  await run(repo, ['branch', '-D', '--', wt.branch], { ok: [0, 1] }).catch(() => {});
   return {};
 }

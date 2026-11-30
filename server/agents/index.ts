@@ -41,6 +41,11 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
     res.json(await chats.activity());
   });
 
+  // TODO Vertrag: GET /api/chats/get?path= → ChatFile — the live state (text and steps not yet written to disk).
+  r.get('/chats/get', async (req, res) => {
+    res.json(await chats.read(requireString(req.query.path, 'path')));
+  });
+
   r.post('/chats/send', async (req, res) => {
     const b = req.body ?? {};
     const result = await chats.send(requireString(b.path, 'path'), typeof b.text === 'string' ? b.text : '', {

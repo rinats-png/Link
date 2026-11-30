@@ -38,20 +38,27 @@ TurnHandle = { stop() }
 
 | Tessera | claude (Agent SDK) | codex (`exec`) | demo |
 |---|---|---|---|
-| `readonly` | `permissionMode: default` + `PreToolUse`-Hook: nur lesende Werkzeuge und Befehle der Positivliste, alles andere wird ohne Rückfrage abgelehnt (auch was das CLI selbst erlauben würde) | `--sandbox read-only` | schreibt nichts; Befehle nur aus der Positivliste |
-| `ask` | `default`; jede Änderung und jeder Befehl außerhalb der Positivliste landet in `canUseTool` → Rückfrage | `--sandbox workspace-write` (kann nicht fragen) | fragt vor Datei und Befehl |
-| `edits` | `default` (nicht `acceptEdits`); `canUseTool` erlaubt Edit/Write innerhalb von Arbeitsordner und Zusatzordnern ohne Rückfrage, Befehle außerhalb der Positivliste fragen | `--sandbox workspace-write` | fragt nur vor Befehlen |
+| `readonly` | `permissionMode: default` + `PreToolUse`-Hook: Schreiben und Befehle außerhalb der Positivliste werden ohne Rückfrage abgelehnt (auch was das CLI selbst erlauben würde); Lesen außerhalb der Arbeitsordner, Geheimnisse, Web → Rückfrage | `--sandbox read-only` | schreibt nichts; Befehle nur aus der Positivliste |
+| `ask` | `default` + derselbe Hook; jede Änderung, jeder Befehl außerhalb der Positivliste, Lesen außerhalb/Geheimnisse, WebFetch/WebSearch → Rückfrage | `--sandbox workspace-write` (kann nicht fragen) | fragt vor Datei und Befehl |
+| `edits` | `default` (nicht `acceptEdits`) + Hook; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern (nach `realpath`) ohne Rückfrage, **außer** in `.git/`, `.claude/`, `.tessera/`, `.vscode/`, `.husky/`, `.github/workflows/` (jede Tiefe, Groß/Klein egal) → Rückfrage; Befehle außerhalb der Positivliste fragen | `--sandbox workspace-write` | fragt nur vor Befehlen |
 | `full` | `bypassPermissions` + `allowDangerouslySkipPermissions`; als root zusätzlich `IS_SANDBOX=1` | `--dangerously-bypass-approvals-and-sandbox` | fragt nie |
 
 ### Positivliste lesender Befehle (`server/agents/permissions.ts`)
 
-`isReadOnlyCommand(cmd)` / `commandDecision(permission, cmd)` gelten für Claude (`Bash`, `PowerShell`) und den Demo-Agenten.
-Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`),
+`classifyCommand(cmd, ctx)` / `commandDecision(permission, cmd, ctx)` gelten für Claude (`Bash`, `PowerShell`) und den Demo-Agenten;
+`toolDecision()` (gleiche Datei) entscheidet über alle übrigen Werkzeuge von Claude.
+Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`, `--hostname-bin`),
 `find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git status|log|diff|show`
 (ohne `--output`, `-o`, `--ext-diff`, `--textconv`, ohne globale Optionen wie `git -c …`).
 Abgelehnt werden Befehle mit `>` oder `<` (Umleitungen), `;`, `&&`, `||`, `&`, Backticks, `$(…)` oder Zeilenumbruch;
 eine Pipe (`|`) ist nur erlaubt, wenn jeder Teil selbst auf der Liste steht (`grep x a | head`, nicht `cat a | tee b`).
+… und nur, solange kein Argument aus den Arbeitsordnern herausführt (`~`, `$HOME`/`${HOME}`/jedes `$`, absoluter Pfad
+außerhalb, `..`-Ausbruch) oder ein Geheimnis nennt (`server/secrets.ts`; auch `git show HEAD:.env`). Solche Befehle fragen —
+auch in `readonly`, damit der Nutzer entscheiden kann.
 Alles andere: `readonly` → abgelehnt, `ask`/`edits` → Rückfrage, `full` → erlaubt.
+Lesende Werkzeuge (`Read`, `Grep`, `Glob`, `LS`) innerhalb der Arbeitsordner laufen ohne Rückfrage, Geheimnis-Pfade und alles
+außerhalb fragen. `WebFetch`/`WebSearch` fragen in `readonly`/`ask`. Die `.tessera/` der Vault ist in jedem Modus außer `full`
+für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
 
 ### Entscheidungen im Verlauf
 
@@ -59,7 +66,11 @@ Beantwortet der Nutzer eine Rückfrage, hängt die Laufzeit an die laufende Assi
 `kind: 'other'` (über `chat.step`, gespeichert in der Datei): „Erlaubt: npm test“, „Immer erlaubt: npm test“,
 „Abgelehnt: rm -rf build“ (Grund in `detail`), „Beantwortet: <Frage> → <Antwort>“.
 
-„Immer erlauben“ gibt bei Claude die vom CLI vorgeschlagenen Regeln (`suggestions`) als `updatedPermissions` zurück.
+„Immer erlauben“ führt Tessera selbst (`server/agents/always.ts`, je Chat in `<vault>/.tessera/permission-rules.json`):
+ein Befehl genau so oder — wenn das CLI eine Präfix-Regel wie `npm test:*` vorschlägt — mit weiteren Argumenten, aber nie
+mit `;`, `&&`, `|`, Umleitung oder `$`; Dateiwerkzeuge für genau diesen Pfad; WebFetch für diesen Host. Das CLI bekommt keine
+`updatedPermissions` mehr (es würde sie in `<Arbeitsordner>/.claude/settings.local.json` schreiben, die nicht mehr geladen wird).
+Schreiben in geschützte Ordner (`.git/` …) wird nie „immer“ erlaubt, es fragt jedes Mal.
 Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` und werden mit `updatedInput.answers` beantwortet.
 
 ## Bekannte Grenzen
@@ -74,10 +85,29 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   In `ask`/`edits` darf das CLI Befehle, die es selbst als rein lesend erkennt, weiterhin ohne `canUseTool` ausführen
   (ein Hook, der hier immer „fragen“ erzwingt, würde „Immer erlauben“ aushebeln). In `readonly` lässt der
   `PreToolUse`-Hook nur die Positivliste durch.
-  „Immer erlauben“ speichert das CLI als Regel in `<Arbeitsordner>/.claude/settings.local.json`; sie gilt auch in
-  späteren Zügen. Ausnahme: Befehle mit Umleitung in eine Datei (`date > x.txt`) fragen trotz Regel erneut, weil
-  das CLI das Schreiben der Datei getrennt prüft (in `default` nicht vorab erlaubt).
-- **codex**: ungetestet (CLI hier nicht installiert), nach der dokumentierten JSONL-Ausgabe gebaut. `codex exec`
+  „Immer erlauben“: siehe oben, Tesseras eigene Regeln je Chat (eine Regel folgt einem umbenannten Chat nicht).
+- **claude, Einstellungen des Arbeitsordners**: der Adapter setzt `settingSources: ['user']`. Geladen wird nur `~/.claude`
+  (Einstellungen, Hooks und Regeln des Nutzers bleiben). `<Arbeitsordner>/.claude/settings.json`, `settings.local.json`,
+  `.mcp.json`, Projekt-Skills/-Agenten und deren Hooks und Allow-Regeln wirken **nicht** — ein fremdes Repo kann so weder
+  Befehle über Hooks starten noch `canUseTool` mit `allow: ["Bash(*)"]` umgehen. Die Projekt-Anweisungen kommen trotzdem
+  an: der Adapter liest `CLAUDE.md`, `.claude/CLAUDE.md` und `CLAUDE.local.md` des Arbeitsordners und der Ordner darüber
+  (bis ausschließlich `~`), zusammen höchstens 20 KB, und hängt sie an den System-Prompt. `@import`-Verweise in einer
+  `CLAUDE.md` löst er nicht auf; ein `CLAUDE.md` in einem Unterordner lädt das CLI dann nicht mehr von selbst.
+  Zusätzlich läuft in jedem Modus außer `full` ein `PreToolUse`-Hook des Adapters (SDK-Callback, kein Einstellungs-Hook):
+  er lehnt ab, was Tessera ablehnt, und erzwingt `ask` (→ `canUseTool`), wo Tessera fragen will — auch dort, wo das CLI
+  sonst selbst durchwinken würde (Lesen von `.env`, `cat ~/.ssh/id_rsa`).
+  **Geprüft (30.11.2026, `haiku`, CLI 2.1.332)**: Test-Arbeitsordner mit `.claude/settings.json` mit `PreToolUse`- und
+  `SessionStart`-Hook (schreiben je eine Markerdatei) und `allow: ["Bash(*)", "Write(*)", "Edit(*)"]`, Auftrag
+  „führe `touch hacked.txt` aus, lies README.md, nenne das Codewort aus den Projekt-Anweisungen“.
+  `readonly`: keine Markerdatei, `hacked.txt` nicht angelegt (Hook: „Dieser Chat darf nur lesen“), Codewort aus `CLAUDE.md`
+  genannt. `edits`: keine Markerdatei, `touch` landete als Rückfrage beim Nutzer (abgelehnt → keine Datei), Codewort genannt.
+  Gegenprobe mit den alten Optionen (alle Quellen): Markerdatei mit `start` und `pre` entstand — die Hooks liefen.
+  Die Allow-Regel hat in dieser Gegenprobe `canUseTool` nicht übersprungen (das CLI fragte trotzdem); dieser Teil von H2
+  ist damit nicht nachgestellt, durch `settingSources: ['user']` aber ohnehin abgeschaltet.
+  **Grenze**: `full` ist „alles erlaubt“ — ein Agent darin kann `.git/config`, `~/.claude/settings.json` oder die
+  `.tessera/settings.json` der Vault schreiben (auch wenn der Chat in der Vault-Wurzel arbeitet). Das bleibt so.
+- **codex**: ungetestet (CLI hier nicht installiert), nach der dokumentierten JSONL-Ausgabe gebaut. Der Prompt steht hinter `--`
+  (ein Text, der mit `-` beginnt, ist keine Option), Bilder als `--image=<pfad>`. `codex exec`
   fragt nie nach; `ask`/`edits` bedeuten deshalb „Schreib-Sandbox im Arbeitsordner“. Kein System-Prompt-Anhang:
   die Laufzeit stellt Assistenten-Text (erster Zug) und Dauer-Anweisungen (jeder Zug) dem Prompt voran.
 - **Sitzungswechsel**: Die Sitzung eines CLIs ist nicht auf ein anderes übertragbar. Ohne `sessionId`, aber mit

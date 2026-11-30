@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ProjectLink } from '@shared/types';
 import { HttpError } from '../errors';
-import { readJson, writeJson } from './fsutil';
+import { corruptText, type Health } from '../health';
+import { readJson, withLock, writeJson } from './fsutil';
 import { dirnameOf, isSameOrBelow, normalizeVaultPath } from './paths';
 
 /** Vault folders linked to a working directory. Stored in `<vault>/.tessera/projects.json`. */
@@ -13,12 +14,19 @@ export class ProjectStore {
   constructor(
     appDir: string,
     private vaultRoot: string,
+    private health?: Health,
   ) {
     this.file = path.join(appDir, 'projects.json');
   }
 
   async load(): Promise<void> {
-    const raw = await readJson<ProjectLink[]>(this.file, []);
+    const raw = await readJson<ProjectLink[]>(this.file, [], {
+      onCorrupt: (backup) =>
+        this.health?.add(
+          'error',
+          corruptText('Projekt-Verknüpfungen (projects.json)', backup, 'Agenten arbeiten bis zur Reparatur im Vault-Ordner statt im verknüpften Arbeitsordner.'),
+        ),
+    });
     this.links = Array.isArray(raw) ? raw.filter((l) => l && typeof l.folder === 'string' && typeof l.workdir === 'string') : [];
   }
 
@@ -81,7 +89,8 @@ export class ProjectStore {
     return path.join(this.vaultRoot, ...dirnameOf(vaultPath).split('/').filter(Boolean));
   }
 
+  /** Writes the links as they are when the write runs, one write after another. */
   private save(): Promise<void> {
-    return writeJson(this.file, this.links);
+    return withLock(this.file, () => writeJson(this.file, this.links));
   }
 }

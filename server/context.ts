@@ -1,5 +1,6 @@
 import { Bus } from './bus';
 import type { Config } from './config';
+import { Health } from './health';
 import { Hub } from './hub';
 import { ProjectStore } from './vault/projects';
 import { SettingsStore } from './vault/settings';
@@ -20,6 +21,8 @@ export interface ServerContext {
   settings: SettingsStore;
   /** Server-internal events (see BusEvents in bus.ts). */
   bus: Bus;
+  /** Notices for the user without an event of their own (GET /api/health). */
+  health: Health;
   /** The only writer of `.chat` files: send, stop, read and mutate chats (server/agents). */
   chats: ChatService;
   /**
@@ -123,12 +126,13 @@ export async function runCloseHandlers(ctx: ServerContext, timeoutMs = CLOSE_TIM
 export async function createContext(config: Config): Promise<ServerContext> {
   const bus = new Bus();
   const hub = new Hub(config.version);
-  const settings = new SettingsStore(config.appDir);
+  const health = new Health();
+  const settings = new SettingsStore(config.appDir, health);
   await settings.load();
-  const projects = new ProjectStore(config.appDir, config.root);
+  const projects = new ProjectStore(config.appDir, config.root, health);
   await projects.load();
-  const vault = new Vault({ root: config.root, appDir: config.appDir, bus, settings: () => settings.get() });
-  const ctx = { config, vault, hub, projects, settings, bus } as ServerContext;
+  const vault = new Vault({ root: config.root, appDir: config.appDir, bus, settings: () => settings.get(), health });
+  const ctx = { config, vault, hub, projects, settings, bus, health } as ServerContext;
   closers.set(ctx, []);
   ctx.onClose = (fn) => void closers.get(ctx)?.push(fn);
   ctx.chats = new ChatRuntime(ctx);

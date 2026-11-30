@@ -166,10 +166,11 @@ export function TerminalPanel({ scope, visible }: { scope: Scope; visible: boole
 
   return (
     <div className="dock-terminal">
-      <div className="dock-termtabs" role="tablist">
+      {/* Plain buttons, not a tablist: each terminal has a close button, which a tab may not contain. */}
+      <div className="dock-termtabs" role="group" aria-label="Terminals">
         {list.map((t) => (
-          <div key={t.id} className="dock-filetab" role="tab" aria-selected={t.id === active}>
-            <button className="dock-filetab-name" onClick={() => setActiveTerm(key, t.id)}>
+          <div key={t.id} className="dock-filetab" data-active={t.id === active || undefined}>
+            <button className="dock-filetab-name" aria-pressed={t.id === active} onClick={() => setActiveTerm(key, t.id)}>
               Terminal {t.n}
             </button>
             <button className="icon-btn sm" aria-label={`Terminal ${t.n} beenden`} title="Beenden" onClick={() => closeTerm(key, t.id)}>

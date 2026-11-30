@@ -58,9 +58,11 @@ export class CodexProvider implements Provider {
     if (turn.permission === 'full') args.push('--dangerously-bypass-approvals-and-sandbox');
     else args.push('--sandbox', turn.permission === 'readonly' ? 'read-only' : 'workspace-write');
     for (const d of turn.addDirs ?? []) args.push('--add-dir', d);
-    for (const a of turn.attachments ?? []) if (a.kind === 'image' && path.isAbsolute(a.path)) args.push('-i', a.path);
-    if (turn.sessionId) args.push('resume', turn.sessionId);
-    args.push(turn.prompt);
+    // `--image=<path>` binds the value (a bare `-i` takes several values); `--` ends the options, so a prompt
+    // or session id starting with "-" is never read as one.
+    for (const a of turn.attachments ?? []) if (a.kind === 'image' && path.isAbsolute(a.path)) args.push(`--image=${a.path}`);
+    if (turn.sessionId) args.push('resume', '--', turn.sessionId, turn.prompt);
+    else args.push('--', turn.prompt);
 
     const child = spawn(cli, args, { cwd: turn.cwd, env: { ...process.env, ...turn.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     const stderr: string[] = [];
@@ -156,6 +158,8 @@ export class CodexProvider implements Provider {
           if (ev.item) onItem(ev.type, ev.item);
           break;
         case 'turn.completed': {
+          // A transient error earlier in the turn (e.g. a retried request) does not fail a completed turn.
+          failure = undefined;
           const u = ev.usage ?? {};
           sink.usage({ inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0, cacheReadTokens: u.cached_input_tokens ?? 0, model: turn.model });
           break;

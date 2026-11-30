@@ -13,6 +13,7 @@ import type {
   VaultInfo,
   AgentAnswer,
   FlowLogEntry,
+  HealthReport,
   FlowStateInfo,
   FlowTemplate,
   FlowWaitingItem,
@@ -121,6 +122,7 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({})))?.error ?? res.statusText);
     return (await res.json()) as VaultEntry;
   },
+  health: () => request<HealthReport>('GET', '/api/health'),
   providers: () => request<ProviderInfo[]>('GET', '/api/providers'),
   activity: () => request<ActivityItem[]>('GET', '/api/activity'),
   chats: {
@@ -135,6 +137,8 @@ export const api = {
     },
     stop: (path: string) => request<object>('POST', '/api/chats/stop', { path }),
     setMeta: (path: string, patch: ChatMetaPatch) => request<ChatFile>('PATCH', '/api/chats/meta', { path, ...patch }),
+    /** Live state from the runtime (includes text not yet written to the file). */
+    get: (path: string) => request<ChatFile>('GET', '/api/chats/get' + q({ path })),
     answer: (path: string, requestId: string, answer: AgentAnswer) => request<object>('POST', '/api/chats/answer', { path, requestId, answer }),
     clear: (path: string) => request<ChatFile>('POST', '/api/chats/clear', { path }),
     broadcast: (paths: string[], text: string) => request<{ sent: string[]; queued: string[] }>('POST', '/api/chats/broadcast', { paths, text }),

@@ -5,7 +5,7 @@ import { useVault } from '../store/vault';
 import { displayName } from '../lib/paths';
 import { toast } from '../ui/overlays';
 import { closeLinkDialog, useShell } from './shell';
-import { useModal } from './useModal';
+import { useModal } from '../ui/useModal';
 
 /** Picks the working folder of a vault folder: path line, subfolder list, "up", "take this one". */
 export function LinkProjectDialog() {

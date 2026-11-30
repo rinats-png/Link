@@ -70,7 +70,7 @@ export function registerShellCommands(): void {
   cmd({ id: 'shell.new.chat', title: 'Neuer Chat', group: 'Neu', keywords: 'agent ki', run: () => void createEntry(activeFolder(), 'chat') });
   cmd({ id: 'shell.new.note', title: 'Neue Notiz', group: 'Neu', run: () => void createEntry(activeFolder(), 'note') });
   cmd({ id: 'shell.new.canvas', title: 'Neue Canvas', group: 'Neu', run: () => void createEntry(activeFolder(), 'canvas') });
-  cmd({ id: 'shell.new.focus', title: 'Neuer Fokus', group: 'Neu', run: () => void createEntry(activeFolder(), 'focus') });
+  // "Neuer Fokus …" (with agents or empty) comes from focus/commands.tsx.
   cmd({ id: 'shell.new.card', title: 'Neue Karte', group: 'Neu', run: () => void createEntry(activeFolder(), 'card') });
   cmd({ id: 'shell.new.web', title: 'Neue Web-Seite', group: 'Neu', run: () => void createEntry(activeFolder(), 'web') });
   cmd({ id: 'shell.new.folder', title: 'Neuer Ordner', group: 'Neu', run: () => void createEntry(activeFolder(), 'folder') });

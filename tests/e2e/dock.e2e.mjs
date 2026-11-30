@@ -157,7 +157,7 @@ try {
   await page.locator('.cm-flash').waitFor({ timeout: 3000 });
   assert.match(await page.locator('.cm-flash').innerText(), /console\.log/);
   assert.equal(await page.locator('.dock-filetab').count(), 2, 'second file tab');
-  await page.locator('.dock-filetab[aria-selected=true] .icon-btn').click();
+  await page.locator('.dock-filetab[data-active] .icon-btn').click();
   await page.locator('.cm-content', { hasText: 'Schon wieder' }).waitFor();
   // search in file
   await page.locator('.cm-content').click();

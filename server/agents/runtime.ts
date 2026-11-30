@@ -16,8 +16,10 @@ import {
   type TurnUsage,
 } from '@shared/types';
 import { placeNode, PLACE_GAP } from '../cards';
+import { WorktreeRegistry } from '../changes/worktree';
 import type { ChatService, QueuedItem, SendOptions, ServerContext, TurnHooks, TurnInfo } from '../context';
 import { HttpError } from '../errors';
+import { corruptText } from '../health';
 import { readJson, writeJson } from '../vault/fsutil';
 import { dirnameOf, displayName, isSameOrBelow, joinVault, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
@@ -35,6 +37,34 @@ const FLUSH_MS = 1000;
 const RECENT_MAX = 20;
 const HISTORY_MAX = 24;
 const STOP_GRACE_MS = 5000;
+const FINAL_WRITE_TRIES = 3;
+const FINAL_WRITE_RETRY_MS = 300;
+/** After a start, chats with a waiting queue go on: first after this delay, then one chat after another. */
+const RESUME_DELAY_MS = 1000;
+const RESUME_GAP_MS = 300;
+const DEFAULT_TURN_IDLE_MS = 15 * 60_000;
+/** While a step is open (e.g. a long shell command without output) the idle limit is this many times longer. */
+const OPEN_STEP_FACTOR = 4;
+
+/** Idle limit of a turn: TESSERA_TURN_IDLE_MS (tests use small values), else 15 minutes. */
+function turnIdleMs(): number {
+  const v = Number(process.env.TESSERA_TURN_IDLE_MS);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_TURN_IDLE_MS;
+}
+
+function durationText(ms: number): string {
+  if (ms >= 60_000) {
+    const min = Math.round(ms / 60_000);
+    return `${min} ${min === 1 ? 'Minute' : 'Minuten'}`;
+  }
+  const sec = Math.max(1, Math.round(ms / 1000));
+  return `${sec} ${sec === 1 ? 'Sekunde' : 'Sekunden'}`;
+}
+
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Thrown inside startTurn when the queued item was removed by someone else in the meantime. */
+class QueueItemGone extends Error {}
 export const SLOT_WAIT_LABEL = 'wartet auf einen freien Platz';
 export const RESTART_ERROR = 'Beim Neustart unterbrochen';
 /** Where the options of queued messages live, so they survive a restart (`.chat` keeps only id, text, at). */
@@ -68,6 +98,12 @@ interface Run {
   handle?: { stop(): void };
   /** Ends the provider wait (used when a stopped provider does not finish on its own). */
   forceEnd?: () => void;
+  /** Re-arms the idle watchdog (every sign of life of the provider; pauses while asks are open). */
+  alive?: () => void;
+  /** Set when the watchdog stopped the turn: it ends as an error with this text. */
+  idleError?: string;
+  /** finalize ran (it must run once only). */
+  finalized?: boolean;
   asks: Map<string, PendingAsk>;
   flushTimer?: NodeJS.Timeout;
 }
@@ -134,15 +170,24 @@ export class ChatRuntime implements ChatService {
   private recentLoaded?: Promise<void>;
   private activityTimer?: NodeJS.Timeout;
   private recentFile: string;
+  private worktrees: WorktreeRegistry;
 
   constructor(private ctx: ServerContext) {
     this.recentFile = path.join(ctx.config.appDir, 'activity.json');
+    this.worktrees = new WorktreeRegistry(ctx.config.appDir);
     this.queueFile = path.join(ctx.config.appDir, QUEUE_OPTIONS_FILE);
-    this.queueLoaded = readJson<StoredQueueOpts>(this.queueFile, {})
+    this.queueLoaded = readJson<StoredQueueOpts>(this.queueFile, {}, {
+      onCorrupt: (backup) =>
+        ctx.health.add('warn', corruptText('Optionen eingereihter Nachrichten (chat-queue.json)', backup, 'Eingereihte Nachrichten laufen nach einem Neustart nicht von selbst weiter.')),
+    })
       .then((stored) => {
         for (const [id, v] of Object.entries(stored ?? {})) if (v && typeof v.path === 'string' && v.opts) this.queueOpts.set(id, v);
       })
       .catch((err) => console.error('[agents] reading queue options failed:', err));
+    void this.queueLoaded.then(() => {
+      if (this.closing) return;
+      setTimeout(() => void this.resumeQueues().catch((err) => console.error('[agents] resuming queues failed:', err)), RESUME_DELAY_MS).unref();
+    });
     for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir }), new CodexProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
       this.providers.set(p.id, p);
     }
@@ -202,6 +247,13 @@ export class ChatRuntime implements ChatService {
   /** Reads from disk and repairs turns that were cut off by a restart. Call inside the lock. */
   private async readRepaired(p: string): Promise<ChatFile> {
     const chat = await this.readDisk(p);
+    // `worktree` in the file is display only; the trusted record is <appDir>/worktrees.json.
+    const wt = await this.worktrees.get(chat.id);
+    const wtFix = JSON.stringify(wt ?? null) !== JSON.stringify(chat.worktree ?? null);
+    if (wtFix) {
+      if (wt) chat.worktree = wt;
+      else delete chat.worktree;
+    }
     const current = this.runs.get(p)?.messageId;
     const stale = chat.messages.filter((m) => m.role === 'assistant' && isOpen(m.status) && m.id !== current);
     if (stale.length) {
@@ -214,8 +266,8 @@ export class ChatRuntime implements ChatService {
       }
       if (!current) chat.pending = [];
       chat.updatedAt = now;
-      await this.writeDisk(p, chat);
     }
+    if (stale.length || wtFix) await this.writeDisk(p, chat);
     return chat;
   }
 
@@ -232,8 +284,14 @@ export class ChatRuntime implements ChatService {
       const cur = this.live.get(p) ?? (await this.readRepaired(p));
       const next = mutate(cur) ?? cur;
       next.updatedAt = Date.now();
-      if (this.runs.has(p) && !this.runs.get(p)!.finished) this.live.set(p, next);
-      if (!this.runs.get(p)?.deleted) await this.writeDisk(p, next);
+      const run = this.runs.get(p);
+      const running = !!run && !run.finished;
+      if (running) this.live.set(p, next);
+      if (!run?.deleted) {
+        await this.writeDisk(p, next);
+        // A chat kept in memory after a failed final write is on disk again.
+        if (!running) this.live.delete(p);
+      }
       const out = clone(next);
       this.ctx.hub.broadcast({ type: 'chat.updated', path: p, chat: out });
       return out;
@@ -247,7 +305,7 @@ export class ChatRuntime implements ChatService {
   }
 
   private async workdirOf(p: string, chat: ChatFile | null): Promise<string> {
-    const wt = chat?.worktree?.path;
+    const wt = (await this.worktrees.get(chat?.id))?.path;
     if (wt && (await fs.stat(wt).catch(() => null))?.isDirectory()) return wt;
     return this.ctx.projects.workdirFor(p);
   }
@@ -305,6 +363,11 @@ export class ChatRuntime implements ChatService {
       if (opts.via) user.via = opts.via;
       const assistant: ChatMessage = { id: run.messageId, role: 'assistant', text: '', steps: [], status: 'working', startedAt: Date.now() };
       await this.update(p, (c) => {
+        // A queued message leaves the queue in the same write that starts it: it is never lost in between.
+        if (queueId) {
+          if (!c.queue?.some((q) => q.id === queueId)) throw new QueueItemGone();
+          c.queue = c.queue.filter((q) => q.id !== queueId);
+        }
         if (opts.fresh) {
           c.clearedAt = c.messages.length;
           delete c.sessionId;
@@ -319,7 +382,7 @@ export class ChatRuntime implements ChatService {
     }
     this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status: 'working', messageId: run.messageId });
     this.activitySoon();
-    void this.execute(run);
+    this.execute(run).catch((err) => console.error('[agents] turn failed unexpectedly:', err));
     return { messageId: run.messageId };
   }
 
@@ -366,119 +429,164 @@ export class ChatRuntime implements ChatService {
     let error: string | undefined;
     let usage: TurnUsage | undefined;
     try {
-      await this.acquireSlot(run);
-      if (run.stopped) return await this.finalize(run, undefined, undefined);
-      const chat = this.live.get(run.path);
-      if (!chat) throw new Error('Chat nicht geladen');
-      run.workdir = await this.workdirOf(run.path, chat);
-      run.provider = chat.provider;
-      this.ctx.bus.emit('chat.started', { path: run.path, messageId: run.messageId, workdir: run.workdir, ...this.marks(run) });
-
-      const provider = this.providers.get(chat.provider);
-      if (!provider) throw new Error(`Unbekannte KI „${chat.provider}“`);
-      const info = await provider.info();
-      if (!info.available) throw new Error(info.hint ?? `${info.name} ist auf diesem Rechner nicht verfügbar`);
-
-      let model = run.opts.model ?? chat.model;
-      if (!model || model === 'default') model = undefined;
-      if (model === 'auto') {
-        const settings = this.ctx.settings.get();
-        const r = routeModel(run.text, settings.routing ?? DEFAULT_SETTINGS.routing, { attachments: run.opts.attachments });
-        model = r.model;
-        run.routed = r.model;
-        const now = Date.now();
-        this.addStep(run, { id: nanoid(10), kind: 'other', label: `Modell: ${r.model} · automatisch gewählt`, detail: r.reasons.join(' · ') || 'normale Aufgabe', ok: true, at: now, endedAt: now });
-      }
-      run.model = model;
-
-      const info0 = this.turnInfo(run, chat);
-      const extra: string[] = [];
-      for (const h of this.hooks) {
-        if (!h.context) continue;
-        try {
-          const r = await h.context(info0);
-          if (typeof r === 'string' && r.trim()) extra.push(r.trim());
-        } catch (err) {
-          console.error('[agents] onTurn.context failed:', err);
-        }
-      }
-      const { prompt, systemAppend, addDirs, attachments } = this.buildPrompt(run, chat, provider, extra);
-      for (const h of this.hooks) {
-        if (!h.before) continue;
-        try {
-          await h.before(info0);
-        } catch (err) {
-          console.error('[agents] onTurn.before failed:', err);
-        }
-      }
-      if (run.stopped) return await this.finalize(run, undefined, undefined);
-
-      const { config } = this.ctx;
-      const host = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host;
-      const input: TurnInput = {
-        cwd: run.workdir,
-        prompt,
-        text: run.text,
-        sessionId: chat.sessionId,
-        model,
-        effort: chat.effort,
-        permission: chat.permission ?? 'edits',
-        systemAppend,
-        addDirs,
-        attachments,
-        chatPath: run.path,
-        env: {
-          TESSERA_URL: `http://${host}:${config.port}`,
-          TESSERA_CHAT: run.path,
-          TESSERA_VAULT: config.root,
-          TESSERA_CTL: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
-        },
-      };
-      await fs.mkdir(run.workdir, { recursive: true }).catch(() => {});
-
-      error = await new Promise<string | undefined>((resolve) => {
-        let ended = false;
-        const end = (e?: string) => {
-          if (ended) return;
-          ended = true;
-          resolve(e);
-        };
-        run.forceEnd = () => end();
-        const sink: TurnSink = {
-          text: (d) => {
-            const m = this.msg(run);
-            if (!m || ended || !d) return;
-            m.text += d;
-            this.ctx.hub.broadcast({ type: 'chat.delta', path: run.path, messageId: run.messageId, text: d });
-            this.dirty(run);
-          },
-          step: (s) => !ended && this.addStep(run, s),
-          stepUpdate: (s) => !ended && this.updateStep(run, s),
-          session: (id) => {
-            const c = this.live.get(run.path);
-            if (c && c.sessionId !== id) {
-              c.sessionId = id;
-              this.dirty(run);
-            }
-          },
-          usage: (u) => {
-            usage = { ...u, model: u.model ?? run.routed ?? run.model };
-          },
-          ask: (req) => this.ask(run, req),
-          done: () => end(),
-          error: (msg) => end(msg || 'Unbekannter Fehler'),
-        };
-        try {
-          run.handle = provider.run(input, sink);
-        } catch (err) {
-          end(err instanceof Error ? err.message : String(err));
-        }
-        if (run.stopped) this.stopRun(run);
-      });
+      error = await this.runTurn(run, (u) => (usage = u));
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      error = errText(err);
     }
     await this.finalize(run, error, usage);
+  }
+
+  /** Runs the provider for one turn; resolves with its error (undefined = success or stopped). */
+  private async runTurn(run: Run, setUsage: (u: TurnUsage) => void): Promise<string | undefined> {
+    await this.acquireSlot(run);
+    if (run.stopped) return undefined;
+    const chat = this.live.get(run.path);
+    if (!chat) throw new Error('Chat nicht geladen');
+    run.workdir = await this.workdirOf(run.path, chat);
+    run.provider = chat.provider;
+    this.ctx.bus.emit('chat.started', { path: run.path, messageId: run.messageId, workdir: run.workdir, ...this.marks(run) });
+
+    const provider = this.providers.get(chat.provider);
+    if (!provider) throw new Error(`Unbekannte KI „${chat.provider}“`);
+    const info = await provider.info();
+    if (!info.available) throw new Error(info.hint ?? `${info.name} ist auf diesem Rechner nicht verfügbar`);
+
+    let model = run.opts.model ?? chat.model;
+    if (!model || model === 'default') model = undefined;
+    if (model === 'auto') {
+      const settings = this.ctx.settings.get();
+      const r = routeModel(run.text, settings.routing ?? DEFAULT_SETTINGS.routing, { attachments: run.opts.attachments });
+      model = r.model;
+      run.routed = r.model;
+      const now = Date.now();
+      this.addStep(run, { id: nanoid(10), kind: 'other', label: `Modell: ${r.model} · automatisch gewählt`, detail: r.reasons.join(' · ') || 'normale Aufgabe', ok: true, at: now, endedAt: now });
+    }
+    run.model = model;
+
+    // A failing hook never fails the turn, but the chat says so (the agent may lack its brief or a shadow copy).
+    const failedStep = (label: string, err: unknown) => {
+      console.error(`[agents] ${label}:`, err);
+      const now = Date.now();
+      this.addStep(run, { id: nanoid(10), kind: 'other', label: `${label}: ${truncate(errText(err), 200)}`, ok: false, at: now, endedAt: now });
+    };
+    const info0 = this.turnInfo(run, chat);
+    const extra: string[] = [];
+    for (const h of this.hooks) {
+      if (!h.context) continue;
+      try {
+        const r = await h.context(info0);
+        if (typeof r === 'string' && r.trim()) extra.push(r.trim());
+      } catch (err) {
+        failedStep('Kontext konnte nicht geladen werden', err);
+      }
+    }
+    const { prompt, systemAppend, addDirs, attachments } = this.buildPrompt(run, chat, provider, extra);
+    for (const h of this.hooks) {
+      if (!h.before) continue;
+      try {
+        await h.before(info0);
+      } catch (err) {
+        failedStep('Vorbereitung des Zugs fehlgeschlagen', err);
+      }
+    }
+    if (run.stopped) return undefined;
+
+    const { config } = this.ctx;
+    const host = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host;
+    const input: TurnInput = {
+      cwd: run.workdir,
+      prompt,
+      text: run.text,
+      sessionId: chat.sessionId,
+      model,
+      effort: chat.effort,
+      permission: chat.permission ?? 'edits',
+      systemAppend,
+      addDirs,
+      attachments,
+      chatPath: run.path,
+      env: {
+        TESSERA_URL: `http://${host}:${config.port}`,
+        TESSERA_CHAT: run.path,
+        TESSERA_VAULT: config.root,
+        TESSERA_CTL: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
+      },
+    };
+    await fs.mkdir(run.workdir, { recursive: true }).catch(() => {});
+
+    return new Promise<string | undefined>((resolve) => {
+      let ended = false;
+      let idleTimer: NodeJS.Timeout | undefined;
+      const end = (e?: string) => {
+        if (ended) return;
+        ended = true;
+        clearTimeout(idleTimer);
+        run.alive = undefined;
+        resolve(e);
+      };
+      // Watchdog: a provider that gives no sign of life is stopped; paused while the user is asked something.
+      const limit = turnIdleMs();
+      run.alive = () => {
+        clearTimeout(idleTimer);
+        if (ended || run.asks.size) return;
+        const open = this.msg(run)?.steps?.some((st) => !st.endedAt);
+        const ms = open ? limit * OPEN_STEP_FACTOR : limit;
+        idleTimer = setTimeout(() => {
+          run.idleError = `Keine Aktivität seit ${durationText(ms)} – gestoppt.`;
+          this.stopRun(run);
+          end(run.idleError);
+        }, ms);
+        idleTimer.unref?.();
+      };
+      run.forceEnd = () => {
+        if (ended) return;
+        // The provider did not finish after stop: try once more and end the turn anyway.
+        try {
+          run.handle?.stop();
+        } catch {}
+        const now = Date.now();
+        this.addStep(run, { id: nanoid(10), kind: 'other', label: 'Der Agent hat auf Stopp nicht reagiert – Zug beendet', ok: false, at: now, endedAt: now });
+        end();
+      };
+      const sink: TurnSink = {
+        text: (d) => {
+          const m = this.msg(run);
+          if (!m || ended || !d) return;
+          m.text += d;
+          this.ctx.hub.broadcast({ type: 'chat.delta', path: run.path, messageId: run.messageId, text: d });
+          this.dirty(run);
+          run.alive?.();
+        },
+        step: (st) => {
+          if (ended) return;
+          this.addStep(run, st);
+          run.alive?.();
+        },
+        stepUpdate: (st) => {
+          if (ended) return;
+          this.updateStep(run, st);
+          run.alive?.();
+        },
+        session: (id) => {
+          const c = this.live.get(run.path);
+          if (c && c.sessionId !== id) {
+            c.sessionId = id;
+            this.dirty(run);
+          }
+        },
+        usage: (u) => setUsage({ ...u, model: u.model ?? run.routed ?? run.model }),
+        ask: (req) => this.ask(run, req),
+        done: () => end(),
+        error: (msg) => end(msg || 'Unbekannter Fehler'),
+      };
+      try {
+        run.handle = provider.run(input, sink);
+      } catch (err) {
+        end(errText(err));
+      }
+      run.alive?.();
+      if (run.stopped) this.stopRun(run);
+    });
   }
 
   private buildPrompt(run: Run, chat: ChatFile, provider: Provider, extra: string[] = []) {
@@ -544,6 +652,7 @@ export class ChatRuntime implements ChatService {
     if (run.stopped || run.finished) return denial;
     const request: AgentRequest = { ...req, id: nanoid(10), at: Date.now() } as AgentRequest;
     const answer = new Promise<AgentAnswer>((resolve) => run.asks.set(request.id, { request, resolve }));
+    run.alive?.();
     await this.update(run.path, (c) => {
       (c.pending ??= []).push(request);
       const m = c.messages.find((x) => x.id === run.messageId);
@@ -574,6 +683,7 @@ export class ChatRuntime implements ChatService {
       this.addStep(run, { id: nanoid(10), kind: 'other', label: d.label, ...(d.detail ? { detail: d.detail } : {}), ok: d.ok, at: now, endedAt: now });
     }
     this.activitySoon();
+    run.alive?.();
     pending.resolve(answer);
   }
 
@@ -669,67 +779,91 @@ export class ChatRuntime implements ChatService {
   // ───────────── end of turn ─────────────
 
   private async finalize(run: Run, error: string | undefined, usage: TurnUsage | undefined): Promise<void> {
+    if (run.finalized) return;
+    run.finalized = true;
     if (run.flushTimer) clearTimeout(run.flushTimer);
     run.flushTimer = undefined;
+    run.alive = undefined;
     this.releaseSlot(run);
-    const status: RunStatus = run.stopped ? 'stopped' : error ? 'error' : 'done';
+    if (run.idleError) error = run.idleError;
+    let status: RunStatus = run.idleError ? 'error' : run.stopped ? 'stopped' : error ? 'error' : 'done';
+    // A failed turn keeps its error; a turn stopped by a shutdown is marked like one cut off by a restart.
+    let msgError = run.shutdown ? RESTART_ERROR : status === 'error' ? error : undefined;
     const m = this.msg(run);
     const text = m?.text ?? '';
     const chat = this.live.get(run.path);
+    let final: ChatFile | undefined;
+    let keepLive = false;
 
-    let extra: Partial<ChatMessage> = {};
-    if (chat && run.workdir) {
-      const info = { ...this.turnInfo(run, chat), status, text };
-      for (const h of this.hooks) {
-        if (!h.after) continue;
-        try {
-          const r = await h.after(info);
-          if (r && typeof r === 'object') extra = { ...extra, ...r };
-        } catch (err) {
-          console.error('[agents] onTurn.after failed:', err);
+    try {
+      let extra: Partial<ChatMessage> = {};
+      if (chat && run.workdir) {
+        const info = { ...this.turnInfo(run, chat), status, text };
+        for (const h of this.hooks) {
+          if (!h.after) continue;
+          try {
+            const r = await h.after(info);
+            if (r && typeof r === 'object') extra = { ...extra, ...r };
+          } catch (err) {
+            console.error('[agents] onTurn.after failed:', err);
+          }
         }
       }
+
+      const apply = (c: ChatFile) => {
+        const msg = c.messages.find((x) => x.id === run.messageId);
+        if (msg) {
+          const now = Date.now();
+          Object.assign(msg, extra);
+          msg.status = status;
+          msg.endedAt ??= now;
+          if (msgError) msg.error = msgError;
+          if (usage) msg.usage = usage;
+          for (const st of msg.steps ?? []) st.endedAt ??= now;
+        }
+        c.pending = [];
+      };
+      if (!run.deleted) {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            final = await this.update(run.path, apply);
+            break;
+          } catch (err) {
+            if (attempt < FINAL_WRITE_TRIES) {
+              await new Promise((r) => setTimeout(r, FINAL_WRITE_RETRY_MS * attempt));
+              continue;
+            }
+            console.error('[agents] final write failed:', err);
+            // The answer stays in memory (reads serve it, the next successful write persists it).
+            status = 'error';
+            msgError = `Die Antwort konnte nicht gespeichert werden: ${errText(err)}`;
+            error = msgError;
+            const live = this.live.get(run.path);
+            if (live) apply(live);
+            keepLive = !!live;
+            break;
+          }
+        }
+      }
+      // Before the run is released: whoever waits for "not busy" may delete the vault right after.
+      const last = final ?? (keepLive ? this.live.get(run.path) : undefined);
+      if (last && !run.deleted) {
+        const fm = last.messages.find((x) => x.id === run.messageId);
+        try {
+          await this.remember({ path: run.path, name: displayName(run.path, false), provider: last.provider, status, since: fm?.endedAt ?? Date.now(), line: lineFor(fm) });
+        } catch (err) {
+          console.error('[agents] activity index:', err);
+        }
+      }
+    } catch (err) {
+      console.error('[agents] finishing the turn failed:', err);
     }
 
-    // A failed turn keeps its error; a turn stopped by a shutdown is marked like one cut off by a restart.
-    const msgError = run.shutdown ? RESTART_ERROR : error && !run.stopped ? error : undefined;
-    let final: ChatFile | undefined;
-    if (!run.deleted) {
-      try {
-        final = await this.update(run.path, (c) => {
-          const msg = c.messages.find((x) => x.id === run.messageId);
-          if (msg) {
-            const now = Date.now();
-            Object.assign(msg, extra);
-            msg.status = status;
-            msg.endedAt = now;
-            if (msgError) msg.error = msgError;
-            if (usage) msg.usage = usage;
-            for (const s of msg.steps ?? []) s.endedAt ??= now;
-          }
-          c.pending = [];
-        });
-      } catch (err) {
-        console.error('[agents] final write failed:', err);
-      }
-    }
-    // Before the run is released: whoever waits for "not busy" may delete the vault right after.
-    if (final && !run.deleted) {
-      const fm = final.messages.find((x) => x.id === run.messageId);
-      await this.remember({
-        path: run.path,
-        name: displayName(run.path, false),
-        provider: final.provider,
-        status,
-        since: fm?.endedAt ?? Date.now(),
-        line: lineFor(fm),
-      });
-    }
     run.finished = true;
-    this.live.delete(run.path);
+    if (!keepLive) this.live.delete(run.path);
     this.runs.delete(run.path);
 
-    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status, messageId: run.messageId, ...(error && !run.stopped ? { error } : {}) });
+    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status, messageId: run.messageId, ...(status === 'error' && error ? { error } : {}) });
     this.ctx.bus.emit('chat.finished', {
       path: run.path,
       messageId: run.messageId,
@@ -743,22 +877,50 @@ export class ChatRuntime implements ChatService {
     this.activitySoon();
 
     // Queued messages go out one after another, also after a stop (stop ends only the running turn).
-    if (final && !this.closing && final.queue?.length && !this.runs.has(run.path)) {
-      const next = final.queue[0];
-      try {
-        await this.queueLoaded;
-        await this.update(run.path, (c) => {
-          c.queue = (c.queue ?? []).filter((q) => q.id !== next.id);
-        });
-        const opts = this.queueOpts.get(next.id)?.opts ?? {};
-        this.queueOpts.delete(next.id);
-        this.pruneQueueOpts(run.path, final.queue.map((q) => q.id));
-        this.saveQueueOpts();
-        if (!this.runs.has(run.path)) await this.startTurn(run.path, next.text, opts, next.id);
-        else await this.send(run.path, next.text, opts);
-      } catch (err) {
-        console.error('[agents] sending queued message failed:', err);
-      }
+    const base = final ?? (keepLive ? this.live.get(run.path) : undefined);
+    if (base && !this.closing && base.queue?.length && !this.runs.has(run.path)) {
+      await this.queueLoaded;
+      this.pruneQueueOpts(run.path, base.queue.map((q) => q.id));
+      this.saveQueueOpts();
+      await this.startQueued(run.path, base.queue[0]);
+    }
+  }
+
+  /**
+   * Starts a queued message. The item leaves the queue only together with the start; if starting fails
+   * it stays queued and the chat shows the error.
+   */
+  private async startQueued(p: string, next: { id: string; text: string }): Promise<void> {
+    await this.queueLoaded;
+    if (this.closing || this.runs.has(p)) return; // a turn that started meanwhile takes the queue along when it ends
+    const opts = this.queueOpts.get(next.id)?.opts ?? {};
+    try {
+      await this.startTurn(p, next.text, opts, next.id);
+    } catch (err) {
+      if (err instanceof QueueItemGone) return;
+      console.error('[agents] sending queued message failed:', err);
+      this.ctx.hub.broadcast({ type: 'chat.status', path: p, status: 'error', error: `Eingereihte Nachricht konnte nicht starten: ${errText(err)}` });
+      return;
+    }
+    if (this.queueOpts.delete(next.id)) this.saveQueueOpts();
+  }
+
+  /**
+   * After a start nothing runs, so waiting queues would not move. Per chat the first item goes out, one chat
+   * after another. Items carrying a sender's tag are left to that sender (the flow engine resends its own),
+   * items without stored options (lost) stay queued.
+   */
+  private async resumeQueues(): Promise<void> {
+    for (const p of await this.ctx.vault.listFiles((f) => f.endsWith('.chat'))) {
+      if (this.closing) return;
+      if (this.runs.has(p)) continue;
+      const chat = await this.read(p).catch(() => null);
+      const first = chat?.queue?.[0];
+      if (!first || this.runs.has(p)) continue;
+      const stored = this.queueOpts.get(first.id);
+      if (!stored || stored.opts.tag !== undefined) continue;
+      await this.startQueued(p, first);
+      await new Promise((r) => setTimeout(r, RESUME_GAP_MS));
     }
   }
 
@@ -833,7 +995,7 @@ export class ChatRuntime implements ChatService {
 
   private loadRecent(): Promise<void> {
     this.recentLoaded ??= (async () => {
-      const stored = await readJson<RecentItem[] | null>(this.recentFile, null);
+      const stored = await readJson<RecentItem[] | null>(this.recentFile, null); // broken: set aside and rebuilt below
       if (Array.isArray(stored)) {
         this.recent = stored.filter((r) => r && typeof r.path === 'string');
         return;
@@ -849,7 +1011,11 @@ export class ChatRuntime implements ChatService {
       }
       this.recent = items.sort((a, b) => b.since - a.since).slice(0, RECENT_MAX);
       await writeJson(this.recentFile, this.recent).catch(() => {});
-    })();
+    })().catch((err) => {
+      // Do not cache the failure: the next call tries again.
+      this.recentLoaded = undefined;
+      throw err;
+    });
     return this.recentLoaded;
   }
 
@@ -958,21 +1124,25 @@ export class ChatRuntime implements ChatService {
     const canvases: string[] = [];
     for (const c of await vault.listFiles((f) => f.endsWith('.canvas'))) {
       try {
-        const canvas = JSON.parse((await vault.readFile(c)).content) as CanvasFile;
-        const node = canvas.nodes?.find((n) => n.type === 'file' && n.file === chatPath);
-        if (!node) continue;
-        // Right of the chat; further down while that spot is taken.
-        const [w, h] = [480, 380];
-        const x = node.x + node.width + PLACE_GAP;
-        let y = node.y;
-        for (let i = 0; i < 50; i++) {
-          const hit = canvas.nodes.find((n) => n.type !== 'group' && x < n.x + n.width && x + w > n.x && y < n.y + n.height && y + h > n.y);
-          if (!hit) break;
-          y = hit.y + hit.height + PLACE_GAP;
-        }
-        placeNode(canvas, file, { x, y, width: w, height: h });
-        await vault.writeFile(c, JSON.stringify(canvas, null, 2) + '\n');
-        canvases.push(c);
+        let placed = false;
+        await vault.withLock(c, async () => {
+          const canvas = JSON.parse((await vault.readFile(c)).content) as CanvasFile;
+          const node = canvas.nodes?.find((n) => n.type === 'file' && n.file === chatPath);
+          if (!node) return;
+          // Right of the chat; further down while that spot is taken.
+          const [w, h] = [480, 380];
+          const x = node.x + node.width + PLACE_GAP;
+          let y = node.y;
+          for (let i = 0; i < 50; i++) {
+            const hit = canvas.nodes.find((n) => n.type !== 'group' && x < n.x + n.width && x + w > n.x && y < n.y + n.height && y + h > n.y);
+            if (!hit) break;
+            y = hit.y + hit.height + PLACE_GAP;
+          }
+          placeNode(canvas, file, { x, y, width: w, height: h });
+          await vault.writeUnlocked(c, JSON.stringify(canvas, null, 2) + '\n');
+          placed = true;
+        });
+        if (placed) canvases.push(c);
       } catch (err) {
         console.error('[agents] placing card failed:', err);
       }

@@ -141,7 +141,7 @@
 .note-editor .cm-link:hover {
   cursor: text;
 }
-.note-view.mod-down .cm-link:hover {
+.mod-down .note-view .cm-link:hover {
   cursor: pointer;
 }
 .note-editor .cm-quote {

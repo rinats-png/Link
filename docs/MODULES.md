@@ -110,3 +110,9 @@ Provider-Adapter, Rechte-Abbildung und Positivliste lesender Befehle: `docs/PROV
 `server/security.ts`: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite oder von lokalen
 Werkzeugen an (Host-, Origin- und Sec-Fetch-Site-Prüfung). Neue Routen unter `/api` sind automatisch geschützt;
 neue `upgrade`-Listener ebenfalls (`guardUpgrades`). Für den Fernzugriff: `setRemoteAccess(true)`.
+Gemeinsame Regeln (nicht nachbauen): `server/secrets.ts` (`isSecretPath`: welche Dateien Geheimnisse sein können —
+Projektdateien, Suche, Schattenkopien, Diffs, Agentenrechte), `server/agents/permissions.ts` (`toolDecision`, `commandDecision`),
+`SAFE_GIT_CONFIG`/`SAFE_GIT_ENV` in `server/changes/git.ts` (jeder eigene Git-Aufruf in einem Nutzer-Repo),
+`<vault>/.tessera/worktrees.json` (`WorktreeRegistry`, einzige Quelle für eigene Kopien; `chat.worktree` ist nur Anzeige),
+`web/src/lib/urls.ts` (`safeHttpUrl`, `embeddable`, `openExternal`: jede Adresse aus Dateiinhalt, bevor sie in `src`/`href`/`window.open` landet).
+Header: App-Seiten und `/api` mit `frame-ancestors 'none'`, `/vault-raw/*.html` mit `CARD_CSP` (kein Netz).

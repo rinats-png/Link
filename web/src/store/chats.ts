@@ -91,8 +91,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       if (cur && (cur.chat || cur.loading) && !force) return;
       patch(path, (c) => ({ ...c, loading: true }));
       try {
-        const { content } = await api.vault.read(path);
-        const chat = JSON.parse(content) as ChatFile;
+        const chat = await fetchChat(path);
         patch(path, (c) => ({ ...c, chat, status: deriveStatus(chat, c.status), loading: false, error: undefined }));
       } catch (err) {
         patch(path, (c) => ({ ...c, loading: false, error: (err as Error).message }));
@@ -178,6 +177,21 @@ export const useChats = create<ChatsState>()((set, get) => {
     },
   };
 });
+
+/**
+ * The chat as the server holds it right now, including text and steps not yet written to the file
+ * (GET /api/chats/get; falls back to the file for servers without that route).
+ */
+export async function fetchChat(path: string): Promise<ChatFile> {
+  const res = await fetch(`/api/chats/get?path=${encodeURIComponent(path)}`);
+  if (res.ok) return (await res.json()) as ChatFile;
+  if (res.status !== 404) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `HTTP ${res.status}`);
+  }
+  const { content } = await api.vault.read(path);
+  return JSON.parse(content) as ChatFile;
+}
 
 function setChanges(path: string, messageId: string, changes: TurnChanges) {
   useChats.setState((s) => {

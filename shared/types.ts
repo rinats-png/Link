@@ -117,6 +117,8 @@ export interface TurnChanges {
   files: FileChange[];
   /** true, nachdem der Zug rückgängig gemacht wurde (Redo möglich). */
   undone?: boolean;
+  /** Warum der Zug keine Schattenkopie hat, z. B. „Ordner zu groß für eine Schattenkopie“, „Git nicht gefunden“. */
+  skipped?: string;
 }
 
 export interface Attachment {
@@ -465,6 +467,8 @@ export type CardResponse =
 // ───────────────────────────── Erweiterungen (Runde 2) ─────────────────────────────
 //
 // Chats
+//   GET    /api/chats/get?path=            → ChatFile                              (Live-Stand aus der Laufzeit, inkl. noch nicht geschriebenem Text)
+//   GET    /api/health                     → HealthReport
 //   POST   /api/chats/answer               { path, requestId, answer: AgentAnswer } → {}
 //   POST   /api/chats/clear                { path } → ChatFile                     (neues Gespräch im selben Chat)
 //   POST   /api/chats/broadcast            { paths: string[], text } → { sent: string[], queued: string[] }
@@ -596,6 +600,12 @@ export interface Schedule {
   every?: { unit: 'minutes' | 'hours' | 'days'; n: number };
   /** Bei wiederkehrenden: erster Termin (ms). Ohne Angabe: jetzt + Intervall. So geht „täglich um 9:00“. */
   startAt?: number;
+  /** Grund des letzten Fehlschlags (bis zum nächsten Erfolg). */
+  lastError?: string;
+  /** Fehlversuche für den aktuellen Termin. */
+  failures?: number;
+  /** Nächster Versuch nach einem Fehlschlag. */
+  retryAt?: number;
   nextAt: number;
 }
 
@@ -662,6 +672,19 @@ export interface FsList {
 }
 
 export type SendResult = { messageId: string } | { queued: true; id: string };
+
+/** Dinge, die der Nutzer wissen sollte: gesicherte kaputte Dateien, ausgefallene Datei-Überwachung … */
+export interface HealthNotice {
+  id: string;
+  level: 'warn' | 'error';
+  text: string;
+  at: number;
+}
+
+export interface HealthReport {
+  ok: boolean;
+  notices: HealthNotice[];
+}
 
 export interface TrashItem {
   trashId: string;

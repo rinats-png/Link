@@ -6,11 +6,14 @@ import { customAlphabet } from 'nanoid';
 import type { CanvasFile, CanvasFileNode, EntryKind } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
-import { readJson, writeJson } from '../vault/fsutil';
+import { corruptText } from '../health';
+import { readJson, withLock, writeJson } from '../vault/fsutil';
 import { kindOfPath, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
 
 const nodeId = customAlphabet('0123456789abcdef', 16);
+/** Largest stored data of one card (JSON). */
+export const MAX_CARD_DATA_BYTES = 1024 * 1024;
 
 /** Default node size per kind when `place` gets no width/height. */
 export const DEFAULT_NODE_SIZE: Partial<Record<EntryKind, [number, number]>> = {
@@ -71,20 +74,53 @@ interface CardDataRecord {
   data: unknown;
 }
 
+/** Reads the card data record; a broken one is set aside and reported, then reads as empty. */
+async function readCardData(ctx: ServerContext, file: string, cardPath?: string): Promise<CardDataRecord | null> {
+  return readJson<CardDataRecord | null>(file, null, {
+    onCorrupt: (backup) =>
+      ctx.health.add('error', corruptText(`Kartendaten${cardPath ? ` von „${cardPath}“` : ''}`, backup, 'Die Karte beginnt mit leeren Daten.')),
+  });
+}
+
+/**
+ * Read-modify-write of a card's data under the lock of its data file (the flow engine appends to
+ * `inbox` while the card itself may save). Returns the stored data.
+ */
+export function updateCardData(ctx: ServerContext, cardPath: string, mutate: (data: unknown) => unknown): Promise<unknown> {
+  const file = cardDataFile(ctx.config.appDir, cardPath);
+  return withLock(file, async () => {
+    const rec = await readCardData(ctx, file, cardPath);
+    const data = mutate(rec?.data ?? null);
+    await writeJson(file, { path: cardPath, data } satisfies CardDataRecord);
+    return data;
+  });
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
 export function registerCards(app: Express, ctx: ServerContext): void {
   const { vault, config, bus } = ctx;
   const r = express.Router();
 
   r.get('/cards/data', async (req, res) => {
     const p = normalizeVaultPath(requireString(req.query.path, 'path'));
-    const rec = await readJson<CardDataRecord | null>(cardDataFile(config.appDir, p), null);
+    const file = cardDataFile(config.appDir, p);
+    const rec = await withLock(file, () => readCardData(ctx, file, p));
     res.json({ data: rec?.data ?? null });
   });
 
   r.put('/cards/data', async (req, res) => {
     const p = normalizeVaultPath(requireString(req.body?.path, 'path'));
     if (!p) throw new HttpError(400, 'Pfad fehlt');
-    await writeJson(cardDataFile(config.appDir, p), { path: p, data: req.body?.data ?? null } satisfies CardDataRecord);
+    const incoming: unknown = req.body?.data ?? null;
+    // Only for cards that exist, and not as a store for anything else.
+    if (!p.toLowerCase().endsWith('.html')) throw new HttpError(400, 'Daten gibt es nur für Karten (.html)');
+    if (!(await fs.stat(await vault.abs(p)).catch(() => null))?.isFile()) throw new HttpError(404, 'Karte nicht gefunden');
+    if (Buffer.byteLength(JSON.stringify(incoming)) > MAX_CARD_DATA_BYTES) throw new HttpError(413, 'Die Daten der Karte sind zu groß (höchstens 1 MB).');
+    // The flow engine owns `inbox`: what it appended since the card loaded must not be lost.
+    await updateCardData(ctx, p, (stored) =>
+      isObject(stored) && Array.isArray(stored.inbox) && isObject(incoming) ? { ...incoming, inbox: stored.inbox } : incoming,
+    );
     res.json({});
   });
 
@@ -96,16 +132,13 @@ export function registerCards(app: Express, ctx: ServerContext): void {
     if (!fileRel) throw new HttpError(400, '"file" fehlt');
     const fileStat = await fs.stat(await vault.abs(fileRel)).catch(() => null);
     if (!fileStat) throw new HttpError(404, 'Datei nicht gefunden');
-    const { content } = await vault.readFile(canvasRel);
-    let canvas: CanvasFile;
-    try {
-      canvas = content.trim() ? (JSON.parse(content) as CanvasFile) : { nodes: [], edges: [] };
-    } catch {
-      throw new HttpError(422, 'Canvas-Datei ist kein gültiges JSON');
-    }
-    const node = placeNode(canvas, fileRel, { x, y, width, height });
-    await vault.writeFile(canvasRel, JSON.stringify(canvas, null, 2) + '\n');
-    res.json({ nodeId: node.id });
+    let node: CanvasFileNode | undefined;
+    await vault
+      .updateJson<CanvasFile>(canvasRel, (canvas) => void (node = placeNode(canvas, fileRel, { x, y, width, height })), () => ({ nodes: [], edges: [] }))
+      .catch((err) => {
+        throw err instanceof HttpError && err.status === 422 ? new HttpError(422, 'Canvas-Datei ist kein gültiges JSON') : err;
+      });
+    res.json({ nodeId: node!.id });
   });
 
   app.use('/api', r);
@@ -115,11 +148,16 @@ export function registerCards(app: Express, ctx: ServerContext): void {
     const dir = path.join(config.appDir, 'card-data');
     const names = await fs.readdir(dir).catch(() => [] as string[]);
     for (const n of names) {
-      const rec = await readJson<CardDataRecord | null>(path.join(dir, n), null);
-      const next = rec ? remapPath(rec.path, from, to) : null;
-      if (!rec || next === null) continue;
-      await writeJson(cardDataFile(config.appDir, next), { path: next, data: rec.data });
-      await fs.rm(path.join(dir, n), { force: true });
+      if (!n.endsWith('.json')) continue;
+      const file = path.join(dir, n);
+      await withLock(file, async () => {
+        const rec = await readCardData(ctx, file);
+        const next = rec ? remapPath(rec.path, from, to) : null;
+        if (!rec || next === null) return;
+        const target = cardDataFile(config.appDir, next);
+        await withLock(target, () => writeJson(target, { path: next, data: rec.data }));
+        await fs.rm(file, { force: true });
+      });
     }
   });
 }

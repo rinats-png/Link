@@ -5,6 +5,7 @@ import type { CanvasFile, Settings, VaultEntry } from '@shared/types';
 import { createTessera, type Tessera } from '../server/index';
 import { placeNode, PLACE_GAP } from '../server/cards';
 import { tmpDir } from './helpers';
+import { CARD_CSP } from '../server/security';
 
 let t: Tessera;
 let base: string;
@@ -56,7 +57,7 @@ describe('HTTP API', () => {
     const raw = await call('GET', '/vault-raw/' + encodeURIComponent(created.body.path));
     expect(raw.status).toBe(200);
     expect(raw.headers.get('content-type')).toContain('text/html');
-    expect(raw.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
+    expect(raw.headers.get('content-security-policy')).toBe(CARD_CSP);
     expect((await call('GET', '/vault-raw/gibtsnicht.png')).status).toBe(404);
   });
 

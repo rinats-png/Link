@@ -8,6 +8,7 @@ import { HttpError, requireString } from '../errors';
 import { isHiddenName, normalizeVaultPath } from './paths';
 import { writeFileAtomic } from './fsutil';
 import { uniqueName } from './vault';
+import { CARD_CSP } from '../security';
 
 const KINDS: EntryKind[] = ['folder', 'chat', 'note', 'canvas', 'card', 'focus', 'web', 'image', 'other'];
 
@@ -135,7 +136,8 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
     if (!st?.isFile()) throw new HttpError(404, 'Nicht gefunden');
     const ext = path.extname(abs).toLowerCase();
     // Cards run in their own opaque origin even when opened directly; everything else gets no scripts at all.
-    res.setHeader('Content-Security-Policy', ext === '.html' ? 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox' : 'sandbox');
+    // Cards get no network at all (connect-src/form-action 'none'): fresh data reaches them through their stored data.
+    res.setHeader('Content-Security-Policy', ext === '.html' ? CARD_CSP : 'sandbox');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-cache');
     // Hidden segments were already rejected by normalizeVaultPath; the vault root itself may be a dot-folder.

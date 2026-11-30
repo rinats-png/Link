@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import type { EntryKind, ServerEvent, TrashItem, VaultEntry, VaultInfo } from '@shared/types';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { subscribe } from '../lib/ws';
 import { basename, dirname, displayName, extname, isSameOrBelow, joinPath, remapPath } from '../lib/paths';
 
@@ -10,6 +10,14 @@ export interface CachedFile {
   mtime: number;
   /** Local edits not yet written to disk. */
   dirty: boolean;
+  /**
+   * The last save met a newer version on disk (409): `content` is now the disk text and `mine` the text
+   * this client wanted to write. Views resolve it and call `clearConflict`.
+   */
+  conflict?: boolean;
+  mine?: string;
+  /** Why the last save failed (not a conflict); cleared by the next successful save. */
+  saveError?: string;
 }
 
 /** Fired for moves/deletes done through this client, so other stores (tabs, chats) can follow. */
@@ -31,6 +39,10 @@ interface VaultState {
   saveFile(path: string, content: string): Promise<void>;
   /** Update the cached text now and write it after `delay` ms of quiet. */
   saveFileDebounced(path: string, content: string, delay?: number): void;
+  /** Writes the cached text again after a failed save. */
+  retrySave(path: string): Promise<void>;
+  /** The view has dealt with a conflict (see CachedFile.conflict). */
+  clearConflict(path: string): void;
   create(folder: string, kind: EntryKind, name?: string): Promise<VaultEntry>;
   move(from: string, to: string): Promise<string>;
   /** Rename in place; keeps the extension of files. */
@@ -105,7 +117,8 @@ export const useVault = create<VaultState>()((set, get) => ({
       .then(({ content, mtime }) => {
         const current = get().files[path];
         if (current?.dirty) return current;
-        const next: CachedFile = { content, mtime, dirty: false };
+        // An unresolved conflict stays until the view has seen it.
+        const next: CachedFile = { content, mtime, dirty: false, ...(current?.conflict ? { conflict: true, mine: current.mine } : {}) };
         if (!current || current.content !== content || current.mtime !== mtime) set({ files: { ...get().files, [path]: next } });
         return next;
       })
@@ -118,22 +131,47 @@ export const useVault = create<VaultState>()((set, get) => ({
     const pending = saveTimers.get(path);
     if (pending) clearTimeout(pending.timer);
     saveTimers.delete(path);
-    set({ files: { ...get().files, [path]: { content, mtime: get().files[path]?.mtime ?? 0, dirty: true } } });
-    const { mtime } = await api.vault.write(path, content);
+    const before = get().files[path];
+    // Only overwrite the version this client has seen (mtime 0 = never loaded, e.g. a fresh copy).
+    const ifMtime = before?.mtime || undefined;
+    set({ files: { ...get().files, [path]: { ...before, content, mtime: before?.mtime ?? 0, dirty: true } } });
+    let mtime: number;
+    try {
+      ({ mtime } = await api.vault.write(path, content, ifMtime));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) return onConflict(path);
+      const current = get().files[path];
+      if (current) set({ files: { ...get().files, [path]: { ...current, saveError: (err as Error).message || 'Speichern fehlgeschlagen' } } });
+      throw err;
+    }
     const current = get().files[path];
-    // Only clear `dirty` if nothing newer was typed meanwhile.
-    if (current && current.content === content) set({ files: { ...get().files, [path]: { content, mtime, dirty: saveTimers.has(path) } } });
+    if (!current) return;
+    // Only clear `dirty` if nothing newer was typed meanwhile; the new mtime is ours either way.
+    const next: CachedFile =
+      current.content === content ? { content, mtime, dirty: saveTimers.has(path) } : { ...current, mtime, saveError: undefined };
+    set({ files: { ...get().files, [path]: next } });
   },
 
   saveFileDebounced(path, content, delay = 400) {
     const prev = saveTimers.get(path);
     if (prev) clearTimeout(prev.timer);
-    set({ files: { ...get().files, [path]: { content, mtime: get().files[path]?.mtime ?? 0, dirty: true } } });
+    const cur = get().files[path];
+    set({ files: { ...get().files, [path]: { ...cur, content, mtime: cur?.mtime ?? 0, dirty: true } } });
     const timer = setTimeout(() => {
       saveTimers.delete(path);
       get().saveFile(path, content).catch((err) => console.error('[vault] save failed', path, err));
     }, delay);
     saveTimers.set(path, { timer, content });
+  },
+
+  retrySave(path) {
+    const f = get().files[path];
+    return f ? get().saveFile(path, f.content) : Promise.resolve();
+  },
+
+  clearConflict(path) {
+    const f = get().files[path];
+    if (f?.conflict) set({ files: { ...get().files, [path]: { content: f.content, mtime: f.mtime, dirty: f.dirty } } });
   },
 
   async create(folder, kind, name) {
@@ -239,6 +277,38 @@ export const useVault = create<VaultState>()((set, get) => ({
   },
 }));
 
+/**
+ * A save met a newer version on disk: take the disk version into the cache and mark the conflict.
+ * Pending local saves of that path are dropped (they would overwrite the disk text before the view decided).
+ */
+async function onConflict(path: string): Promise<void> {
+  const pending = saveTimers.get(path);
+  if (pending) clearTimeout(pending.timer);
+  saveTimers.delete(path);
+  const { files } = useVault.getState();
+  const mine = files[path]?.content ?? '';
+  const disk = await api.vault.read(path);
+  useVault.setState({ files: { ...useVault.getState().files, [path]: { content: disk.content, mtime: disk.mtime, dirty: false, conflict: true, mine } } });
+}
+
+/**
+ * Sends pending saves when the page goes away. `keepalive` lets the request outlive the page
+ * (browsers cap such bodies at 64 KB; bigger ones go the normal way, best effort).
+ */
+export function flushOnPageHide(): void {
+  for (const [path, pending] of [...saveTimers]) {
+    clearTimeout(pending.timer);
+    saveTimers.delete(path);
+    const ifMtime = useVault.getState().files[path]?.mtime || undefined;
+    const body = JSON.stringify({ path, content: pending.content, ifMtime });
+    if (body.length > 60_000) {
+      void useVault.getState().saveFile(path, pending.content).catch(() => undefined);
+      continue;
+    }
+    void fetch('/api/vault/file', { method: 'PUT', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => undefined);
+  }
+}
+
 /** Writes a pending debounced save right away. */
 export function flushSave(path: string): Promise<void> {
   const pending = saveTimers.get(path);
@@ -282,7 +352,7 @@ subscribe((event: ServerEvent) => {
   }
 });
 
-if (typeof window !== 'undefined') window.addEventListener('pagehide', () => void flushAllSaves());
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushOnPageHide);
 
 // ───────────── hooks ─────────────
 
@@ -313,7 +383,15 @@ export function useFileText(path: string | null, delay = 400) {
     [path, delay],
   );
 
-  return { text: file?.content ?? '', loaded: file !== undefined, dirty: file?.dirty ?? false, mtime: file?.mtime ?? 0, error, setText };
+  return {
+    text: file?.content ?? '',
+    loaded: file !== undefined,
+    dirty: file?.dirty ?? false,
+    mtime: file?.mtime ?? 0,
+    saveError: file?.saveError ?? null,
+    error,
+    setText,
+  };
 }
 
 /**

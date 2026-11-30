@@ -97,10 +97,11 @@ export function CardView({ path, mode, active }: ViewProps) {
           await api.cards.setData(path, m.data ?? null);
           answer(true);
         } else if ((m.type === 'tessera.send' || m.type === 'tessera.fill') && typeof m.text === 'string') {
+          // Both only fill the composer; sending is the user's click on the toast (see deliverFromCard).
           const now = Date.now();
-          if (m.type === 'tessera.send' && now - lastSend.current < SEND_COOLDOWN_MS) return answer(false, { error: 'Zu viele Anfragen' });
-          if (m.type === 'tessera.send') lastSend.current = now;
-          answer(await deliverFromCard(path, m.text.slice(0, 20_000), { fill: m.type === 'tessera.fill' }));
+          if (now - lastSend.current < SEND_COOLDOWN_MS) return answer(false, { error: 'Zu viele Anfragen' });
+          lastSend.current = now;
+          answer(await deliverFromCard(path, m.text.slice(0, 20_000)));
         } else if (m.type === 'tessera.ready') {
           postTheme();
         }

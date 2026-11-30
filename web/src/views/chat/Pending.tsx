@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import type { AgentAnswer, AgentQuestion, AgentRequest } from '@shared/types';
 import { toast } from '../../ui/overlays';
 import { useChats } from '../../store/chats';
+import type { ViewMode } from '../registry';
 
 type Req = AgentRequest;
 
@@ -21,32 +22,42 @@ function useAnswer(path: string, id: string) {
   return { busy, send };
 }
 
-/** Takes keyboard focus when it appears, unless the user is typing something. */
-function useGrabFocus(ref: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const a = document.activeElement;
-    const typing = a instanceof HTMLTextAreaElement && a.value.trim() !== '';
-    if (!typing) ref.current?.focus({ preventScroll: true });
-  }, [ref]);
+export interface PendingScope {
+  mode: ViewMode;
+  /** The containing tab/tile/node is the active one. */
+  active: boolean;
 }
 
-function PermissionCard({ path, req }: { path: string; req: Extract<Req, { kind: 'permission' }> }) {
+/**
+ * Takes keyboard focus when it appears, but only where the user is looking: in the active tab or tile, or on a
+ * canvas when its element is the only one selected — and never while the user is typing something.
+ */
+function useGrabFocus(ref: React.RefObject<HTMLElement | null>, { mode, active }: PendingScope) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    if (mode === 'canvas' && !el.closest('.canvas-node')?.classList.contains('is-solo')) return;
+    const a = document.activeElement;
+    const typing = (a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement) && a.value.trim() !== '';
+    if (!typing && !(a as HTMLElement | null)?.closest?.('.overlay, .menu, .cm-editor')) el.focus({ preventScroll: true });
+  }, [ref, mode, active]);
+}
+
+function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, { kind: 'permission' }>; scope: PendingScope }) {
   const { busy, send } = useAnswer(path, req.id);
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
-  useGrabFocus(ref);
+  useGrabFocus(ref, scope);
 
   const deny = () => void send({ kind: 'permission', decision: 'deny', note: why?.trim() || undefined });
+  // Enter allows only on the "Erlauben" button itself (native button behaviour): an Enter meant for something
+  // else must never release a command. Esc on the card denies, which is the safe direction.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const t = e.target as HTMLElement;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       deny();
-    } else if (e.key === 'Enter' && !e.shiftKey && t.tagName !== 'BUTTON' && t.tagName !== 'INPUT') {
-      e.preventDefault();
-      void send({ kind: 'permission', decision: 'allow' });
     }
   };
 
@@ -93,7 +104,7 @@ function PermissionCard({ path, req }: { path: string; req: Extract<Req, { kind:
           </button>
         ) : null}
         <span className="ask-keys">
-          <span className="kbd">Enter</span> erlauben · <span className="kbd">Esc</span> ablehnen
+          <span className="kbd">Tab</span> wählen · <span className="kbd">Esc</span> ablehnen
         </span>
       </div>
     </div>
@@ -118,11 +129,27 @@ function QuestionBlock({
   disabled: boolean;
 }) {
   const otherOn = picked.includes(OTHER);
+  const labels = [...q.options.map((o) => o.label), OTHER];
+  // One tab stop per question (the picked option, else the first); arrows move between options,
+  // Space/Enter picks (picking can send right away, so moving alone does not pick).
+  const stop = labels.find((l) => picked.includes(l)) ?? labels[0];
+  const onArrows = (e: KeyboardEvent<HTMLDivElement>) => {
+    const keys: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    const dir = keys[e.key];
+    const t = e.target as HTMLElement;
+    if (!dir && e.key !== 'Home' && e.key !== 'End') return;
+    if (!t.classList.contains('q-opt')) return;
+    e.preventDefault();
+    const opts = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.q-opt')];
+    const i = opts.indexOf(t as HTMLButtonElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? opts.length - 1 : (i + dir! + opts.length) % opts.length;
+    opts[next]?.focus();
+  };
   return (
     <div className="q">
       {q.header ? <div className="q-header">{q.header}</div> : null}
       <div className="q-text">{q.question}</div>
-      <div className="q-options" role={q.multiSelect ? 'group' : 'radiogroup'}>
+      <div className="q-options" role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} onKeyDown={onArrows}>
         {q.options.map((o) => {
           const on = picked.includes(o.label);
           return (
@@ -131,6 +158,7 @@ function QuestionBlock({
               className="q-opt"
               role={q.multiSelect ? 'checkbox' : 'radio'}
               aria-checked={on}
+              tabIndex={o.label === stop ? 0 : -1}
               disabled={disabled}
               onClick={() => onPick(o.label)}
             >
@@ -140,7 +168,14 @@ function QuestionBlock({
             </button>
           );
         })}
-        <button className="q-opt" role={q.multiSelect ? 'checkbox' : 'radio'} aria-checked={otherOn} disabled={disabled} onClick={() => onPick(OTHER)}>
+        <button
+          className="q-opt"
+          role={q.multiSelect ? 'checkbox' : 'radio'}
+          aria-checked={otherOn}
+          tabIndex={stop === OTHER ? 0 : -1}
+          disabled={disabled}
+          onClick={() => onPick(OTHER)}
+        >
           <span className={`q-mark${q.multiSelect ? ' multi' : ''}`} />
           <span className="q-label">Etwas anderes …</span>
         </button>
@@ -159,12 +194,12 @@ function QuestionBlock({
   );
 }
 
-function QuestionCard({ path, req }: { path: string; req: Extract<Req, { kind: 'question' }> }) {
+function QuestionCard({ path, req, scope }: { path: string; req: Extract<Req, { kind: 'question' }>; scope: PendingScope }) {
   const { busy, send } = useAnswer(path, req.id);
   const ref = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string[][]>(() => req.questions.map(() => []));
   const [other, setOther] = useState<string[]>(() => req.questions.map(() => ''));
-  useGrabFocus(ref);
+  useGrabFocus(ref, scope);
 
   const single = req.questions.length === 1 && !req.questions[0]!.multiSelect;
   const answered = (i: number) => {
@@ -229,12 +264,17 @@ function QuestionCard({ path, req }: { path: string; req: Extract<Req, { kind: '
   );
 }
 
-export function PendingCards({ path, pending }: { path: string; pending: AgentRequest[] }) {
+export function PendingCards({ path, pending, mode, active }: { path: string; pending: AgentRequest[] } & PendingScope) {
   const first = pending[0];
   if (!first) return null;
+  const scope = { mode, active };
   return (
     <div className="ask-wrap">
-      {first.kind === 'permission' ? <PermissionCard key={first.id} path={path} req={first} /> : <QuestionCard key={first.id} path={path} req={first} />}
+      {first.kind === 'permission' ? (
+        <PermissionCard key={first.id} path={path} req={first} scope={scope} />
+      ) : (
+        <QuestionCard key={first.id} path={path} req={first} scope={scope} />
+      )}
       {pending.length > 1 ? <div className="ask-more-n">und {pending.length - 1} weitere</div> : null}
     </div>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
+import { useModal } from './useModal';
 
 /**
  * Shared overlays: context menus, confirm/prompt dialogs and toasts.
@@ -33,9 +34,12 @@ interface MenuState {
   x: number;
   y: number;
   items: MenuItem[];
+  /** Element that had focus when the menu opened; gets it back when the menu closes. */
+  returnTo: HTMLElement | null;
 }
 
 interface DialogState {
+  id: number;
   kind: 'confirm' | 'prompt';
   title: string;
   text?: string;
@@ -69,11 +73,27 @@ export function openMenu(
   event?.preventDefault();
   const x = 'clientX' in at ? at.clientX : at.left;
   const y = 'clientY' in at ? at.clientY : at.bottom + 4;
-  useOverlays.setState({ menu: { x, y, items: items.filter(Boolean) } });
+  const prev = useOverlays.getState().menu;
+  const active = document.activeElement;
+  const returnTo = prev?.returnTo ?? (active instanceof HTMLElement && active !== document.body && !active.closest('.menu') ? active : null);
+  useOverlays.setState({ menu: { x, y, items: items.filter(Boolean), returnTo } });
 }
 
+/** Closes the menu; focus goes back to where it was unless the user has moved it elsewhere meanwhile. */
 export function closeMenu(): void {
+  const menu = useOverlays.getState().menu;
+  if (!menu) return;
+  const active = document.activeElement;
+  const lost = !active || active === document.body || !!(active as HTMLElement).closest?.('.menu');
   useOverlays.setState({ menu: null });
+  if (lost && menu.returnTo && document.contains(menu.returnTo)) menu.returnTo.focus({ preventScroll: true });
+}
+
+let dialogId = 0;
+function showDialog(d: Omit<DialogState, 'id'>): void {
+  // A second dialog replaces the first one: the first promise settles as "cancelled" instead of hanging.
+  useOverlays.getState().dialog?.resolve(null);
+  useOverlays.setState({ dialog: { ...d, id: ++dialogId } });
 }
 
 export function confirmDialog(opts: {
@@ -82,9 +102,7 @@ export function confirmDialog(opts: {
   confirmLabel?: string;
   danger?: boolean;
 }): Promise<boolean> {
-  return new Promise((resolve) => {
-    useOverlays.setState({ dialog: { kind: 'confirm', ...opts, resolve: (v) => resolve(v === true) } });
-  });
+  return new Promise((resolve) => showDialog({ kind: 'confirm', ...opts, resolve: (v) => resolve(v === true) }));
 }
 
 export function promptDialog(opts: {
@@ -94,11 +112,7 @@ export function promptDialog(opts: {
   placeholder?: string;
   confirmLabel?: string;
 }): Promise<string | null> {
-  return new Promise((resolve) => {
-    useOverlays.setState({
-      dialog: { kind: 'prompt', ...opts, resolve: (v) => resolve(typeof v === 'string' ? v : null) },
-    });
-  });
+  return new Promise((resolve) => showDialog({ kind: 'prompt', ...opts, resolve: (v) => resolve(typeof v === 'string' ? v : null) }));
 }
 
 let toastId = 0;
@@ -111,10 +125,28 @@ export function toast(text: string, opts?: { action?: ToastState['action']; ms?:
   );
 }
 
-function MenuList({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: number; onClose: () => void }) {
+type ItemDef = Exclude<MenuItem, 'sep' | { kind: 'label' }>;
+const isItem = (i: MenuItem | undefined): i is ItemDef => !!i && i !== 'sep' && i.kind !== 'label';
+
+function MenuList({
+  items,
+  x,
+  y,
+  onClose,
+  onBack,
+  autoFocus,
+}: {
+  items: MenuItem[];
+  x: number;
+  y: number;
+  onClose: () => void;
+  /** Submenus: close this level and return to the parent item. */
+  onBack?: () => void;
+  autoFocus?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
-  const [sub, setSub] = useState<{ index: number; rect: DOMRect } | null>(null);
+  const [sub, setSub] = useState<{ index: number; rect: DOMRect; focus: boolean } | null>(null);
 
   // Keep the menu inside the window.
   useLayoutEffect(() => {
@@ -127,10 +159,50 @@ function MenuList({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: n
     });
   }, [x, y]);
 
+  useEffect(() => {
+    if (autoFocus) ref.current?.querySelector<HTMLButtonElement>(':scope > button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [autoFocus]);
+
+  const buttons = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>(':scope > button:not(:disabled)') ?? [])];
   const focusItem = (dir: 1 | -1) => {
-    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>(':scope > button:not(:disabled)') ?? [])];
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons[(i + dir + buttons.length) % buttons.length]?.focus();
+    const list = buttons();
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    list[(i + dir + list.length) % list.length]?.focus();
+  };
+  const openSub = (btn: HTMLButtonElement, focus: boolean) => {
+    const index = Number(btn.dataset.index);
+    if (!isItem(items[index]) || !items[index].submenu) return false;
+    setSub({ index, rect: btn.getBoundingClientRect(), focus });
+    return true;
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Events from an open submenu bubble through here in the React tree; that level handled them already.
+    if (e.target instanceof Node && !ref.current?.contains(e.target)) return;
+    const own = (e.target as HTMLElement).parentElement === ref.current;
+    if (!own) return;
+    const handled = () => (e.preventDefault(), e.stopPropagation());
+    const list = buttons();
+    if (e.key === 'ArrowDown') return handled(), focusItem(1);
+    if (e.key === 'ArrowUp') return handled(), focusItem(-1);
+    if (e.key === 'Home') return handled(), list[0]?.focus();
+    if (e.key === 'End') return handled(), list.at(-1)?.focus();
+    if (e.key === 'ArrowRight') {
+      handled();
+      if (e.target instanceof HTMLButtonElement) openSub(e.target, true);
+      return;
+    }
+    if (e.key === 'ArrowLeft' && onBack) return handled(), onBack();
+    if (e.key === 'Escape') return handled(), (onBack ?? onClose)();
+    if (e.key === 'Tab') return handled(), closeMenu();
+    if (e.key.length === 1 && /\S/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Type-ahead: next item whose label starts with the letter.
+      const k = e.key.toLowerCase();
+      const i = list.indexOf(document.activeElement as HTMLButtonElement);
+      const order = [...list.slice(i + 1), ...list.slice(0, i + 1)];
+      const hit = order.find((b) => (b.querySelector('.menu-text')?.textContent ?? '').trim().toLowerCase().startsWith(k));
+      if (hit) handled(), hit.focus();
+    }
   };
 
   return (
@@ -139,43 +211,47 @@ function MenuList({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: n
       className="menu fixed"
       role="menu"
       style={{ left: pos.x, top: pos.y }}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowDown') (e.preventDefault(), focusItem(1));
-        else if (e.key === 'ArrowUp') (e.preventDefault(), focusItem(-1));
-        else if (e.key === 'Escape') (e.stopPropagation(), onClose());
-      }}
+      onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((item, i) => {
-        if (item === 'sep') return <div key={i} className="menu-sep" />;
+        if (item === 'sep') return <div key={i} className="menu-sep" role="separator" />;
         if (item.kind === 'label')
           return (
-            <div key={i} className="menu-label">
+            <div key={i} className="menu-label" role="presentation">
               {item.label}
             </div>
           );
+        const checkable = item.checked !== undefined;
         return (
           <button
             key={i}
-            role="menuitem"
+            data-index={i}
+            role={checkable ? 'menuitemcheckbox' : 'menuitem'}
             className={`menu-item${item.danger ? ' danger' : ''}`}
             disabled={item.disabled}
-            aria-checked={item.checked}
-            onMouseEnter={(e) =>
-              setSub(item.submenu ? { index: i, rect: e.currentTarget.getBoundingClientRect() } : null)
-            }
+            aria-checked={checkable ? !!item.checked : undefined}
+            aria-haspopup={item.submenu ? 'menu' : undefined}
+            aria-expanded={item.submenu ? sub?.index === i : undefined}
+            onMouseEnter={(e) => {
+              if (!openSub(e.currentTarget, false)) setSub(null);
+            }}
             onClick={(e) => {
               if (item.submenu) {
-                setSub({ index: i, rect: e.currentTarget.getBoundingClientRect() });
+                openSub(e.currentTarget, e.detail === 0);
                 return;
               }
-              onClose();
+              closeMenu();
               item.onSelect?.();
             }}
           >
             {item.icon}
-            <span>{item.label}</span>
-            {item.checked ? <span className="menu-hint">✓</span> : null}
+            <span className="menu-text">{item.label}</span>
+            {item.checked ? (
+              <span className="menu-hint" aria-hidden>
+                ✓
+              </span>
+            ) : null}
             {item.hint ? <span className="menu-hint">{item.hint}</span> : null}
             {item.submenu ? <span className="menu-hint">›</span> : null}
           </button>
@@ -184,8 +260,22 @@ function MenuList({ items, x, y, onClose }: { items: MenuItem[]; x: number; y: n
       {sub &&
         (() => {
           const item = items[sub.index];
-          if (!item || item === 'sep' || item.kind === 'label' || !item.submenu) return null;
-          return <MenuList items={item.submenu} x={sub.rect.right + 2} y={sub.rect.top - 4} onClose={onClose} />;
+          if (!isItem(item) || !item.submenu) return null;
+          return (
+            <MenuList
+              key={sub.index}
+              items={item.submenu}
+              x={sub.rect.right + 2}
+              y={sub.rect.top - 4}
+              onClose={onClose}
+              autoFocus={sub.focus}
+              onBack={() => {
+                const index = sub.index;
+                setSub(null);
+                ref.current?.querySelector<HTMLButtonElement>(`:scope > button[data-index="${index}"]`)?.focus();
+              }}
+            />
+          );
         })()}
     </div>
   );
@@ -200,7 +290,6 @@ function Menu({ menu }: { menu: MenuState }) {
     // Capture phase: the canvas stops propagation of pointer events.
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('blur', closeMenu);
-    ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('blur', closeMenu);
@@ -208,36 +297,30 @@ function Menu({ menu }: { menu: MenuState }) {
   }, [menu]);
   return (
     <div ref={ref}>
-      <MenuList items={menu.items} x={menu.x} y={menu.y} onClose={closeMenu} />
+      <MenuList items={menu.items} x={menu.x} y={menu.y} onClose={closeMenu} autoFocus />
     </div>
   );
 }
 
 function Dialog({ dialog }: { dialog: DialogState }) {
   const [value, setValue] = useState(dialog.value ?? '');
+  const ref = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const close = (result: string | boolean | null) => {
-    useOverlays.setState({ dialog: null });
+    if (useOverlays.getState().dialog?.id === dialog.id) useOverlays.setState({ dialog: null });
     dialog.resolve(result);
   };
+  // Destructive confirmations start on "Abbrechen": a stray Enter must not delete anything.
+  useModal(ref, () => close(null), dialog.kind === 'prompt' ? inputRef : dialog.danger ? cancelRef : okRef);
   useEffect(() => {
     if (dialog.kind === 'prompt') inputRef.current?.select();
-    else okRef.current?.focus();
   }, [dialog]);
   const submit = () => close(dialog.kind === 'prompt' ? value.trim() || null : true);
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close(null)}>
-      <div
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={dialog.title}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') (e.stopPropagation(), close(null));
-          if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), submit());
-        }}
-      >
+      <div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-label={dialog.title} tabIndex={-1}>
         <h2>{dialog.title}</h2>
         {dialog.text ? <p>{dialog.text}</p> : null}
         {dialog.kind === 'prompt' ? (
@@ -246,11 +329,15 @@ function Dialog({ dialog }: { dialog: DialogState }) {
             className="input"
             value={value}
             placeholder={dialog.placeholder}
+            aria-label={dialog.title}
             onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.preventDefault(), submit());
+            }}
           />
         ) : null}
         <div className="dialog-actions">
-          <button className="btn ghost" onClick={() => close(null)}>
+          <button ref={cancelRef} className="btn ghost" onClick={() => close(null)}>
             Abbrechen
           </button>
           <button ref={okRef} className={`btn ${dialog.danger ? 'danger' : 'primary'}`} onClick={submit}>
@@ -268,7 +355,7 @@ export function Overlays() {
   return (
     <>
       {menu ? <Menu key={`${menu.x}:${menu.y}`} menu={menu} /> : null}
-      {dialog ? <Dialog dialog={dialog} /> : null}
+      {dialog ? <Dialog key={dialog.id} dialog={dialog} /> : null}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className="toast">
@@ -288,4 +375,12 @@ export function Overlays() {
       </div>
     </>
   );
+}
+
+// Test hook (dev builds or localStorage "tessera.debug"), like window.__tesseraChats.
+try {
+  if (import.meta.env.DEV || localStorage.getItem('tessera.debug'))
+    (window as unknown as Record<string, unknown>).__tesseraOverlays = { confirmDialog, promptDialog, openMenu, closeMenu };
+} catch {
+  /* storage blocked */
 }

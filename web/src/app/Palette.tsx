@@ -12,7 +12,7 @@ import { KindIcon } from './KindIcon';
 import { closePalette, revealInSidebar, useShell } from './shell';
 import { queryWords, scoreWords } from './fuzzy';
 import { prettyShortcut } from './shortcuts';
-import { useModal } from './useModal';
+import { useModal } from '../ui/useModal';
 import { hiddenOnPhone, useIsMobile } from '../remote/useMobile';
 
 type Item =

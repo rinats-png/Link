@@ -144,7 +144,7 @@ export class DemoProvider implements Provider {
 
       const shell = /shell:\s*(.+)$/im.exec(turn.text)?.[1]?.trim();
       if (shell) {
-        const decision = commandDecision(turn.permission, shell);
+        const decision = commandDecision(turn.permission, shell, { cwd: turn.cwd, roots: [turn.cwd, ...(turn.addDirs ?? [])] });
         let run = decision === 'allow';
         if (decision === 'ask') {
           const a = await sink.ask({ kind: 'permission', tool: 'Bash', summary: `Befehl ausführen: ${shell}`, detail: shell });
