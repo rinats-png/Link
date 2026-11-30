@@ -72,6 +72,9 @@ await scenario('views', async ({ app, browser, step }) => {
   assert.equal(await read(note), 'KOMPLETT ANDERS\n', 'disk keeps the outside text until the user decides');
   await page.getByRole('button', { name: 'Neu laden' }).first().click();
   await eventually(async () => (await editor.innerText()).includes('KOMPLETT ANDERS'), 4000, 'reloaded outside text');
+  // The click on "Neu laden" took the focus with it; typing needs the editor again.
+  await editor.click();
+  await page.keyboard.press('Control+End');
   await page.keyboard.type('Z');
   await write(note, 'ZWEITE VERSION\n');
   // Either the banner asks (the typing was still unsaved) or the editor already follows the outside text (it was saved first).
