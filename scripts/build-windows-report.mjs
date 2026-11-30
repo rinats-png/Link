@@ -60,9 +60,9 @@ if (mode === 'sbom') {
     });
   const git = run('git', ['-C', root, 'rev-parse', 'HEAD']);
   const dirty = run('git', ['-C', root, 'status', '--porcelain']);
-  const nsisDir = fs.existsSync(path.join(process.env.ELECTRON_BUILDER_CACHE ?? '', 'nsis'))
-    ? fs.readdirSync(path.join(process.env.ELECTRON_BUILDER_CACHE, 'nsis')).filter((n) => n.startsWith('nsis-'))
-    : [];
+  // electron-builder unpacks its NSIS as <cache>/nsis-<version> (the version is the tool's, not makensis' banner).
+  const cacheDir = process.env.ELECTRON_BUILDER_CACHE ?? '';
+  const nsisDir = fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir).filter((n) => /^nsis-\d/.test(n)) : [];
   const report = {
     product: 'Aether',
     version,

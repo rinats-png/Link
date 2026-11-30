@@ -42,7 +42,7 @@ Step 'Desktop-Hülle bauen'; Run npm @('run', 'build:desktop')
 Step 'Windows-Paket bauen (electron-builder)'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 Run npx @('electron-builder', '--config', 'desktop/electron-builder.yml', '--win', '--x64', '--publish', 'never',
-  "-c.directories.output=$Stage", "-c.extraMetadata.version=$Version")
+  "-c.directories.output=$Stage", "-c.extraMetadata.version=$Version", "-c.electronDownload.cache=$env:ELECTRON_CACHE")
 
 Step 'Ergebnisse nach dist\windows'
 Copy-Item (Join-Path $Stage 'Aether-Setup-x64.exe') $Out

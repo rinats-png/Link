@@ -73,7 +73,7 @@ npm run build:desktop
 step "Windows-Paket bauen (electron-builder, NSIS + portable, x64)"
 rm -rf "$STAGE"
 npx electron-builder --config desktop/electron-builder.yml --win --x64 --publish never \
-  -c.directories.output="$STAGE" -c.extraMetadata.version="$VERSION"
+  -c.directories.output="$STAGE" -c.extraMetadata.version="$VERSION" -c.electronDownload.cache="$ELECTRON_CACHE"
 
 step "Ergebnisse nach dist/windows/"
 SETUP="$STAGE/Aether-Setup-x64.exe"
