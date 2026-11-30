@@ -57,7 +57,8 @@ daneben die Lesart von PowerShell (Rückstrich ist dort ein gewöhnliches Zeiche
 Anführungszeichen); jede Prüfung sieht beide Lesarten an, die strengere gilt.
 Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`, `--hostname-bin`),
 `pwd`, `echo` (ohne `$`-Ausdrücke außer `$?`),
-`find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git log|show` sowie
+`find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`, `-files0-from`), `wc` ohne `--files0-from`
+und `git log|show` sowie
 `git diff --cached|--staged` (ohne `--output`, `-o`, `--ext-diff`, `--textconv`, `--show-signature`, `--help`, `--submodule`
 und deren Abkürzungen wie `--ext-d`, ohne `%G` im Format, ohne globale Optionen wie `git -c …`). `git status` und jedes
 andere `git diff` (gegen den Arbeitsbaum, `--no-index`) **fragen**, auch in `readonly` (`sensitive`): dabei startet Git einen
@@ -66,18 +67,22 @@ Namen nur das Repository kennt (geprüft mit Git 2.43: `-c core.attributesFile=�
 ihn nicht auf). Ebenso fragt jeder lesende Befehl, wenn die Shell selbst in einem geheimen Ordner oder außerhalb der
 Arbeitsordner steht (`grep -r ''`, `rg ''`, `ls` lesen den Ordner, ohne ihn zu nennen); `pwd` bleibt still.
 **Ketten** aus `&&`, `;` und `|` gelten als lesend, wenn jedes Glied für sich die Liste erfüllt; hinter einer Pipe nur
-`head`, `tail`, `wc`, `sort` (ohne `-o`, `--output`, `--compress-program`, auch abgekürzt), `uniq` (ohne Ausgabedatei), `cut`,
+`head`, `tail`, `wc`, `sort` (ohne `-o`, `-T`, `--output`, `--compress-program`, `--temporary-directory`, `--files0-from`, auch
+abgekürzt), `uniq` (ohne Ausgabedatei), `cut`,
 `grep`, `rg`.
 **Nicht durchschaut, also nicht lesend** (`other`: `readonly` lehnt ab, sonst Rückfrage): Umleitungen und Here-Dokumente (`>`, `<`;
 einzige Ausnahme `2>&1`), `||`, `&`, Klammern/Subshells, geschweifte Klammern (`cat {a,b}`; `${VAR}` zählt als `$`), Backticks,
-`$(…)`, `$'…'`, Zeilenumbrüche und andere Steuerzeichen, offene Anführungszeichen, ein Rückstrich vor einem Zeichen, das für
+`$(…)`, `$'…'`, Zeilenumbrüche und andere Steuerzeichen, offene Anführungszeichen, ein Wort, das mit `#` (Kommentar), `@`
+(Splatting in PowerShell), `--%` (Stop-Parsing in PowerShell) oder einem typografischen Strich beginnt, typografische
+Anführungszeichen und andere Leerräume als Leerzeichen/Tab (PowerShell liest sie als Anführungszeichen und Trenner), ein Rückstrich vor einem Zeichen, das für
 eine Shell etwas bedeutet (`\;`, `\ `, `\*`, `\"`), `$VAR` oder ein Muster als Befehlsname, und bei `find`, `rg`, `git`, `sort`,
 `uniq` ein unquotiertes Muster, das mit `*`, `?`, `[` oder `-` beginnt (es könnte zu einer Datei werden, die wie eine Option
 heißt: `find . -name *.md` fragt, `find . -name '*.md'` nicht).
 Die App-eigene Kommandozeile (`node <genau der Pfad von bin/aether-ctl.mjs> status|ls|results|place|help …`) läuft in
 `edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` fragen immer. Still bleibt
-sie nur, wenn jedes Argument aus Buchstaben, Ziffern, Leerzeichen und `_ . / : @ = + -` besteht — der Windows-Wrapper reicht
-die Argumente mit `%*` durch `cmd.exe`, alles andere (`& | % ^ ! " ; ,`, Rückstrich, Muster) fragt. Unter Windows nicht geprüft.
+sie nur, wenn jedes Argument aus ASCII-Buchstaben, Ziffern, Leerzeichen und `_ . / : @ = + -` besteht — der Windows-Wrapper
+reicht die Argumente mit `%*` durch `cmd.exe`, alles andere (`& | % ^ ! " ; ,`, Rückstrich, Muster, Umlaute und andere
+Nicht-ASCII-Zeichen, die eine Codepage-Umsetzung zu einem davon machen kann) fragt. Unter Windows nicht geprüft.
 … und nur, solange kein Wort aus den Arbeitsordnern herausführt (`~`, `$HOME`/`${HOME}`/jedes `$`, absoluter Pfad
 außerhalb, `..`-Ausbruch, ein Link oder Windows-Kurzname, der nach `realpath` außerhalb liegt) oder ein Geheimnis nennt
 (`server/secrets.ts`; auch `git show HEAD:.env`, `-f.env`, `a,.env`). Geprüft wird der ganze echte Pfad: ein geheimer Ordner,
@@ -85,12 +90,21 @@ der selbst Arbeitsordner ist (`~/.ssh`), bleibt geheim. **Muster** (`*`, `?`, `[
 nach ein Geheimnis treffen können (`.en?`, `*.pem`, `*`, `src/*` — geprüft je Pfadteil gegen die Liste) oder wenn das, was sie im
 Arbeitsordner gerade treffen, ein Geheimnis ist oder hinausführt (`*.yaml` neben einer `secrets.yaml`); `**` fragt immer.
 `wc -l src/*.ts`, `head docs/*.md` laufen weiter ohne Rückfrage. `echo` prüft nur Muster (`echo /etc/*` fragt), nicht seinen Text.
+`cat`/`ls` mit einem Wort wie `env:NAME` oder `HKCU:\…` fragen (in PowerShell der Pfad eines Providers, keine Datei).
+**Rekursive Suchen** (`rg`, `grep -r|-d recurse`) laufen ohne Rückfrage, aber umgeschrieben (`hardenedCommand()`, wie Git):
+vor einem `--` bzw. am Ende erhalten sie Ausschlüsse für die ganze Geheimnis-Liste samt `.git` (`--glob=!…` bzw.
+`--exclude=…`/`--exclude-dir=…`, Groß/Klein über Zeichenklassen; hinten, weil bei beiden das letzte passende Muster
+entscheidet, der erste Eintrag doppelt für eine offen gelassene Option). Fragen: Link-folgende Optionen (`grep -R`,
+`rg -L|--follow`, `find -L|-follow`) und ein `.git` als Startpunkt (`rg x .git`), den die Ausschlüsse nicht erreichen.
+Bekannte Grenze: mit `POSIXLY_CORRECT` in der Umgebung nimmt `grep` Optionen hinter dem ersten Wort als Dateinamen.
 Solche Befehle (`sensitive`) fragen — auch in `readonly`, damit der Nutzer entscheiden kann.
 Alles andere: `readonly` → abgelehnt, `ask`/`edits` → Rückfrage, `full` → erlaubt.
 **Git liest mit sicheren Schaltern**: ein erlaubtes `git status|log|diff|show` erreicht das CLI umgeschrieben
 (`hardenedCommand()`): `git -c core.fsmonitor=false -c core.hooksPath=/dev/null …` (dieselben Schalter wie die eigenen
 Git-Aufrufe der App, `SAFE_GIT_CONFIG`), dazu `safe.bareRepository=explicit` (ein Ordner mit `HEAD`, `config`, `objects/` gilt
-nicht als Repository), `diff.submodule=short` und `gpg.*program=/dev/null`, bei `diff|log|show` zusätzlich
+nicht als Repository), `diff.submodule=short` und `gpg.*program=/dev/null`, kein Transport (`protocol.allow=never` und je
+Protokoll, damit ein Teil-Klon kein fehlendes Objekt über ein Programm aus seiner Config nachlädt; dazu `GIT_NO_LAZY_FETCH=1` in
+der Umgebung des CLI und der App-eigenen Aufrufe), bei `diff|log|show` zusätzlich
 `--no-ext-diff --no-textconv`. Der Hook schickt solche Befehle dafür zu `canUseTool`, das die umgeschriebene Form freigibt
 (`updatedInput`; `log`, `show`, `diff --cached` ohne Rückfrage, `status` und `diff` nach der Rückfrage). Im Verlauf steht der
 Befehl, wie der Agent ihn schrieb. Belegt (`tests/gate.test.ts`): die umgeschriebenen `log -p`, `show`, `diff --cached` starten
@@ -105,8 +119,9 @@ ihrer Details nennt, was „Immer“ dauerhaft erlaubt (`always.ts`: genau diese
 ein Präfix wie „`npm test` mit weiteren Argumenten“ nur für einzelne Befehle, nie für eine Kette).
 **Übrige Werkzeuge**: `Read`, `Grep`, `Glob`, `LS` innerhalb der Arbeitsordner laufen ohne Rückfrage; Geheimnis-Pfade und
 alles außerhalb fragen, ebenso ein `Glob`-Muster, dessen fester Anfang hinausführt (`/etc/**`, `../**`, `~/**`), und ein
-`Grep` mit einem `glob`, der Geheimnisse treffen kann (`**/.env`, `.en*`, `*.{pem,key}`; ein `glob` hebt die Ignorier-Regeln
-auf, die `.env` sonst aus der Suche halten). `WebFetch` fragt in jedem Modus unterhalb von `full` — die Adresse kann
+`Grep` mit einem `glob`, der Geheimnisse treffen kann (`**/.env`, `.en*`, `*.{pem,key}`), oder auf einen `.git`-Ordner. Jedes
+andere `Grep` erreicht das CLI über `canUseTool` mit Ausschluss-Globs für die Geheimnis-Liste hinter dem eigenen `glob`
+(`guardedGrep()`): das CLI sucht mit `--hidden` und kennt die Liste nicht. `WebFetch` fragt in jedem Modus unterhalb von `full` — die Adresse kann
 mitnehmen, was der Agent gelesen hat; „Immer erlauben“ gilt je Host. `WebSearch` fragt in `readonly`/`ask`.
 `Write`/`Edit` auf `*.chat` und `*.canvas` fragen auch in `edits` und werden nie „immer“ erlaubt (ihr Inhalt trägt Rechte,
 Flows und Zeitpläne). `Task`/`Agent` bleiben in jedem Modus erlaubt: ein Helfer bekommt keine eigenen Rechte, jeder seiner

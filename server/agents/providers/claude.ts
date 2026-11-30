@@ -5,7 +5,7 @@ import type { AgentAnswer, AgentQuestion, ChatStep, ProviderInfo } from '@shared
 import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, commandSummary, labelForTool, THINK_LABEL, truncate } from '../labels';
 import { AlwaysRules, chatIdOf, describeRule, ruleFor } from '../always';
-import { EDIT_TOOLS, hardenedCommand, isInsideDir, realPath, SHELL_TOOLS, toolDecision, toolPath, type ToolContext } from '../permissions';
+import { EDIT_TOOLS, guardedGrep, hardenedCommand, isInsideDir, realPath, SHELL_TOOLS, toolDecision, toolPath, type ToolContext } from '../permissions';
 import { findExecutable, jsRunner, shimTarget } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
@@ -105,7 +105,8 @@ export class ClaudeProvider implements Provider {
     // The SDK starts a `.js` target (npm install, Windows shim) with `node` from PATH, which the installed app does
     // not have: run it with this process's runtime instead (the SDK spawns `executable` as given).
     const js = /\.[cm]?js$/i.test(cli) ? jsRunner() : undefined;
-    const env: Record<string, string | undefined> = { ...process.env, ...turn.env, ...js?.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'aether' };
+    // GIT_NO_LAZY_FETCH: a reading git command of the agent fetches no missing object from a repository's remote.
+    const env: Record<string, string | undefined> = { ...process.env, ...turn.env, ...js?.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'aether', GIT_NO_LAZY_FETCH: '1' };
     // Claude Code refuses --dangerously-skip-permissions as root unless it is told it runs in a sandbox.
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
@@ -115,8 +116,10 @@ export class ClaudeProvider implements Provider {
     // patterns of a command are judged from there.
     let shellCwd = turn.cwd;
     const ctxFor = (name: string): ToolContext => (SHELL_TOOLS.has(name) ? { ...pctx, cwd: shellCwd } : pctx);
-    // A reading git command runs with the safe switches (permissions.ts, hardenedCommand).
+    // A reading git command runs with the safe switches, a search without the secret list (permissions.ts,
+    // hardenedCommand, guardedGrep).
     const safe = (name: string, input: Record<string, unknown>) => {
+      if (name === 'Grep') return guardedGrep(input);
       if (!SHELL_TOOLS.has(name) || typeof input.command !== 'string') return input;
       const command = hardenedCommand(input.command, ctxFor(name));
       return command === input.command ? input : { ...input, command };
@@ -171,7 +174,7 @@ export class ClaudeProvider implements Provider {
       if (decision === 'ask' && !(await this.rules.matches(chat, name, input, turn.cwd)))
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Die App fragt den Nutzer' } };
       // Nothing to ask, but the command must not run as written: canUseTool hands the CLI the safe form.
-      if (safe(name, input) !== input) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Git läuft mit sicheren Schaltern' } };
+      if (safe(name, input) !== input) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Läuft in sicherer Form (Git-Schalter, ohne Geheimnisse)' } };
       return {};
     };
     const instructions = await projectInstructions(turn.cwd);

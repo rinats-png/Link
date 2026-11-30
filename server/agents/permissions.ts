@@ -3,7 +3,7 @@ import { readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { SAFE_GIT_CONFIG } from '../changes/git';
 import { APP_ROOT } from '../config';
-import { isSecretPath, SECRET_DIRS, SECRET_FILES } from '../secrets';
+import { isSecretPath, SECRET_DIRS, SECRET_FILES, SECRET_PAIRS } from '../secrets';
 import { truncate } from './labels';
 
 /** Commands that only read. Anything else is not on the positive list. */
@@ -11,13 +11,16 @@ const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 
 /** The app's own command line; these subcommands only show things or place a card (no agent is started). */
 export const CTL_PATH = path.join(APP_ROOT, 'bin', 'aether-ctl.mjs');
 const CTL_QUIET = new Set(['status', 'ls', 'results', 'place', 'help']);
-/** An argument that passes the Windows wrapper (`%*` through cmd.exe) as it is: nothing cmd gives a meaning to. */
-const CTL_ARG = /^[\p{L}\p{N} _.\/:@=+-]*$/u;
+/**
+ * An argument that passes the Windows wrapper (`%*` through cmd.exe) as it is: nothing cmd gives a meaning to, and
+ * ASCII only (a code page conversion may turn another character into one cmd reads).
+ */
+const CTL_ARG = /^[A-Za-z0-9 _.\/:@=+-]*$/;
 /** What may follow a pipe: filters that only read their input (and write nothing but standard output). */
 const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'grep', 'rg']);
 const GIT_READ = new Set(['status', 'log', 'diff', 'show']);
-/** find actions that delete, run programs or write files. */
-const FIND_WRITES = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/;
+/** find actions that delete, run programs or write files; -files0-from takes start points from a list no word names. */
+const FIND_WRITES = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls|files0-from)$/;
 /** rg options that start programs (a preprocessor per file, a program that prints the host name). */
 const RG_PROGRAMS = /^--(pre|hostname-bin)(=|$)/;
 /**
@@ -25,8 +28,11 @@ const RG_PROGRAMS = /^--(pre|hostname-bin)(=|$)/;
  * viewer, --submodule=diff a git in the submodule with that submodule's config.
  */
 const GIT_RISKY = ['output', 'ext-diff', 'textconv', 'show-signature', 'help', 'submodule'];
-/** sort: --output writes a file, --compress-program runs one. */
-const SORT_RISKY = ['output', 'compress-program'];
+/**
+ * sort: --output writes a file, --compress-program runs one, --temporary-directory writes into any folder,
+ * --files0-from reads files no word names.
+ */
+const SORT_RISKY = ['output', 'compress-program', 'temporary-directory', 'files0-from'];
 /** Commands with such options: a pattern that may expand to a file named like an option is not seen through. */
 const OPTION_RISK = new Set(['find', 'rg', 'git', 'sort', 'uniq']);
 /**
@@ -44,6 +50,38 @@ const AGENT_GIT = [
  */
 const gitReadsWorktree = (sub: string, args: Word[]) =>
   sub === 'status' || (sub === 'diff' && (!anyView(args, (a) => a === '--cached' || a === '--staged') || anyView(args, (a) => a === '--no-index')));
+
+/** grep searching folders below the ones it is given (`-r`, `-R`, `-d recurse`), or rg, which always does. */
+const searchesTree = (head: string, args: Word[]) =>
+  head === 'rg' || (head === 'grep' && anyView(args, (a) => /^-[a-zA-Z]*[rRd]/.test(a) || longOption(a, ['recursive', 'dereference-recursive', 'directories'])));
+/** Options that follow links met on the way, also those leading out of the working folders. */
+const followsLinks = (head: string, args: Word[]) =>
+  anyView(args, (a) =>
+    head === 'grep' ? /^-[a-zA-Z]*R/.test(a) || longOption(a, ['dereference-recursive'])
+    : head === 'rg' ? /^-[a-zA-Z]*L/.test(a) || longOption(a, ['follow'])
+    : head === 'find' && (a === '-L' || a === '-follow'),
+  );
+/** Folders that hold a secret by a fixed name inside (`.git/config` …), next to the secret folders. */
+const SECRET_HOLDERS = [...new Set([...SECRET_DIRS, ...SECRET_PAIRS.map((p) => p.split('/')[0]!)])];
+/** A glob that matches `name` in any letter case (character classes; rg's and grep's globs know no other way). */
+const anyCase = (name: string) => name.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
+/** rg globs that keep every name of the secret list out of a search, folders first. */
+export const SECRET_EXCLUDE_GLOBS = [...SECRET_HOLDERS, ...SECRET_FILES].map((g) => `!${anyCase(g)}`);
+/**
+ * What a recursive grep or rg is given so it reads nothing of the secret list. The first entry is there twice: an
+ * option left open at the end of the command takes one value. rg: the last glob that matches decides, so these go
+ * behind the command's own; grep: the same for --include/--exclude.
+ */
+const TREE_EXCLUDES: Record<string, string> = {
+  rg: [SECRET_EXCLUDE_GLOBS[0]!, ...SECRET_EXCLUDE_GLOBS].map((g) => `'--glob=${g}'`).join(' '),
+  grep: [
+    ...[SECRET_HOLDERS[0]!, ...SECRET_HOLDERS].map((d) => `'--exclude-dir=${anyCase(d)}'`),
+    ...SECRET_FILES.map((f) => `'--exclude=${anyCase(f)}'`),
+  ].join(' '),
+};
+/** A word that names a `.git` folder or a path in one (also through a link). */
+const namesGitDir = (w: Word, ctx?: PathContext) =>
+  views(w).some((v) => !v.startsWith('-') && [v, ...(ctx ? [realPath(path.resolve(ctx.cwd, v))] : [])].some((p) => p.split(/[\\/]+/).some((s) => s.toLowerCase() === '.git')));
 
 /** Where a command runs: paths outside `roots` (working folder + extra folders) are not "clearly reading". */
 export interface PathContext {
@@ -76,11 +114,13 @@ interface Word {
  * backslashes are removed, a separator inside quotes is text. Returns null for anything this small parser does not
  * see through — line breaks and other control characters, backticks, `$(…)`, `$'…'`, redirections and here-documents,
  * `||`, `&`, sub-shells, braces, a backslash before a character that means something to a shell, an open quote,
- * an empty part — so "in doubt: not reading".
+ * an empty part, a word that starts with `#` (a comment), `@` (PowerShell's splatting), `--%` (PowerShell's
+ * stop-parsing) or a typographic dash, typographic quotes and blanks other than space and tab (PowerShell reads them
+ * as quotes and separators) — so "in doubt: not reading".
  */
 export function parseCommand(command: string): Word[][][] | null {
   const cmd = command.trim();
-  if (!cmd || /[\0-\x08\x0a-\x1f\x7f`]|\$\(/.test(cmd)) return null;
+  if (!cmd || /[\0-\x08\x0a-\x1f\x7f-\x9f`\u2018-\u201e]|(?![ \t])\s|\$\(/.test(cmd)) return null;
   const lists: Word[][][] = [[[]]];
   let w: Word | undefined;
   const part = () => lists.at(-1)!.at(-1)!;
@@ -138,7 +178,8 @@ export function parseCommand(command: string): Word[][][] | null {
       // `2>&1` (stderr to stdout) is the one redirection that writes nothing.
       w = undefined;
       i += 2;
-    } else if ('<>(){}'.includes(ch)) return null;
+    } else if (!w && ('#@\u2013\u2014\u2015'.includes(ch) || cmd.startsWith('--%', i))) return null;
+    else if ('<>(){}'.includes(ch)) return null;
     else if (ch === '&') {
       if (cmd[i + 1] !== '&' || !endPart(i)) return null;
       i++;
@@ -191,15 +232,21 @@ export function isReadOnlyCommand(command: string, ctx?: PathContext): boolean {
 /**
  * K2: the command with `git status|log|diff|show` rewritten to run with AGENT_GIT (and without external diff and
  * textconv programs), so a repository's own config starts nothing for log, show and `diff --cached`. status and a
- * diff against the working tree can still run a clean filter: they ask first (classifyPart). Commands that are not on
- * the read list stay as they are: those the user has seen and allowed.
+ * diff against the working tree can still run a clean filter: they ask first (classifyPart). A recursive grep and rg
+ * leave out the secret list (TREE_EXCLUDES), placed before a `--` or at the end. Commands that are not on the read
+ * list stay as they are: those the user has seen and allowed.
  */
 export function hardenedCommand(command: string, ctx?: PathContext): string {
   if (classifyCommand(command, ctx) === 'other') return command;
   const lead = command.length - command.trimStart().length;
   const insert = (s: string, at: number, text: string) => s.slice(0, lead + at) + text + s.slice(lead + at);
   let out = command;
-  for (const [head, sub] of parseCommand(command)!.flat().reverse()) {
+  for (const words of parseCommand(command)!.flat().reverse()) {
+    const [head, sub] = words;
+    if (searchesTree(head!.text, words.slice(1))) {
+      const end = words.find((w, i) => i > 0 && views(w).includes('--'));
+      out = end ? insert(out, end.start, `${TREE_EXCLUDES[head!.text]} `) : insert(out, words.at(-1)!.end, ` ${TREE_EXCLUDES[head!.text]}`);
+    }
     if (head!.text !== 'git' || !sub) continue;
     if (sub.text !== 'status') out = insert(out, sub.end, ' --no-ext-diff --no-textconv');
     out = insert(out, head!.end, ` ${AGENT_GIT}`);
@@ -238,7 +285,8 @@ function classifyPart(words: Word[], piped: boolean, ctx?: PathContext): Command
   if (!(piped ? PIPE_FILTERS : READ_COMMANDS).has(head)) return 'other';
   if (head === 'find' && anyView(args, (a) => FIND_WRITES.test(a))) return 'other';
   if (head === 'rg' && anyView(args, (a) => RG_PROGRAMS.test(a))) return 'other';
-  if (head === 'sort' && anyView(args, (a) => /^-[a-zA-Z]*o/.test(a) || longOption(a, SORT_RISKY))) return 'other';
+  if (head === 'sort' && anyView(args, (a) => /^-[a-zA-Z]*[oT]/.test(a) || longOption(a, SORT_RISKY))) return 'other';
+  if (head === 'wc' && anyView(args, (a) => longOption(a, ['files0-from']))) return 'other';
   if (head === 'uniq' && anyView(args, (a) => !a.startsWith('-'))) return 'other';
   if (head === 'git') {
     if (!GIT_READ.has(plain(args[0]) ?? '')) return 'other';
@@ -247,6 +295,11 @@ function classifyPart(words: Word[], piped: boolean, ctx?: PathContext): Command
   }
   if (OPTION_RISK.has(head) && args.some((a) => a.glob && views(a).some((v) => /^[-*?[]/.test(v)))) return 'other';
   if (head === 'git' && gitReadsWorktree(plain(args[0])!, args.slice(1))) return 'sensitive';
+  if (followsLinks(head, args)) return 'sensitive';
+  // Exclusions (hardenedCommand) do not reach into a `.git` named as a start point of the search.
+  if (searchesTree(head, args) && args.some((a) => namesGitDir(a, ctx))) return 'sensitive';
+  // PowerShell's Get-Content and Get-ChildItem (cat, ls) read `env:NAME`, `HKCU:\…` from a provider, not a file.
+  if ((head === 'cat' || head === 'ls') && anyView(args, (a) => /^(-[^:=]*[:=])?[^\\/:]{2,}:/.test(a))) return 'sensitive';
   // The folder the shell stands in is read without being named (`grep -r ''`, `rg ''`, `ls`).
   if (ctx && head !== 'pwd' && pathSensitive(ctx.cwd, false, ctx)) return 'sensitive';
   return args.some((a) => wordSensitive(a, head === 'git', ctx)) ? 'sensitive' : 'read';
@@ -463,8 +516,10 @@ export async function toolDecision(permission: PermissionMode, name: string, inp
       const [base, ...rest] = input.pattern.split(/[*?[{]/);
       if (base!.startsWith('~') || !inside(realPath(path.resolve(real, base!))) || rest.join('').split(/[\\/]/).includes('..')) return 'ask';
     }
-    // A glob overrides the ignore rules that keep `.env` and the like out of a plain search.
+    // A glob that names a secret asks; the others run with the secret list left out (guardedGrep). That does not
+    // reach into a `.git` given as the folder to search.
     if (name === 'Grep' && typeof input.glob === 'string' && braces(input.glob).some((g) => isSecretPath(g) || globHitsSecret(g))) return 'ask';
+    if (name === 'Grep' && real.split(/[\\/]+/).some((s) => s.toLowerCase() === '.git')) return 'ask';
     return 'allow';
   }
   if (EDIT_TOOLS.has(name)) {
@@ -476,6 +531,13 @@ export async function toolDecision(permission: PermissionMode, name: string, inp
     return isProtectedPath(real) || isAuthorityFile(real) ? 'ask' : 'allow';
   }
   return permission === 'readonly' ? 'deny' : 'ask';
+}
+
+/** A Grep call that leaves out every name of the secret list: the CLI's own ignore rules do not (it searches hidden files). */
+export function guardedGrep(input: Record<string, unknown>): Record<string, unknown> {
+  const own = typeof input.glob === 'string' && input.glob.trim() ? [input.glob.trim()] : [];
+  // The CLI splits the glob at blanks and passes the parts in order; for rg the last matching glob decides.
+  return { ...input, glob: [...own, ...SECRET_EXCLUDE_GLOBS].join(' ') };
 }
 
 /** Step labels that record what the user decided on a request ("Erlaubt: npm test", "Beantwortet: … → …"). */

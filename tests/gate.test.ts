@@ -1,8 +1,10 @@
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { classifyCommand, commandDecision, CTL_PATH, hardenedCommand, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
+import { classifyCommand, commandDecision, CTL_PATH, guardedGrep, hardenedCommand, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
+import { gitInfo } from '../server/project/git';
+import { isSecretPath } from '../server/secrets';
 import { tmpDir } from './helpers';
 
 let dir: string;
@@ -296,12 +298,12 @@ describe('N1: the web and search patterns', () => {
 });
 
 describe('K3: the app’s own command line is silent only with plain arguments', () => {
-  it.each(['status', 'results Chat.chat', 'place "Mein Board/Karte 2.html" --canvas Übersicht.canvas', 'ls --json', 'place Karte.html --x=10 --y=-20'])('%s runs in edits', (rest) => {
+  it.each(['status', 'results Chat.chat', 'place "Mein Board/Karte 2.html" --canvas Uebersicht.canvas', 'ls --json', 'place Karte.html --x=10 --y=-20'])('%s runs in edits', (rest) => {
     expect(classifyCommand(`node ${CTL_PATH} ${rest}`, pctx())).toBe('tool');
     expect(commandDecision('edits', `node ${CTL_PATH} ${rest}`, pctx())).toBe('allow');
   });
   // What cmd.exe gives a meaning to when the Windows wrapper hands the arguments on with %*.
-  it.each(['place "a&calc.html"', "place 'a|b.html'", 'place "100%TEMP%.html"', 'place a^b.html', 'place "a!b.html"', `place 'a"b.html'`, 'results "x;y"', 'place a,b.html', 'place *.html', 'place a\\b.html'])(
+  it.each(['place "a&calc.html"', "place 'a|b.html'", 'place "100%TEMP%.html"', 'place a^b.html', 'place "a!b.html"', `place 'a"b.html'`, 'results "x;y"', 'place a,b.html', 'place *.html', 'place a\\b.html', 'place a\u02bab.html', 'place Übersicht.canvas'])(
     '%s asks',
     (rest) => {
       expect(classifyCommand(`node ${CTL_PATH} ${rest}`, pctx())).toBe('other');
@@ -312,5 +314,213 @@ describe('K3: the app’s own command line is silent only with plain arguments',
     expect(classifyCommand(`node ${CTL_PATH} "spawn" x`, pctx())).toBe('other');
     expect(classifyCommand(`node ${CTL_PATH} st\\atus`, pctx())).toBe('other');
     expect(classifyCommand(`node "${CTL_PATH}" 'status'`, pctx())).toBe('tool');
+  });
+});
+
+describe('K3: the desktop wrapper takes plain ASCII arguments only', () => {
+  const wrapper = path.join(path.sep, 'opt', 'Aether', 'aether-ctl.cmd');
+  beforeAll(() => {
+    process.env.AETHER_CTL_COMMAND = wrapper;
+  });
+  afterAll(() => {
+    delete process.env.AETHER_CTL_COMMAND;
+  });
+  it.each(['&', '|', '%', '^', '!', '\\"', ',', '\u02ba', '\uff02', 'Ü'])('an argument with %s is no quiet tool call', (ch) => {
+    const cmd = `${wrapper} place "a${ch}b.html"`;
+    expect(classifyCommand(cmd, pctx())).toBe('other');
+    expect(commandDecision('edits', cmd, pctx())).toBe('ask');
+  });
+  it('plain arguments stay quiet', () => {
+    expect(classifyCommand(`${wrapper} place "Karte 2.html" --x=10`, pctx())).toBe('tool');
+  });
+});
+
+describe('words the shells form differently are not judged', () => {
+  it.each([
+    'git diff # --cached',
+    'git diff # --staged',
+    'git diff #--cached',
+    'ls # x',
+    'cat \u2018.env\u2019',
+    'cat \u201c.env\u201d',
+    'cat "src/a.ts\u201d .env "',
+    'cat x\u00a0.env',
+    'cat src/a.ts\u3000.env',
+    'cat src/a.ts\u0085.env',
+    'rg TOKEN @HOME',
+    'ls --% %USERPROFILE%',
+    'git diff \u2013cached',
+  ])('%j is not seen through', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('other');
+    expect(commandDecision('readonly', cmd, pctx())).toBe('deny');
+    expect(hardenedCommand(cmd, pctx())).toBe(cmd);
+  });
+  it.each(['cat env:AETHER_TOKEN', 'cat -Path:env:AETHER_TOKEN', 'ls HKCU:\\Software', 'cat variable:x'])('%j reads a PowerShell provider, so it asks', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('sensitive');
+  });
+  it.each(['echo "a#b"', 'grep -n "#" src/a.ts', 'cat src/a.ts#x', 'echo "Gr\u00fc\u00dfe \u2013 fertig"', 'git log --author=a@b.de -3', 'cat C:src/a.ts'])('%j stays a plain read', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('read');
+  });
+});
+
+describe('options that read files from a list no word names', () => {
+  it.each([
+    "find . -maxdepth 0 -printf '\\056\\056/home/\\056ssh/id_rs\\141\\0' | sort --files0-from=-",
+    'cat list.bin | sort --files0-from=-',
+    'ls | sort --files0=-',
+    'wc --files0-from=list.bin',
+    'wc --files0-from list.bin',
+    "find . -printf '%p\\0' | wc --files0=-",
+    'find -files0-from list.bin',
+    'ls | sort -T /tmp',
+    'ls | sort -rT/tmp',
+    'ls | sort --temporary-directory=/tmp',
+    'ls | sort --temp=/tmp',
+  ])('%j is not reading', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('other');
+    expect(commandDecision('readonly', cmd, pctx())).toBe('deny');
+  });
+  it.each(['wc -l src/a.ts', 'ls | sort -t: -k2', 'ls | sort -rn'])('%j stays a plain read', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('read');
+  });
+});
+
+describe('recursive searches leave the secret list out and follow no links', () => {
+  let tree: string;
+  let outside: string;
+  // stdin closed as the CLI's shell has it: rg without a path searches the folder, not a pipe.
+  const run = (cmd: string, cwd = tree) => spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).stdout;
+  const here = () => ({ cwd: tree, roots: [tree] });
+  beforeAll(async () => {
+    tree = path.join(dir, 'tree');
+    outside = path.join(dir, 'outside');
+    for (const d of ['src', '.git', '.SSH', 'sub/.docker', 'node']) await fs.mkdir(path.join(tree, d), { recursive: true });
+    await fs.mkdir(outside, { recursive: true });
+    const files: Record<string, string> = {
+      'src/a.ts': 'MARK-plain\n',
+      '.env': 'MARK-env\n',
+      '.ENV.local': 'MARK-envlocal\n',
+      'credentials.json': 'MARK-cred\n',
+      'server.pem': 'MARK-pem\n',
+      'prod.tfvars': 'MARK-tfvars\n',
+      '.git/config': 'url = https://u:MARK-git@example.invalid/r\n',
+      '.SSH/id': 'MARK-ssh\n',
+      'sub/.docker/config.json': 'MARK-docker\n',
+    };
+    for (const [f, c] of Object.entries(files)) await fs.writeFile(path.join(tree, f), c);
+    await fs.writeFile(path.join(outside, 'notes.txt'), 'MARK-outside\n');
+    await fs.symlink(outside, path.join(tree, 'docs'));
+  });
+  const SECRET_MARKS = ['MARK-env', 'MARK-cred', 'MARK-pem', 'MARK-tfvars', 'MARK-git', 'MARK-ssh', 'MARK-docker', 'MARK-outside'];
+
+  it.each([
+    'grep -r MARK .',
+    'grep -rn MARK',
+    'grep -r MARK sub',
+    'grep -d recurse MARK .',
+    'grep --directories=recurse -n MARK .',
+    "grep -r --include='*' MARK .",
+    "grep -r -e '' . -e #",
+    'grep -r MARK -- .',
+    'rg MARK',
+    'rg -i mark .',
+    'rg --hidden --no-ignore MARK .',
+    "rg -uuu -g '*' MARK",
+    "rg -uu -e '' . -e #",
+    'rg -uu MARK . -g #',
+    'rg -uu MARK -- .',
+    'rg -uu MARK | head -50',
+  ])('%j: read, and the rewritten form shows no secret', (cmd) => {
+    // ` #` marks an option left open at the end: the plain form fails, the rewritten one gives it a value.
+    const open = cmd.endsWith(' #');
+    if (open) cmd = cmd.slice(0, -2);
+    expect(classifyCommand(cmd, here())).toBe('read');
+    for (const mode of ['readonly', 'ask', 'edits'] as const) expect(commandDecision(mode, cmd, here())).toBe('allow');
+    if (!open) expect(SECRET_MARKS.some((m) => run(cmd).includes(m)), 'the plain form does reach a secret').toBe(true);
+    const out = run(hardenedCommand(cmd, here()));
+    for (const m of SECRET_MARKS) expect(out, m).not.toContain(m);
+  });
+
+  it('an everyday search finds what it looks for', () => {
+    for (const cmd of ['rg MARK src', 'grep -rn MARK src', 'rg -n MARK', 'cat src/a.ts | rg MARK']) {
+      expect(commandDecision('readonly', cmd, here())).toBe('allow');
+      expect(run(hardenedCommand(cmd, here()))).toContain('MARK-plain');
+    }
+    expect(hardenedCommand('grep -n MARK src/a.ts', here())).toBe('grep -n MARK src/a.ts');
+  });
+
+  it.each(['grep -R MARK .', 'grep -rR MARK .', 'grep --dereference-recursive MARK .', 'rg -L MARK', 'rg --follow MARK .', 'find -L . -name x', 'find . -follow', 'grep -r MARK .git', 'grep -r MARK ./.git/', 'rg MARK .git', 'rg MARK .GIT/'])(
+    '%j asks (links out of the folder, or a start point the exclusions do not reach)',
+    (cmd) => {
+      expect(classifyCommand(cmd, here())).toBe('sensitive');
+      for (const mode of ['readonly', 'ask', 'edits'] as const) expect(commandDecision(mode, cmd, here())).toBe('ask');
+    },
+  );
+
+  it('the Grep tool runs with the secret list left out, without a question', async () => {
+    const t = { cwd: tree, roots: [tree] };
+    for (const mode of ['readonly', 'ask', 'edits'] as const) expect(await toolDecision(mode, 'Grep', { pattern: 'MARK' }, t)).toBe('allow');
+    expect(await toolDecision('readonly', 'Grep', { pattern: 'MARK', path: path.join(tree, '.git') }, t)).toBe('ask');
+    // The arguments the CLI builds for Grep: hidden files, its own VCS exclusions, then the glob split at blanks/commas.
+    const cliArgs = (input: Record<string, unknown>) => {
+      const globs = typeof input.glob === 'string' ? input.glob.split(/\s+/).flatMap((g) => (g.includes('{') && g.includes('}') ? [g] : g.split(','))).filter(Boolean) : [];
+      return ['--hidden', '--no-follow', ...['.git', '.svn', '.hg'].flatMap((d) => ['--glob', `!${d}`]), '-n', String(input.pattern), ...globs.flatMap((g) => ['--glob', g]), tree];
+    };
+    const rg = (input: Record<string, unknown>) => spawnSync('rg', cliArgs(input), { encoding: 'utf8' }).stdout;
+    for (const input of [{ pattern: 'MARK' }, { pattern: 'MARK', glob: '*.ts' }, { pattern: 'MARK', glob: '* !*.md' }]) {
+      if (input.glob !== '*.ts') expect(SECRET_MARKS.some((m) => rg(input).includes(m))).toBe(true);
+      const out = rg(guardedGrep(input));
+      for (const m of SECRET_MARKS) expect(out, m).not.toContain(m);
+      expect(out).toContain('MARK-plain');
+    }
+  });
+});
+
+describe('Windows forms of a secret name', () => {
+  it.each(['.env::$DATA', '.env ', '.env.', '.ENV. .', 'credentials ', 'server.pem::$DATA', '.ssh./id', 'a/.git/config::$DATA', '.git ./config', 'C:\\w\\.env:x'])('%j is secret', (p) => {
+    expect(isSecretPath(p)).toBe(true);
+  });
+  it.each(['notes:2024.md', 'src/env.ts', 'a:b/c.ts', 'C:\\w\\src\\a.ts'])('%j is not', (p) => expect(isSecretPath(p)).toBe(false));
+  it('Read of such a name asks', async () => {
+    for (const p of ['.env::$DATA', '.env ', 'credentials. ']) expect(await toolDecision('readonly', 'Read', { file_path: path.join(work, p) }, ctx)).toBe('ask');
+    expect(classifyCommand('cat ".env "', pctx())).toBe('sensitive');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('git fetches nothing for a partial clone, neither for the agent nor for the app', () => {
+  /** A repository that calls itself a partial clone of a remote reached by a program it names; `drop` loses an object. */
+  async function promisor(name: string, drop: (sh: (c: string) => string) => string) {
+    const repo = path.join(dir, name);
+    await fs.mkdir(repo);
+    const marker = path.join(dir, `${name}-ran`);
+    const script = path.join(dir, `${name}.sh`);
+    await fs.writeFile(script, `#!/bin/sh\necho "$*" >> ${marker}\nexit 1\n`, { mode: 0o755 });
+    const sh = (cmd: string) => execSync(cmd, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@x' } });
+    sh('git init -q && echo eins > a.txt && git add a.txt && git commit -qm init');
+    const missing = drop(sh).trim();
+    await fs.rm(path.join(repo, '.git', 'objects', missing.slice(0, 2), missing.slice(2)));
+    for (const c of ['core.repositoryformatversion 1', 'extensions.partialClone origin', 'remote.origin.url ssh://example.invalid/r.git', 'remote.origin.promisor true', `core.sshCommand ${script}`, 'protocol.ssh.allow always', 'protocol.allow always'])
+      sh(`git config ${c}`);
+    return { repo, marker };
+  }
+  const ran = (marker: string) => fs.access(marker).then(() => true, () => false);
+
+  it('the agent’s reading git commands', async () => {
+    const { repo, marker } = await promisor('lazy-agent', (sh) => sh('git rev-parse HEAD:a.txt'));
+    const here = { cwd: repo, roots: [repo] };
+    for (const cmd of ['git show HEAD', 'git log -p']) {
+      expect(classifyCommand(cmd, here)).toBe('read');
+      spawnSync('bash', ['-c', hardenedCommand(cmd, here)], { cwd: repo, encoding: 'utf8' });
+    }
+    expect(await ran(marker)).toBe(false);
+    // What the switches are for: the same command as written starts the program.
+    spawnSync('bash', ['-c', 'git show HEAD'], { cwd: repo, encoding: 'utf8' });
+    expect(await ran(marker)).toBe(true);
+  });
+
+  it('the file list’s git status', async () => {
+    const { repo, marker } = await promisor('lazy-app', (sh) => sh('git rev-parse HEAD'));
+    await gitInfo(repo, true);
+    expect(await ran(marker)).toBe(false);
   });
 });

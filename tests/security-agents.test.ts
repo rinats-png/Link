@@ -288,6 +288,25 @@ describe('H2/H3: Claude adapter', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('searches reach the CLI without the secret list, without a question; git fetches nothing lazily', async () => {
+    const asked: AskRequest[] = [];
+    for (const mode of ['readonly', 'ask', 'edits'] as const) {
+      const { options } = await claudeTurn(mode, work, path.join(dir, 'state-git'), [], asked);
+      expect(options.env.GIT_NO_LAZY_FETCH).toBe('1');
+      const sig = { signal: new AbortController().signal };
+      const hook = (tool_name: string, tool_input: unknown) => options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name, tool_input }, 'id', sig);
+      expect((await hook('Grep', { pattern: 'TOKEN' })).hookSpecificOutput.permissionDecision).toBe('ask');
+      const grep = await options.canUseTool('Grep', { pattern: 'TOKEN', glob: '*.ts' }, sig);
+      expect(grep.behavior).toBe('allow');
+      expect(grep.updatedInput.glob).toMatch(/^\*\.ts !.* !\.\[eE\]\[nN\]\[vV\] /);
+      expect((await hook('Bash', { command: 'rg TOKEN src' })).hookSpecificOutput.permissionDecision).toBe('ask');
+      const rg = await options.canUseTool('Bash', { command: 'rg TOKEN src' }, sig);
+      expect(rg.behavior).toBe('allow');
+      expect(rg.updatedInput.command).toMatch(/^rg TOKEN src '--glob=!.*'$/);
+    }
+    expect(asked).toEqual([]);
+  });
+
   it('readonly: a hook denies writes even when the CLI would allow them; a project allow rule changes nothing', async () => {
     const { options } = await claudeTurn('readonly', work, path.join(dir, 'state-git'));
     const deny = await options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'touch x' } }, 'id', {

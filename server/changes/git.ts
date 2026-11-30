@@ -36,7 +36,9 @@ const SAFE_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 /**
  * Overrides applied to every call (never written to any config): no line-ending conversion,
- * no fsmonitor daemons, no hooks, no programs named in a repository's config (pager, editor, gpg), paths unquoted.
+ * no fsmonitor daemons, no hooks, no programs named in a repository's config (pager, editor, gpg), paths unquoted,
+ * no transport (the app never talks to a remote; a partial clone would otherwise fetch a missing object through the
+ * transport its config names). A protocol's own `allow` in the repository beats `protocol.allow`, so each is named.
  * Porcelain `diff` calls also pass --no-ext-diff --no-textconv (an empty `diff.external` would be run as a command).
  */
 export const SAFE_GIT_CONFIG = [
@@ -49,10 +51,12 @@ export const SAFE_GIT_CONFIG = [
   '-c', 'sequence.editor=:',
   '-c', 'log.showSignature=false',
   '-c', 'submodule.recurse=false',
+  '-c', 'protocol.allow=never',
+  ...['file', 'git', 'ssh', 'http', 'https', 'ftp', 'ftps', 'ext', 'fd'].flatMap((p) => ['-c', `protocol.${p}.allow=never`]),
 ];
 
 /** Environment additions that belong to SAFE_GIT_CONFIG. */
-export const SAFE_GIT_ENV = { GIT_ATTR_SOURCE: SAFE_ATTR_SOURCE, GIT_PAGER: 'cat', GIT_EDITOR: ':' } as const;
+export const SAFE_GIT_ENV = { GIT_ATTR_SOURCE: SAFE_ATTR_SOURCE, GIT_PAGER: 'cat', GIT_EDITOR: ':', GIT_NO_LAZY_FETCH: '1' } as const;
 
 const OVERRIDES = [
   ...SAFE_GIT_CONFIG,

@@ -65,12 +65,15 @@ export function isSecretDir(name: string): boolean {
   return DIR_SET.has(name.toLowerCase());
 }
 
-/** True for a relative (POSIX or native) path that names a secret file or lies in a secret folder. */
+/**
+ * True for a relative (POSIX or native) path that names a secret file or lies in a secret folder. Each part counts
+ * as Windows opens it: without a data stream (`name:stream`) and without dots and blanks at the end.
+ */
 export function isSecretPath(relPath: string): boolean {
   const parts = relPath
     .split(/[\\/]+/)
-    .filter((s) => s && s !== '.')
-    .map((p) => p.toLowerCase());
+    .map((p) => p.split(':')[0]!.replace(/[. ]+$/, '').toLowerCase())
+    .filter((s) => s);
   if (!parts.length) return false;
   if (parts.some((d) => DIR_SET.has(d))) return true;
   const last = parts[parts.length - 1]!;
