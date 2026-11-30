@@ -1,0 +1,497 @@
+/* Focus: tiles, stage, wall, compare. Tokens only (docs/DESIGN.md). */
+
+.focus-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* ── top bar ── */
+.focus-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  height: 44px;
+  padding: 0 var(--s3) 0 var(--s4);
+}
+.focus-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+  min-width: 0;
+}
+.focus-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.focus-sum {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.focus-sum.needs-you {
+  color: var(--accent);
+}
+.focus-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.focus-layouts button {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 var(--s2);
+}
+.focus-next {
+  height: 26px;
+}
+.focus-bc {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  animation: focus-in var(--t-fast) var(--ease);
+}
+.focus-bc textarea.input {
+  width: min(380px, 34vw);
+  height: 30px;
+  min-height: 30px;
+  padding: 5px var(--s2);
+  resize: none;
+  line-height: 1.45;
+}
+@keyframes focus-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.focus-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--s2) var(--s2);
+}
+
+/* ── one tile ── */
+.focus-tile {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition: border-color var(--t-fast) var(--ease);
+}
+.focus-tile.is-active {
+  border-color: var(--line-strong);
+}
+.focus-tile.is-dropover {
+  border-color: var(--accent-line);
+  box-shadow: var(--ring);
+}
+.ft-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  height: var(--titlebar-h);
+  padding: 0 var(--s1) 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: grab;
+  user-select: none;
+}
+.focus-tile.is-waiting .ft-head {
+  border-bottom-color: var(--accent-line);
+}
+.ft-head .kind-icon,
+.ft-head svg {
+  flex: none;
+  color: var(--text-3);
+}
+.ft-name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft-spacer {
+  flex: 1;
+}
+.ft-hover {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.focus-tile:hover .ft-hover,
+.ft-head:focus-within .ft-hover {
+  opacity: 1;
+}
+.ft-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ft-body > .view-empty {
+  height: 100%;
+}
+/* The tile header already names the chat and shows its dot. */
+.focus-view .ft-body > .chat-view.mode-focus > .chat-head {
+  display: none;
+}
+.ft-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: pointer;
+}
+
+/* ── tiles ── */
+.focus-tiles {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ft-row {
+  display: flex;
+  min-height: 0;
+}
+.ft-cell {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.ft-gutter {
+  position: relative;
+  flex: none;
+}
+.ft-gutter.is-col {
+  width: var(--s2);
+  cursor: col-resize;
+}
+.ft-gutter.is-row {
+  height: var(--s2);
+  cursor: row-resize;
+}
+.ft-gutter::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: transparent;
+  transition: background var(--t-fast) var(--ease);
+}
+.ft-gutter.is-col::after {
+  top: 30%;
+  bottom: 30%;
+  left: 3px;
+  width: 2px;
+}
+.ft-gutter.is-row::after {
+  left: 30%;
+  right: 30%;
+  top: 3px;
+  height: 2px;
+}
+.ft-gutter:hover::after,
+.focus-tiles.is-resizing .ft-gutter:active::after {
+  background: var(--accent-2);
+}
+.focus-tiles.is-resizing {
+  user-select: none;
+}
+.focus-tiles.is-resizing .ft-body {
+  pointer-events: none;
+}
+.focus-max {
+  display: flex;
+  height: 100%;
+}
+
+/* ── stage ── */
+.focus-stage {
+  display: flex;
+  gap: var(--s2);
+  height: 100%;
+}
+.stage-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.stage-side {
+  display: flex;
+  flex: 0 0 25%;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 220px;
+  overflow-y: auto;
+}
+.stage-small {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 120px;
+}
+.stage-side.is-scroll .stage-small {
+  flex: 0 0 calc((100% - 3 * var(--s2)) / 4);
+}
+.stage-small .focus-tile:hover {
+  border-color: var(--accent-line);
+}
+.stage-small .ft-head {
+  cursor: pointer;
+}
+/* Small tiles watch; the composer belongs to the big one. */
+.stage-small .dock-col {
+  display: none;
+}
+
+/* ── wall ── */
+.focus-wall {
+  position: relative;
+  height: 100%;
+  overflow: auto;
+}
+.wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  align-content: start;
+  gap: var(--s2);
+}
+.wall-tile {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 6px;
+  height: 104px;
+  padding: var(--s2) var(--s3) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-align: left;
+  transition:
+    background var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease);
+}
+.wall-tile:hover {
+  background: var(--surface-2);
+}
+.wall-tile.is-waiting {
+  border-color: var(--accent-line);
+}
+.wall-tile.is-dim {
+  opacity: 0.45;
+}
+.wall-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  color: var(--text-3);
+}
+.wall-name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wall-line {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.wall-tile.is-waiting .wall-line {
+  color: var(--accent);
+}
+.wall-tile.is-missing .wall-line {
+  color: var(--text-3);
+}
+.wall-open {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: var(--overlay);
+  animation: focus-in var(--t-fast) var(--ease);
+}
+.wall-panel {
+  display: flex;
+  width: min(920px, 94%);
+  height: 92%;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+}
+
+/* ── compare ── */
+.focus-compare {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  animation: focus-in var(--t-fast) var(--ease);
+}
+.compare-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s3);
+  height: 44px;
+  padding: 0 var(--s3) 0 var(--s4);
+}
+.compare-title {
+  font-weight: 500;
+}
+.compare-hint {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.compare-cols {
+  display: grid;
+  flex: 1;
+  gap: var(--s2);
+  min-height: 0;
+  padding: 0 var(--s2) var(--s2);
+  overflow-x: auto;
+}
+.compare-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.compare-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 38px;
+  padding: 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.compare-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compare-meta {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.compare-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s3) var(--s4) var(--s4);
+}
+
+/* ── drop from the sidebar ── */
+.focus-drop {
+  position: absolute;
+  inset: var(--s2);
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--accent-2);
+  border-radius: var(--r-lg);
+  background: color-mix(in oklab, var(--accent-2) 8%, transparent);
+}
+.focus-drop span {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+}
+
+.focus-empty {
+  height: 100%;
+}
+.focus-empty svg {
+  color: var(--text-3);
+}
+
+/* ── focus shown inside a canvas ── */
+.focus-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  height: 100%;
+  padding: var(--s3);
+}
+.focus-card ul {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 2px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.focus-card li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 26px;
+  color: var(--text-2);
+}
+.focus-card .btn {
+  align-self: flex-start;
+}
+
+/* ── "Neuer Fokus …" ── */
+.new-focus .nf-grid {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: var(--s3);
+  margin-top: var(--s4);
+}
+.new-focus .nf-grid .input {
+  margin-top: 0;
+}
+.new-focus .segmented {
+  justify-self: start;
+}
+.new-focus .segmented button {
+  min-width: 40px;
+}
+.nf-label {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.new-focus .dialog-actions {
+  align-items: center;
+}
+.nf-hint {
+  margin-right: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}

@@ -189,17 +189,27 @@
   color: var(--danger);
 }
 .dv-path {
+  display: flex;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  text-overflow: ellipsis;
+  font-variant-ligatures: none;
   white-space: nowrap;
-  direction: ltr;
 }
+/* The folder part gives way first, the file name stays readable. */
 .dv-path .dir {
+  flex: 0 1 auto;
+  min-width: 1ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-3);
+}
+.dv-path .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dv-stat {
   display: inline-flex;
@@ -262,6 +272,8 @@
   padding-bottom: var(--s4);
 }
 .dv-table {
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'calt' 0;
   width: max-content;
   min-width: 100%;
   padding-top: var(--s1);
@@ -340,7 +352,7 @@
 /* "+" am Rand beim Überfahren */
 .dv-add {
   position: absolute;
-  left: calc(var(--dv-num-w) * 2 - 9px);
+  left: calc(var(--dv-num-w) * 2);
   top: 1px;
   display: grid;
   place-items: center;
@@ -399,8 +411,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--s2);
-  width: min(620px, calc(100cqw - var(--s5)));
-  max-width: 620px;
+  width: min(620px, calc(100cqw - var(--dv-num-w) * 2 - 18px - var(--s4)));
   margin: var(--s1) 0 var(--s2) calc(var(--dv-num-w) * 2 + 18px);
   padding: var(--s2) var(--s3);
   border: 1px solid var(--line-strong);
@@ -440,6 +451,10 @@
   flex-direction: column;
   align-items: stretch;
   border-color: var(--accent-line);
+}
+.dv-editor textarea.input:focus,
+.dv-editor textarea.input:focus-visible {
+  box-shadow: none;
 }
 .dv-editor textarea.input {
   min-height: 64px;

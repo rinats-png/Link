@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
-import { Columns3, Ellipsis, FileX, LayoutGrid, MessageSquarePlus, PanelLeft, Plus, Send, X } from 'lucide-react';
+import { Columns3, Ellipsis, FileX, Grid3x3, LayoutGrid, MessageSquarePlus, PanelLeft, Plus, Send, X } from 'lucide-react';
 import type { FocusFile } from '@shared/types';
 import { EntryView, type ViewProps } from '../views/registry';
 import { getEntryActions, request } from '../views/actions';
@@ -335,7 +335,7 @@ function FocusBar(props: {
   const LAYOUTS: [Layout, typeof LayoutGrid][] = [
     ['tiles', LayoutGrid],
     ['stage', PanelLeft],
-    ['strip', Columns3],
+    ['strip', Grid3x3],
   ];
   return (
     <div className="focus-bar">

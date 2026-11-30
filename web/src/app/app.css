@@ -188,17 +188,15 @@
   transform: rotate(90deg);
 }
 .tree-name {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A folder's link symbol sits right behind its name. */
 .tree-row[data-kind='folder'] .tree-name {
   flex: 0 1 auto;
-}
-.tree-row > .tree-name + * {
-  margin-left: 0;
 }
 .tree-link {
   flex: none;
@@ -215,10 +213,6 @@
 }
 .tree-row .dot + .tree-kind {
   margin-left: var(--s2);
-}
-/* push whatever comes last to the right edge */
-.tree-row > .tree-name {
-  flex: 1 1 auto;
 }
 .tree-more {
   position: absolute;

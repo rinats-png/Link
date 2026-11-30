@@ -241,6 +241,19 @@ try {
   await page.keyboard.press('Control+b');
   await page.locator('.sidebar').waitFor();
 
+  // ── Sidebar width: drag the edge, it is remembered; collapse all ──
+  const widthBefore = (await page.locator('.sidebar').boundingBox()).width;
+  const edge = await page.getByRole('separator', { name: 'Breite der Seitenleiste' }).boundingBox();
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + 100, edge.y + 300, { steps: 6 });
+  await page.mouse.up();
+  const widthAfter = (await page.locator('.sidebar').boundingBox()).width;
+  assert.ok(widthAfter > widthBefore + 60, `sidebar wider (${widthBefore} → ${widthAfter})`);
+  await page.getByRole('button', { name: 'Alle zuklappen' }).click();
+  await eventually(async () => (await row('Ziel/Zweite.md').count()) === 0, 3000, 'folders collapsed');
+  await row('Ziel').click(); // opens again
+
   // ── Sidebar filter ──
   const filter = page.getByRole('searchbox', { name: 'Vault filtern' });
   await filter.fill('zweite');
@@ -279,6 +292,7 @@ try {
   await page.keyboard.press('Escape');
   await page.reload();
   await row('Willkommen.md').waitFor();
+  assert.equal(Math.round((await page.locator('.sidebar').boundingBox()).width), Math.round(widthAfter), 'sidebar width remembered');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent')), '#62b59c');
   await page.getByRole('button', { name: 'Einstellungen' }).click();

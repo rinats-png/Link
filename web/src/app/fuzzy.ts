@@ -3,7 +3,8 @@
 export const queryWords = (q: string): string[] => q.toLowerCase().split(/\s+/).filter(Boolean);
 
 function subsequence(hay: string, word: string): number {
-  if (word.length < 2) return -1;
+  // Too short a word would match nearly everything.
+  if (word.length < 3) return -1;
   let from = 0;
   let last = -1;
   let gaps = 0;
@@ -14,7 +15,7 @@ function subsequence(hay: string, word: string): number {
     last = i;
     from = i + 1;
   }
-  return Math.max(1, 40 - gaps);
+  return gaps > word.length * 2 ? -1 : Math.max(1, 40 - gaps);
 }
 
 /** Higher is better; -1 = no match. `hay` must be lower case. */

@@ -121,9 +121,16 @@ function CommentEditor({ initial }: { initial: string }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.focus();
+    // Only scroll vertically: the note is sticky, a horizontal jump would hide the code.
+    el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
-    el.scrollIntoView({ block: 'nearest' });
+    const box = el.closest('.dv-note')?.getBoundingClientRect();
+    const sc = el.closest('.dv-scroll');
+    if (box && sc) {
+      const view = sc.getBoundingClientRect();
+      if (box.bottom > view.bottom - 8) sc.scrollTop += box.bottom - view.bottom + 24;
+      else if (box.top < view.top) sc.scrollTop -= view.top - box.top + 24;
+    }
   }, []);
   return (
     <div className="dv-note dv-editor">
@@ -203,7 +210,11 @@ function Line({ file, row, lang }: { file: string; row: LineRow; lang?: string }
       <span className="dv-nums">
         <span className="dv-num">{row.old ?? ''}</span>
         <span className="dv-num">{row.new ?? ''}</span>
-        <button className="dv-add" aria-label={`Anmerkung zu Zeile ${row.new ?? row.old}`} tabIndex={-1} onClick={() => diffActions.startComment(anchorOf(file, row))}>
+        <button className="dv-add" aria-label={`Anmerkung zu Zeile ${row.new ?? row.old}`} tabIndex={-1}
+          // Focusing a button in the sticky gutter would scroll the diff sideways.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => diffActions.startComment(anchorOf(file, row))}
+        >
           <Plus size={12} strokeWidth={2.25} />
         </button>
       </span>

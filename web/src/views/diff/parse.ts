@@ -148,10 +148,18 @@ function pair(del: LineRow, add: LineRow): void {
   for (let p = x.length - 1; p >= 0; p--)
     for (let q = y.length - 1; q >= 0; q--)
       dp[p * w + q] = x[p].t === y[q].t ? dp[(p + 1) * w + q + 1] + 1 : Math.max(dp[(p + 1) * w + q], dp[p * w + q + 1]);
-  const common = dp[0];
-  const same = (s: { t: string }[]) => s.reduce((n, t) => n + (t.t.trim() ? 1 : 0), 0);
-  // Barely similar lines: whole-line highlight says more than confetti.
-  if (common < Math.max(1, Math.min(same(x), same(y)) * 0.35)) return;
+  // Barely similar lines: the whole-line tint says more than confetti. Similarity = shared visible characters.
+  const visible = (s: string) => s.replace(/\s+/g, '').length;
+  let shared = 0;
+  for (let p = 0, q = 0; p < x.length && q < y.length; ) {
+    if (x[p].t === y[q].t) {
+      shared += x[p].t.trim().length;
+      p++;
+      q++;
+    } else if (dp[(p + 1) * w + q] >= dp[p * w + q + 1]) p++;
+    else q++;
+  }
+  if (shared < 0.5 * Math.max(visible(del.text), visible(add.text))) return;
   const dx: [number, number][] = [];
   const dy: [number, number][] = [];
   const push = (list: [number, number][], tok: { t: string; at: number }) => {

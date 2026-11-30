@@ -372,11 +372,12 @@
 .dock-term {
   position: absolute;
   inset: 0;
-  padding: var(--s1) var(--s2) var(--s2) var(--s3);
   overflow: hidden;
 }
+/* The fit addon only counts the padding of the terminal element itself. */
 .dock-term .xterm {
   height: 100%;
+  padding: var(--s1) var(--s2) var(--s2) var(--s3);
 }
 .dock-term .xterm-viewport {
   background: transparent !important;
