@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useMemo, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Marked, type Token, type Tokens } from 'marked';
-import DOMPurify from 'dompurify';
+import DOMPurify, { type Config } from 'dompurify';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import c from 'highlight.js/lib/languages/c';
@@ -22,7 +22,7 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { copyText } from './util';
-import { autoLoadImage, imageHtml, safeHttpUrl } from '../../lib/urls';
+import { safeHttpUrl } from '../../lib/urls';
 import { Lru, renderCached } from './blockCache';
 
 const LANGS = { bash, c, cpp, csharp, css, diff, go, java, javascript, json, markdown, php, python, ruby, rust, sql, typescript, xml, yaml };
@@ -36,48 +36,121 @@ md.use({
     code({ text, lang }: Tokens.Code) {
       const l = (lang ?? '').trim().split(/\s+/)[0] ?? '';
       const html = l && hljs.getLanguage(l) ? hljs.highlight(text, { language: l, ignoreIllegals: true }).value : esc(text);
-      return `<div class="md-code"><div class="md-code-bar"><span>${esc(l)}</span><button type="button" class="md-copy">Kopieren</button></div><pre><code class="hljs">${html}</code></pre></div>`;
-    },
-    image({ href, title, text }: Tokens.Image) {
-      const url = safeHttpUrl(href ?? '');
-      if (url && allowedImages.has(url)) return `<img src="${esc(url)}" alt="${esc(text ?? '')}"${title ? ` title="${esc(title)}"` : ''}>`;
-      return imageHtml(href ?? '', title, text ?? '');
+      // The copy button is added after sanitizing (see sanitize): content cannot bring buttons along.
+      return `<div class="md-code"><div class="md-code-bar"><span>${esc(l)}</span></div><pre><code class="hljs">${html}</code></pre></div>`;
     },
   },
 });
 
-// Own instance so the link hook below stays private to the chat.
+/**
+ * Agent and note text is shown, never obeyed: what stays after sanitizing asks no foreign address by being displayed
+ * and sends nothing anywhere. So the lists are closed (what Markdown needs, nothing that loads or submits: no media,
+ * SVG, forms, buttons, `style`, `srcset`, `data-*`), and the only elements that react to a click — the copy button
+ * and "Bild von … laden" — are created here, after sanitizing, as <button>, which content cannot contain.
+ */
+const SANITIZE = {
+  ALLOWED_TAGS: [
+    'a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'cite', 'code', 'col', 'colgroup', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em',
+    'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'input', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q',
+    's', 'samp', 'small', 'span', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul', 'var', 'wbr',
+  ],
+  ALLOWED_ATTR: ['href', 'title', 'alt', 'src', 'class', 'align', 'colspan', 'rowspan', 'start', 'type', 'checked', 'disabled', 'open', 'width', 'height', 'lang', 'dir'],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
+  RETURN_DOM_FRAGMENT: true as const,
+} satisfies Config;
+
+/** Classes of this renderer and of highlight.js; any other class from the content could dress it up as part of the app. */
+const OWN_CLASS = /^(hljs(-[\w-]+)?|language-[\w-]+|[a-z]+_|md-code|md-code-bar)$/;
+
+/**
+ * The address under which an image loads by itself, or null: a vault file (`/vault-raw/…`, normalized, and still
+ * below that folder afterwards — no `..`, however it is spelled), inline image data, or a blob of this page.
+ */
+function selfLoadingImage(src: string): string | null {
+  if (/^data:image\//i.test(src) || /^blob:/i.test(src)) return src;
+  if (!src.startsWith('/vault-raw/')) return null;
+  try {
+    const u = new URL(src, location.origin);
+    if (!u.pathname.startsWith('/vault-raw/') || /\\|(^|\/)\.\.(\/|$)/.test(decodeURIComponent(u.pathname))) return null;
+    return u.pathname + u.search;
+  } catch {
+    return null;
+  }
+}
+
+/** Images of the block being sanitized that may not load: element → outside address to offer (null: none). */
+const blockedImages = new WeakMap<Element, string | null>();
+
+// Own instance so the hooks below stay private to the chat.
 const purify = DOMPurify(window);
+purify.addHook('uponSanitizeAttribute', (node, data) => {
+  // DOMPurify's address rule knows no blob:; whether the image loads is decided below.
+  if (node.tagName === 'IMG' && data.attrName === 'src' && /^blob:/i.test(data.attrValue.trim())) data.forceKeepAttr = true;
+});
 purify.addHook('afterSanitizeAttributes', (node) => {
+  const own = (node.getAttribute('class') ?? '').split(/\s+/).filter((c) => OWN_CLASS.test(c)).join(' ');
+  if (own) node.setAttribute('class', own);
+  else node.removeAttribute('class');
   if (node.tagName === 'A' && node.getAttribute('href')) {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noopener noreferrer');
   }
-  if (node.tagName === 'INPUT') node.setAttribute('disabled', '');
-  // Raw <img> in the text: an outside image does not load by itself (see imageHtml).
-  if (node.tagName === 'IMG') {
-    const src = node.getAttribute('src') ?? '';
-    const allowed = safeHttpUrl(src);
-    if (!autoLoadImage(src) && !(allowed && allowedImages.has(allowed))) {
-      node.removeAttribute('src');
-      node.removeAttribute('srcset');
-      const url = safeHttpUrl(src);
-      if (url && /^https?:\/\//i.test(src.trim())) {
-        node.setAttribute('data-src', url);
-        node.setAttribute('class', 'md-img-blocked');
-        node.setAttribute('title', `Bild von ${new URL(url).host} laden`);
-      }
-    }
+  // Task lists only: any other input (type=image loads its src) goes.
+  if (node.tagName === 'INPUT') {
+    if (node.getAttribute('type') === 'checkbox') node.setAttribute('disabled', '');
+    else node.remove();
+  }
+  if (node.tagName !== 'IMG') {
+    node.removeAttribute('src');
+    return;
+  }
+  // An image from elsewhere would tell its server that (and when) the text was read: it loads only after a click.
+  const raw = (node.getAttribute('src') ?? '').trim();
+  const outside = /^https?:\/\//i.test(raw) ? safeHttpUrl(raw) : null;
+  const src = selfLoadingImage(raw) ?? (outside && allowedImages.has(outside) ? outside : null);
+  if (src) {
+    node.setAttribute('src', src);
+  } else {
+    node.removeAttribute('src');
+    blockedImages.set(node, outside);
   }
 });
+
+function sanitize(html: string): string {
+  const frag = purify.sanitize(html, SANITIZE);
+  const doc = frag.ownerDocument;
+  const button = (cls: string, label: string) => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.textContent = label;
+    return b;
+  };
+  for (const bar of frag.querySelectorAll('.md-code > .md-code-bar')) bar.append(button('md-copy', 'Kopieren'));
+  for (const img of frag.querySelectorAll('img')) {
+    const outside = blockedImages.get(img);
+    if (outside === undefined) continue;
+    if (outside === null) {
+      img.replaceWith(img.getAttribute('alt') ?? '');
+      continue;
+    }
+    const load = button('md-img-load', `Bild von ${new URL(outside).host} laden`);
+    load.dataset.src = outside;
+    const title = img.getAttribute('title');
+    if (title) load.title = title;
+    img.replaceWith(load);
+  }
+  const box = doc.createElement('div');
+  box.append(frag);
+  return box.innerHTML;
+}
 
 /** One sanitized HTML string per top-level block, so blocks that did not change are not touched while text streams in. */
 export function renderBlocks(text: string): string[] {
   const tokens = md.lexer(text);
   const blocks = (tokens as Token[]).filter((t) => t.type !== 'space');
-  return renderCached(blocks, tokens.links, blockCache, (t) =>
-    purify.sanitize(md.parser(Object.assign([t], { links: tokens.links })), { ADD_ATTR: ['target'] }),
-  );
+  return renderCached(blocks, tokens.links, blockCache, (t) => sanitize(md.parser(Object.assign([t], { links: tokens.links }))));
 }
 
 /** Rendered blocks by source; shared by all messages (an unchanged block is not rendered again on the next delta). */
@@ -110,13 +183,14 @@ export function allowImage(raw: string | undefined): void {
 }
 
 function onClick(e: MouseEvent<HTMLDivElement>) {
-  const pending = (e.target as HTMLElement).closest<HTMLElement>('.md-img-load, .md-img-blocked');
-  if (pending) {
-    e.preventDefault();
-    allowImage(pending.dataset.src);
+  // Only <button>: the sanitizer lets none through, so these are the ones made in sanitize().
+  const target = e.target as HTMLElement;
+  const load = target.closest<HTMLButtonElement>('button.md-img-load');
+  if (load) {
+    allowImage(load.dataset.src);
     return;
   }
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.md-copy');
+  const btn = target.closest<HTMLButtonElement>('button.md-copy');
   if (!btn) return;
   const code = btn.closest('.md-code')?.querySelector('code')?.textContent ?? '';
   void copyText(code).then(() => {

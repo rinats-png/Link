@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,8 +7,13 @@ import { fileURLToPath } from 'node:url';
 export interface Config {
   /** Absolute vault root. */
   root: string;
-  /** `<vault>/.tessera` — app data, never shown in the tree. */
+  /**
+   * App data of this vault: settings, registers (chat rights, confirmed flows, own copies), devices, schedules, shadow
+   * copies. Lies in the user's app-data folder, outside the vault and outside every folder an agent works in.
+   */
   appDir: string;
+  /** `<vault>/.tessera` — what belongs to the vault's content and carries no authority: trash, order, card data. */
+  vaultDir: string;
   port: number;
   host: string;
   dev: boolean;
@@ -25,9 +31,35 @@ export const APP_ROOT = path.resolve(process.env.TESSERA_APP_ROOT || path.join(p
 export interface ConfigOverrides {
   root?: string;
   port?: number;
-  host?: string;
   dev?: boolean;
+  /** Base of the app data (default: AETHER_DATA_DIR, else the user's app-data folder). */
+  dataDir?: string;
 }
+
+const isInside = (root: string, target: string): boolean => {
+  const rel = path.relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+/**
+ * Where app data lives: AETHER_DATA_DIR (the desktop shell passes Electron's `userData`; tests and dev instances
+ * pass their own), else `%APPDATA%\Aether`, `~/Library/Application Support/Aether` or `$XDG_CONFIG_HOME/Aether`.
+ */
+export function dataBaseDir(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.AETHER_DATA_DIR) return path.resolve(env.AETHER_DATA_DIR);
+  const home = os.homedir();
+  if (process.platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Aether');
+  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'Aether');
+  const xdg = env.XDG_CONFIG_HOME;
+  return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home, '.config'), 'Aether');
+}
+
+/** Folder name of a vault below `<data>/vaults/`: hash of its resolved path. */
+export const vaultKey = (realRoot: string): string =>
+  createHash('sha256').update(process.platform === 'win32' ? realRoot.toLowerCase() : realRoot).digest('hex').slice(0, 20);
+
+/** The main server only ever listens on loopback; other addresses are opened by remote access, behind its gate. */
+export const LOOPBACK_HOST = '127.0.0.1';
 
 export async function loadConfig(over: ConfigOverrides = {}): Promise<Config> {
   const env = process.env;
@@ -36,11 +68,21 @@ export async function loadConfig(over: ConfigOverrides = {}): Promise<Config> {
     over.root ?? env.TESSERA_VAULT ?? (dev ? path.join(APP_ROOT, '.vault-dev') : path.join(os.homedir(), 'Tessera Vault')),
   );
   const pkg = JSON.parse(await fs.readFile(path.join(APP_ROOT, 'package.json'), 'utf8')) as { version: string };
+  // The key is the resolved path, so a vault reached through a link shares its app data.
+  await fs.mkdir(root, { recursive: true });
+  const realRoot = await fs.realpath(root);
+  const base = path.resolve(over.dataDir ?? dataBaseDir(env));
+  await fs.mkdir(base, { recursive: true, mode: 0o700 });
+  const realBase = await fs.realpath(base);
+  // App data inside the vault (or the vault inside it) would put the registers back where agents write.
+  if (isInside(realRoot, realBase) || isInside(realBase, realRoot))
+    throw new Error(`Der App-Daten-Ordner (${realBase}) und die Vault (${realRoot}) dürfen nicht ineinander liegen. Lege mit AETHER_DATA_DIR einen anderen Ordner fest.`);
   return {
     root,
-    appDir: path.join(root, APP_DIR_NAME),
+    appDir: path.join(realBase, 'vaults', vaultKey(realRoot)),
+    vaultDir: path.join(root, APP_DIR_NAME),
     port: over.port ?? Number(env.PORT ?? 4517),
-    host: over.host ?? env.HOST ?? '127.0.0.1',
+    host: LOOPBACK_HOST,
     dev,
     version: pkg.version,
     appRoot: APP_ROOT,
@@ -61,6 +103,9 @@ export async function prepareVault(config: Config, seedDir = path.join(APP_ROOT,
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
   }
-  await fs.mkdir(path.join(config.appDir, 'trash'), { recursive: true });
+  await fs.mkdir(path.join(config.vaultDir, 'trash'), { recursive: true });
+  await fs.mkdir(config.appDir, { recursive: true, mode: 0o700 });
+  // For people looking into the app-data folder: which vault this is.
+  await fs.writeFile(path.join(config.appDir, 'vault.json'), JSON.stringify({ root: config.root }, null, 2) + '\n').catch(() => {});
   return seeded;
 }

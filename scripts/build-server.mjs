@@ -1,12 +1,16 @@
 // Bundles the server (server/index.ts) into dist/server/index.mjs, so it runs without tsx:
 //   node dist/server/index.mjs        (or Electron's node in the desktop app)
 // Native and lazily loaded packages stay external and ship as real dependencies.
+// dist/meta/server.json lists every file that went into the bundle (esbuild metafile): the Windows build takes
+// the bundled npm packages for the SBOM and the dependency audit from it (scripts/build-windows-report.mjs).
 import { build } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-await build({
+const result = await build({
   absWorkingDir: root,
   entryPoints: ['server/index.ts'],
   outfile: 'dist/server/index.mjs',
@@ -23,6 +27,7 @@ await build({
     'fsevents', // optional native watcher of chokidar on macOS
   ],
   sourcemap: 'linked',
+  metafile: true,
   legalComments: 'none',
   logLevel: 'warning',
   banner: {
@@ -38,4 +43,6 @@ await build({
   },
 });
 
+fs.mkdirSync(path.join(root, 'dist/meta'), { recursive: true });
+fs.writeFileSync(path.join(root, 'dist/meta/server.json'), JSON.stringify(result.metafile));
 console.log('[build-server] dist/server/index.mjs');
