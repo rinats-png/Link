@@ -6,7 +6,7 @@ import { html } from '@codemirror/lang-html';
 import { json } from '@codemirror/lang-json';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { python } from '@codemirror/lang-python';
-import { LanguageDescription, indentUnit } from '@codemirror/language';
+import { LanguageDescription, indentUnit, type LanguageSupport } from '@codemirror/language';
 import { Annotation, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, placeholder } from '@codemirror/view';
 import type { ViewProps } from '../registry';
@@ -20,15 +20,15 @@ import './note.css';
 
 const external = Annotation.define<boolean>();
 
-const lang = (names: string[], support: () => ReturnType<typeof javascript>) =>
+const lang = (names: string[], support: () => LanguageSupport) =>
   LanguageDescription.of({ name: names[0], alias: names, load: async () => support() });
 const codeLanguages = [
   lang(['javascript', 'js', 'jsx', 'mjs'], () => javascript()),
   lang(['typescript', 'ts', 'tsx'], () => javascript({ typescript: true, jsx: true })),
-  lang(['json', 'jsonc'], () => json() as never),
-  lang(['css'], () => css() as never),
-  lang(['html', 'xml', 'svg'], () => html() as never),
-  lang(['python', 'py'], () => python() as never),
+  lang(['json', 'jsonc'], () => json()),
+  lang(['css'], () => css()),
+  lang(['html', 'xml', 'svg'], () => html()),
+  lang(['python', 'py'], () => python()),
 ];
 
 const nf = new Intl.NumberFormat('de-DE');

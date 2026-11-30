@@ -144,8 +144,8 @@ export const useVault = create<VaultState>()((set, get) => ({
 
   async move(from, to) {
     await Promise.all([...saveTimers.keys()].filter((p) => isSameOrBelow(p, from)).map(flushSave));
+    markEcho(from, to); // the server's echo can arrive before this request resolves
     const { path } = await api.vault.move(from, to);
-    markEcho(from, path);
     const files: Record<string, CachedFile> = {};
     for (const [p, f] of Object.entries(get().files)) files[remapPath(p, from, path) ?? p] = f;
     set({ files });
