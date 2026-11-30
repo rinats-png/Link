@@ -150,7 +150,8 @@ export function registerProject(app: Express, ctx: ServerContext): void {
     const asked = typeof body.editor === 'string' && body.editor.trim() ? body.editor.trim() : undefined;
     if (asked && asked !== configured && !EDITORS.includes(asked)) throw new HttpError(400, 'Unbekannter Editor');
     const wanted = asked ?? configured;
-    const [cmd, ...args] = wanted ? wanted.split(/\s+/) : [await firstEditor()];
+    const parts: string[] = wanted ? wanted.split(/\s+/) : [(await firstEditor()) ?? ''];
+    const [cmd, ...args] = parts;
     if (!cmd) throw new HttpError(404, 'Kein Editor gefunden. Trage in den Einstellungen einen Editor ein, z. B. „code“.');
     const cmdPath = await onPath(cmd);
     if (!cmdPath) throw new HttpError(404, `Editor „${cmd}“ nicht gefunden. Prüfe die Einstellung „Editor“.`);
