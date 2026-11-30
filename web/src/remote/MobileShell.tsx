@@ -12,7 +12,10 @@ import { KindIcon } from '../app/KindIcon';
 import { MobileHome } from './MobileHome';
 import './mobile.css';
 
-/** "No connection" shows only after a moment, so a page load or a short hiccup does not flash it. */
+/**
+ * "No connection" shows only after a moment, so a page load or a short hiccup does not flash it.
+ * While it shows, the computer is asked now and then: a 401 means this phone was unpaired, then the pairing page opens.
+ */
 function useOffline(delay = 1500): boolean {
   const online = useSyncExternalStore((cb) => onConnectionChange(cb), isConnected);
   const [offline, setOffline] = useState(false);
@@ -21,8 +24,22 @@ function useOffline(delay = 1500): boolean {
       setOffline(false);
       return;
     }
-    const id = setTimeout(() => setOffline(true), delay);
-    return () => clearTimeout(id);
+    const show = setTimeout(() => setOffline(true), delay);
+    const probe = async () => {
+      try {
+        const res = await fetch('/api/vault', { cache: 'no-store' });
+        if (res.status === 401) location.assign('/pair');
+      } catch {
+        /* still unreachable */
+      }
+    };
+    const first = setTimeout(() => void probe(), 2000);
+    const again = setInterval(() => void probe(), 8000);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(first);
+      clearInterval(again);
+    };
   }, [online, delay]);
   return offline;
 }

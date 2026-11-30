@@ -176,6 +176,17 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
     return () => window.removeEventListener('keydown', key);
   }, [active, compare, wallOpen, max]);
 
+  useEffect(() => {
+    if (!dropping) return;
+    const off = () => setDropping(false);
+    window.addEventListener('dragend', off);
+    window.addEventListener('drop', off);
+    return () => {
+      window.removeEventListener('dragend', off);
+      window.removeEventListener('drop', off);
+    };
+  }, [dropping]);
+
   if (error) return <div className="view-empty">{error}</div>;
   if (!loaded || !data) return <div className="view-empty">Lädt …</div>;
 
@@ -210,12 +221,22 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
 
   const nextUp = layout === 'stage' ? pickWaiting(1, stage) : null;
 
-  const onDragEnterCapture = (e: DragEvent) => {
+  // Paths from the sidebar become members wherever they are dropped (also over a chat, which would attach them).
+  const fromSidebar = (e: DragEvent) => {
     const t = e.dataTransfer.types;
-    if (t.includes(PATH_TYPE) && !t.includes(TILE_TYPE)) setDropping(true);
+    return t.includes(PATH_TYPE) && !t.includes(TILE_TYPE);
+  };
+  const onDragOverCapture = (e: DragEvent) => {
+    if (!fromSidebar(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'link';
+    if (!dropping) setDropping(true);
   };
   const onDrop = (e: DragEvent) => {
+    if (!fromSidebar(e)) return;
     e.preventDefault();
+    e.stopPropagation();
     setDropping(false);
     const many = e.dataTransfer.getData(PATHS_TYPE);
     let paths: string[] = [];
@@ -278,7 +299,12 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
   }
 
   return (
-    <div className="focus-view" onDragEnterCapture={onDragEnterCapture}>
+    <div
+      className="focus-view"
+      onDragOverCapture={onDragOverCapture}
+      onDropCapture={onDrop}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+    >
       <FocusBar
         path={path}
         layout={layout}
@@ -296,15 +322,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
       <div className="focus-body">{body}</div>
       {compare && <Compare chats={chats} onClose={() => setCompare(false)} />}
       {dropping && (
-        <div
-          className="focus-drop"
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'link';
-          }}
-          onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
-          onDrop={onDrop}
-        >
+        <div className="focus-drop">
           <span>Loslassen, um es in den Fokus zu holen</span>
         </div>
       )}

@@ -1,0 +1,12 @@
+{
+  "name": "Tessera",
+  "short_name": "Tessera",
+  "description": "Deine Agenten im Blick, auch vom Sofa aus.",
+  "lang": "de",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1415",
+  "theme_color": "#0b1415",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -8,6 +8,6 @@ export function registerRemoteCommands(): void {
     title: 'Fernzugriff …',
     group: 'Ansicht',
     keywords: 'handy smartphone koppeln qr code netz',
-    run: () => openSettings('remote'),
+    run: () => void openSettings('remote'),
   });
 }

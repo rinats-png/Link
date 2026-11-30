@@ -1,0 +1,464 @@
+/*
+ * Phone layout (up to 760 px). Tokens only (docs/DESIGN.md).
+ *  - `.m-*` classes belong to MobileShell/MobileHome.
+ *  - `.is-mobile` (set on <html> by App while the layout is active) adjusts views and shared parts from outside,
+ *    so no other module's CSS had to change.
+ *  - Menus and dialogs follow the media query itself, because they render outside the app root.
+ */
+
+:root.is-mobile,
+:root.is-mobile body {
+  height: 100dvh;
+  overscroll-behavior: none;
+}
+:root.is-mobile body {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.m-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  background: var(--bg);
+}
+.m-offline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  flex: none;
+  padding: calc(var(--s1) + env(safe-area-inset-top)) var(--s4) var(--s1);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.m-offline + .m-home .m-bar,
+.m-offline + .m-bar {
+  padding-top: 0;
+}
+
+/* ── Bar ── */
+.m-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: none;
+  min-height: 52px;
+  padding: env(safe-area-inset-top) max(var(--s2), env(safe-area-inset-right)) 0 max(var(--s2), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.m-bar-home {
+  padding-left: max(var(--s4), env(safe-area-inset-left));
+  border-bottom-color: transparent;
+  background: var(--bg);
+}
+.m-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+}
+.m-icon:active {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.m-bar-title {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: var(--s2);
+  min-width: 0;
+  color: var(--text-3);
+}
+.m-bar-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Home ── */
+.m-home {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.m-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: var(--s2) max(var(--s4), env(safe-area-inset-right)) var(--s5) max(var(--s4), env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.m-section {
+  margin-bottom: var(--s5);
+}
+.m-section > .section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 0 var(--s2);
+}
+.m-section.is-needs > .section-title {
+  color: var(--accent);
+}
+.m-section > ul {
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.m-section.is-needs > ul {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.m-section > ul > li + li {
+  border-top: 1px solid var(--line);
+}
+.m-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--s2) var(--s4);
+  color: var(--text-2);
+  text-align: left;
+}
+.m-row:active {
+  background: var(--surface-3);
+}
+.m-row-main {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.m-row-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-row-line {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-row-age {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.m-folder {
+  min-height: 52px;
+  padding-left: var(--s3);
+}
+.m-folder .kind-icon {
+  flex: none;
+  color: var(--text-3);
+}
+.m-chev {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--t-fast) var(--ease);
+}
+.m-chev.is-open {
+  transform: rotate(90deg);
+}
+.m-children {
+  padding-bottom: var(--s1);
+}
+.m-children .m-row {
+  min-height: 48px;
+  padding-left: calc(var(--s3) + 16px + var(--s3) + 16px + var(--s3));
+}
+.m-children .m-row-name {
+  font-size: var(--fs-md);
+}
+.m-none {
+  padding: var(--s2) var(--s4) var(--s2) calc(var(--s3) + 16px + var(--s3) + 16px + var(--s3));
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.m-chat.is-root {
+  min-height: 52px;
+}
+.m-empty {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-3);
+}
+.m-empty strong {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.m-foot {
+  margin-top: calc(-1 * var(--s2));
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.m-fab-bar {
+  flex: none;
+  padding: var(--s3) max(var(--s4), env(safe-area-inset-right)) calc(var(--s3) + env(safe-area-inset-bottom)) max(var(--s4), env(safe-area-inset-left));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.m-new {
+  justify-content: center;
+  width: 100%;
+  height: 48px;
+  font-size: var(--fs-lg);
+}
+
+/* ── Views inside the phone layout ── */
+.is-mobile .chat-view > .chat-head {
+  display: none; /* MobileShell has its own bar */
+}
+.is-mobile .chat-view .col {
+  padding-inline: var(--s3);
+}
+.is-mobile .chat-view .dock-col {
+  padding-bottom: calc(var(--s2) + env(safe-area-inset-bottom));
+}
+.is-mobile .chat-view .ask {
+  max-height: 46dvh;
+}
+.is-mobile .chat-view .ask-actions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.is-mobile .chat-view .ask-actions .btn.primary {
+  flex-basis: 100%;
+}
+.is-mobile .chat-view .ask-keys {
+  display: none;
+}
+.is-mobile .chat-view .q-opt {
+  min-height: 44px;
+  align-items: center;
+}
+.is-mobile .chat-view .ask-more {
+  min-height: 32px;
+}
+
+/* Fingers, not pointers: bigger targets, and 16 px in fields so iOS does not zoom in on focus. */
+.is-mobile .btn {
+  height: 44px;
+}
+.is-mobile .btn.sm {
+  height: 36px;
+}
+.is-mobile .icon-btn {
+  width: 40px;
+  height: 40px;
+}
+.is-mobile .icon-btn.sm {
+  width: 36px;
+  height: 36px;
+}
+.is-mobile .chat-view .send {
+  height: 40px;
+  min-width: 40px;
+}
+.is-mobile .chat-view .chat-model,
+.is-mobile .chat-view .perm-chip {
+  height: 36px;
+  max-width: 38vw;
+}
+.is-mobile .chat-view .composer-bar {
+  min-height: 40px;
+  gap: 2px;
+}
+.is-mobile input,
+.is-mobile textarea,
+.is-mobile select,
+.is-mobile .input,
+.is-mobile .composer-input {
+  font-size: 16px;
+}
+.is-mobile .input {
+  height: 44px;
+}
+.is-mobile textarea.input {
+  height: auto;
+}
+.is-mobile .switch {
+  width: 44px;
+  height: 26px;
+}
+.is-mobile .switch::after {
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+}
+.is-mobile .switch[aria-checked='true']::after {
+  transform: translateX(18px);
+}
+
+/* ── Menus: a sheet from below ── */
+@media (max-width: 760px) {
+  .menu.fixed {
+    top: auto !important;
+    right: max(var(--s2), env(safe-area-inset-right)) !important;
+    bottom: max(var(--s2), env(safe-area-inset-bottom)) !important;
+    left: max(var(--s2), env(safe-area-inset-left)) !important;
+    min-width: 0;
+    max-height: 72dvh;
+    overflow-y: auto;
+    padding: var(--s2);
+    border-radius: var(--r-lg);
+    box-shadow:
+      0 0 0 100vmax var(--overlay),
+      var(--shadow-2);
+    animation: m-sheet var(--t-med) var(--ease);
+  }
+  .menu.fixed .menu.fixed {
+    box-shadow: var(--shadow-2);
+    animation: none;
+  }
+  .menu-item {
+    height: 48px;
+    gap: var(--s3);
+    font-size: var(--fs-lg);
+  }
+  .menu-label {
+    padding: var(--s2) var(--s3) var(--s1);
+  }
+  .menu-item .menu-hint {
+    padding-left: var(--s3);
+  }
+  .menu-sep {
+    margin: var(--s2) var(--s3);
+  }
+
+  /* ── Dialogs ── */
+  .overlay {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .dialog,
+  .dialog.wide {
+    width: 100%;
+    max-height: 92dvh;
+    padding-bottom: calc(var(--s4) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    animation: m-sheet var(--t-med) var(--ease);
+  }
+  .dialog .dialog-actions {
+    display: grid;
+    grid-auto-flow: row;
+    gap: var(--s2);
+  }
+  .dialog .dialog-actions .btn {
+    justify-content: center;
+    height: 48px;
+    order: 1;
+  }
+  .dialog .dialog-actions .btn.ghost {
+    order: 2;
+  }
+  .dialog.settings {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+    max-height: none;
+    padding: 0;
+    border-radius: 0;
+    overflow: hidden;
+  }
+  .dialog.settings .settings-nav {
+    padding: calc(var(--s2) + env(safe-area-inset-top)) var(--s2) var(--s2);
+    border-bottom: 1px solid var(--line);
+  }
+  .dialog.settings .settings-tab {
+    flex: none;
+    height: 40px;
+    padding: 0 var(--s3);
+    white-space: nowrap;
+  }
+  .dialog.settings .settings-body {
+    padding: var(--s4) var(--s4) calc(var(--s5) + env(safe-area-inset-bottom));
+  }
+  .dialog.settings .settings-close {
+    top: var(--s2);
+    right: var(--s2);
+    display: none;
+  }
+
+  /* ── Command palette: full screen, search at the top ── */
+  .palette-overlay {
+    place-items: stretch;
+  }
+  .palette-overlay .palette {
+    width: 100%;
+    max-height: none;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    animation: none;
+  }
+  .palette-input {
+    height: 56px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .palette-row {
+    min-height: 48px;
+  }
+  .palette-foot {
+    display: none;
+  }
+
+  /* ── Hints at the top, out of the way of the message field ── */
+  .toasts {
+    top: calc(var(--s3) + env(safe-area-inset-top));
+    bottom: auto;
+    width: calc(100% - 2 * var(--s4));
+  }
+  .toast {
+    justify-content: space-between;
+  }
+}
+
+@keyframes m-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
