@@ -5,6 +5,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { extendPath } from './path-env';
+import { clearStaleStatus } from './status';
 
 app.setName('Aether');
 
@@ -61,6 +62,7 @@ async function start(): Promise<void> {
   await extendPath();
   Menu.setApplicationMenu(buildMenu());
   guardPermissions();
+  if ((await clearStaleStatus(STATUS_FILE)) === 'stale') logLine('stale status file from an earlier run removed');
   try {
     server = await startServer();
   } catch (err) {

@@ -4,7 +4,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { ChatStep, PermissionMode, ProviderInfo, TurnUsage } from '@shared/types';
 import { clipDetail, clipOutput, labelForTool, THINK_LABEL } from '../labels';
-import { findExecutable, shimTarget } from './exec';
+import { findExecutable, launch, shimTarget } from './exec';
+import { killTree } from '../../proc';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
 export const CODEX_LOGIN_HINT = 'Codex ist nicht angemeldet: im Terminal `codex login` ausführen (ChatGPT-Konto oder API-Schlüssel).';
@@ -66,13 +67,14 @@ export function codexErrorText(msg: string): string {
   return `Codex: ${m.split('\n')[0].replace(/,\s*(cf-ray|request id):.*$/i, '').slice(0, 300)}`;
 }
 
-/** Program and leading arguments to start the CLI (a `.js` target of a Windows shim runs with node). */
-const command = (cli: string, args: string[]): [string, string[]] => (/\.[cm]?js$/i.test(cli) ? [process.execPath, [cli, ...args]] : [cli, args]);
+/** Program, arguments and environment to start the CLI (a `.js` target of a Windows shim runs with node). */
+const command = (cli: string, args: string[]) => launch(cli, args);
 
 /** Login state as `codex login status` reports it (exit 0 = logged in). */
 function loginStatus(cli: string): Promise<'ready' | 'logged-out' | 'unknown'> {
   return new Promise((resolve) => {
-    execFile(...command(cli, ['login', 'status']), { timeout: STATUS_TIMEOUT_MS, env: process.env }, (err, stdout, stderr) => {
+    const l = command(cli, ['login', 'status']);
+    execFile(l.file, l.args, { timeout: STATUS_TIMEOUT_MS, env: { ...process.env, ...l.env } }, (err, stdout, stderr) => {
       if (!err) return resolve('ready');
       if (/not logged in/i.test(`${stdout}\n${stderr}`)) return resolve('logged-out');
       resolve('unknown');
@@ -132,7 +134,8 @@ export class CodexProvider implements Provider {
     }
 
     // stdin closed: with an open pipe the CLI waits ("Reading additional input from stdin...").
-    const child = spawn(...command(cli, codexArgs(turn)), { cwd: turn.cwd, env: { ...process.env, ...turn.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const l = command(cli, codexArgs(turn));
+    const child = spawn(l.file, l.args, { cwd: turn.cwd, env: { ...process.env, ...l.env, ...turn.env }, stdio: ['ignore', 'pipe', 'pipe'] });
     const stderr: string[] = [];
     child.stderr.on('data', (d) => {
       stderr.push(String(d));
@@ -279,8 +282,8 @@ export class CodexProvider implements Provider {
     return {
       stop() {
         stopped = true;
-        child.kill('SIGTERM');
-        setTimeout(() => child.exitCode === null && child.kill('SIGKILL'), 3000).unref();
+        killTree(child);
+        setTimeout(() => child.exitCode === null && killTree(child, 'SIGKILL'), 3000).unref();
       },
     };
   }

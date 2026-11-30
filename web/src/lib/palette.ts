@@ -1,10 +1,14 @@
 /**
- * Colour worlds ("Farbwelten"). A world carries its colours, its ground (a list of soft light fields over a base) and
- * its glass values; everything resolves to plain hex/rgba/CSS values for the variables on <html>, because the card
- * bridge and the terminal read computed colours from there (an `oklch()` string would reach them unresolved).
+ * Colour worlds ("Farbwelten"). A world carries its colours, its ground (soft light fields over a vertical base
+ * gradient) and its glass values; everything resolves to plain hex/rgba/CSS values for the variables on <html>,
+ * because the card bridge and the terminal read computed colours from there (an `oklch()` string would reach them
+ * unresolved).
  *
- * A custom world is derived from one hue (+ a narrow chroma factor) at fixed OKLCH lightness steps, so its
- * contrast does not depend on the hue. The light variant of every world uses the same derivation with light steps.
+ * Three dark worlds and one light one (Morgen). The light theme shows Morgen, the dark theme the last chosen dark
+ * world. "Eigene" derives dark and light from one hue at fixed OKLCH lightness steps.
+ *
+ * Glass tint is solved, not guessed: each glass level gets the least tint at which every text level keeps 4.5:1 over
+ * the brightest spot of the ground (light sheen and dark tint for dark worlds, white for light ones).
  */
 
 export interface PaletteChoice {
@@ -16,22 +20,38 @@ export type Theme = 'dark' | 'light';
 export type Tokens = Record<string, string>;
 type Rgb = [number, number, number];
 
-/** One soft light field of the ground: an ellipse (`size` in % of the viewport) around `at` (%), fading out at `fade` %. */
+/** A colour stop of a light field: colour, opacity, position along the ray (%). */
+export interface FieldStop {
+  rgb: Rgb;
+  alpha: number;
+  pos: number;
+}
+/** One soft light field: an ellipse (`size` in % of the viewport) around `at` (%), transparent from `fade` %. */
 export interface LightField {
   at: [number, number];
   size: [number, number];
-  rgb: Rgb;
-  alpha: number;
+  stops: FieldStop[];
   fade: number;
 }
-/** The ground: light fields (first is drawn on top) over an optional base gradient, over `--bg`. */
+/** The ground: light fields (first is drawn on top) over a vertical base gradient (hex, position %). */
 export interface Ground {
   fields: LightField[];
-  /** CSS image(s) under the fields, e.g. a linear-gradient; without it the plain `--bg` shows. */
-  base?: string;
+  base: [string, number][];
 }
 
-export const GLASS_KEYS = ['--glass-1-bg', '--glass-2-bg', '--glass-3-bg', '--glass-border', '--glass-highlight', '--glass-shadow', '--glass-inset', '--glass-hover'] as const;
+export const GLASS_KEYS = [
+  '--glass-1-bg',
+  '--glass-2-bg',
+  '--glass-3-bg',
+  '--glass-sheet-bg',
+  '--glass-border',
+  '--glass-highlight',
+  '--glass-shadow',
+  '--float-shadow',
+  '--node-shadow',
+  '--glass-inset',
+  '--glass-hover',
+] as const;
 export type Glass = Record<(typeof GLASS_KEYS)[number], string>;
 
 interface Colors {
@@ -50,79 +70,108 @@ interface Colors {
   ink: string;
 }
 
-/** Overrides a world may carry per theme; anything missing falls back to the derivation / today's glass values. */
-interface Variant {
-  ground?: Ground;
-  glass?: Partial<Glass>;
-}
-
-/** Curated worlds: hand-tuned dark colours and ground; the light variant is derived from the hue/chroma of `s2`. */
-interface Curated extends Colors {
+interface WorldDef {
   id: string;
   name: string;
   sub: string;
+  theme: Theme;
+  colors: Colors;
+  /** Provider tone of the demo AI (the Claude tone follows the accent). */
+  demo: string;
   ground: Ground;
+  /** Tint colour the glass levels darken (dark worlds) or lighten (light world) with. */
+  tint: Rgb;
   glass?: Partial<Glass>;
-  light?: Variant;
 }
 
-export const DEFAULT_PALETTE = 'schiefer';
+export const DEFAULT_PALETTE = 'nordlicht';
+export const LIGHT_PALETTE = 'morgen';
 export const CUSTOM_PALETTE = 'eigene';
 export const CHROMA_RANGE = [0.4, 1.6] as const;
 
-/** The three field positions of today's ground: main field upper left, upper right, accent glow lower right. */
-const MAIN = { at: [30, 18], size: [60, 70], fade: 72 } as const;
-const UPPER = { at: [96, 6], size: [45, 55], fade: 70 } as const;
-const GLOW = { at: [82, 104], size: [55, 60], fade: 72 } as const;
-const field = (pos: { at: readonly [number, number]; size: readonly [number, number]; fade: number }, rgb: Rgb, alpha: number): LightField => ({
-  at: [...pos.at],
-  size: [...pos.size],
-  fade: pos.fade,
-  rgb,
-  alpha,
-});
+const one = (at: [number, number], size: [number, number], rgb: Rgb, alpha: number, fade = 70): LightField => ({ at, size, fade, stops: [{ rgb, alpha, pos: 0 }] });
 
-const CURATED: Curated[] = [
+const WORLDS: WorldDef[] = [
   {
-    id: 'schiefer', name: 'Schiefer & Pfirsich', sub: 'Schieferblau, Blattgrün, Pfirsich',
-    bg: '#121722', dot: '#252d3d', s1: '#171d2a', s2: '#222a3a', s3: '#2e384b', line: '#2e384b', line2: '#434f66',
-    t1: '#ebe8e2', t2: '#b0b7c4', t3: '#9ca5b5', acc: '#f0a583', acc2: '#7fcba4', ink: '#24100a',
-    ground: { fields: [field(MAIN, [64, 112, 186], 0.34), field(GLOW, [240, 165, 131], 0.12)] },
+    id: 'nordlicht', name: 'Nordlicht', sub: 'Polarnacht, Grün und Blau, warmer Schein', theme: 'dark',
+    colors: {
+      bg: '#07110f', dot: '#1a2c28', s1: '#0f1b19', s2: '#182825', s3: '#243733', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
+      t1: '#eef0e6', t2: '#c4cfc8', t3: '#adbbb3', acc: '#ecc170', acc2: '#7fdcb6', ink: '#221704',
+    },
+    demo: '#9fc0c9',
+    tint: [6, 16, 15],
+    ground: {
+      fields: [
+        one([18, 10], [60, 46], [44, 196, 164], 0.55),
+        one([80, 28], [56, 50], [44, 128, 206], 0.52, 72),
+        one([52, 106], [62, 50], [96, 206, 154], 0.4),
+        one([97, 96], [40, 40], [244, 196, 116], 0.3),
+      ],
+      base: [['#06100f', 0], ['#0a1620', 100]],
+    },
   },
   {
-    id: 'moos', name: 'Moos & Honig', sub: 'Waldgrün, Blattgrün, Honig',
-    bg: '#0d130f', dot: '#202c24', s1: '#131b16', s2: '#1c2820', s3: '#27362c', line: '#27362c', line2: '#3b4f41',
-    t1: '#e9e7da', t2: '#aab5a8', t3: '#98a596', acc: '#e2b05a', acc2: '#9cc79a', ink: '#1f1505',
-    ground: { fields: [field(MAIN, [60, 120, 80], 0.38), field(UPPER, [210, 170, 90], 0.16), field(GLOW, [70, 130, 130], 0.18)] },
+    id: 'horizont', name: 'Horizont', sub: 'Nachtblau über warmem Horizont', theme: 'dark',
+    colors: {
+      bg: '#0a1220', dot: '#1d2a40', s1: '#121a2a', s2: '#1c2638', s3: '#28344a', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
+      t1: '#f1ede6', t2: '#c8ccd5', t3: '#b1b7c3', acc: '#f3a988', acc2: '#84d3ae', ink: '#2a120a',
+    },
+    demo: '#9fb6c9',
+    tint: [10, 16, 28],
+    ground: {
+      fields: [
+        {
+          at: [58, 112], size: [130, 78], fade: 70,
+          stops: [
+            { rgb: [255, 182, 124], alpha: 0.92, pos: 0 },
+            { rgb: [232, 128, 90], alpha: 0.66, pos: 26 },
+            { rgb: [150, 84, 74], alpha: 0.34, pos: 48 },
+          ],
+        },
+        one([10, 0], [70, 60], [44, 128, 170], 0.6),
+        one([96, 8], [50, 50], [34, 90, 150], 0.5),
+      ],
+      base: [['#0a1322', 0], ['#0d1830', 55], ['#171a2a', 100]],
+    },
   },
   {
-    id: 'kaminabend', name: 'Kaminabend', sub: 'Espresso, Bernstein, Salbei',
-    bg: '#14100d', dot: '#2a221b', s1: '#1b1612', s2: '#272019', s3: '#352b22', line: '#352b22', line2: '#4d3f33',
-    t1: '#efe6d8', t2: '#b8ab9a', t3: '#a59887', acc: '#e2a45c', acc2: '#9db59a', ink: '#201305',
-    ground: { fields: [field(MAIN, [150, 96, 52], 0.36), field(UPPER, [170, 98, 90], 0.2), field(GLOW, [120, 150, 120], 0.16)] },
+    id: 'glut', name: 'Glut', sub: 'Glimmende Kohle, Bernstein, Salbei', theme: 'dark',
+    colors: {
+      bg: '#140d0a', dot: '#33251c', s1: '#1c1410', s2: '#2a1f18', s3: '#3a2c22', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
+      t1: '#f4ebdd', t2: '#d2c5b4', t3: '#bdae9b', acc: '#f0b060', acc2: '#a9c7a2', ink: '#241505',
+    },
+    demo: '#c9b79f',
+    tint: [18, 11, 8],
+    ground: {
+      fields: [
+        one([16, 8], [60, 50], [234, 146, 74], 0.55),
+        one([88, 18], [55, 55], [186, 84, 62], 0.46, 72),
+        one([60, 112], [72, 55], [244, 194, 112], 0.46),
+      ],
+      base: [['#140d0a', 0], ['#1b110c', 100]],
+    },
   },
   {
-    id: 'tinte', name: 'Tinte & Sand', sub: 'Tintenblau, Himmel, Sandgold',
-    bg: '#0c111a', dot: '#1f2838', s1: '#121925', s2: '#1b2433', s3: '#263245', line: '#263245', line2: '#3a4960',
-    t1: '#e8e6df', t2: '#a9b1bf', t3: '#97a2b2', acc: '#e3b77a', acc2: '#8fb7d9', ink: '#201607',
-    ground: { fields: [field(MAIN, [52, 92, 160], 0.38), field(UPPER, [90, 150, 170], 0.18), field(GLOW, [220, 170, 110], 0.18)] },
-  },
-  {
-    id: 'graphit', name: 'Graphit & Koralle', sub: 'Warmes Grau, Mint, Koralle',
-    bg: '#131211', dot: '#2a2826', s1: '#1a1918', s2: '#252321', s3: '#32302d', line: '#32302d', line2: '#494642',
-    t1: '#ece9e3', t2: '#b1ada6', t3: '#9e9a93', acc: '#e8826b', acc2: '#8fbfb0', ink: '#240d07',
-    ground: { fields: [field(MAIN, [150, 125, 100], 0.28), field(UPPER, [200, 105, 85], 0.2), field(GLOW, [100, 150, 140], 0.14)] },
-  },
-  {
-    id: 'petrol', name: 'Petrol & Kupfer', sub: 'Petrol, Seegrün, Kupfer',
-    bg: '#0b1415', dot: '#1c2c2e', s1: '#111d1f', s2: '#192a2d', s3: '#23383b', line: '#24383b', line2: '#36504f',
-    t1: '#e9e5db', t2: '#a8b4b1', t3: '#96a6a3', acc: '#e0956a', acc2: '#86c5b1', ink: '#1d0f06',
-    ground: { fields: [field(MAIN, [48, 132, 134], 0.38), field(UPPER, [134, 197, 177], 0.22), field(GLOW, [224, 149, 106], 0.24)] },
+    id: 'morgen', name: 'Morgen', sub: 'Helles Glas, Himmel, Pfirsich, Minze', theme: 'light',
+    colors: {
+      bg: '#eef3f2', dot: '#d3dcdc', s1: '#f5f8f8', s2: '#fbfcfc', s3: '#e3eaeb', line: 'rgba(20, 40, 50, 0.1)', line2: 'rgba(20, 40, 50, 0.2)',
+      t1: '#17222a', t2: '#3c4c56', t3: '#4f5f6a', acc: '#c75a3c', acc2: '#2a8069', ink: '#ffffff',
+    },
+    demo: '#4d7f96',
+    tint: [255, 255, 255],
+    ground: {
+      fields: [
+        one([14, 8], [60, 50], [142, 204, 238], 0.95),
+        one([88, 14], [55, 50], [255, 204, 174], 0.95, 72),
+        one([55, 112], [72, 55], [172, 228, 204], 0.9),
+      ],
+      base: [['#eef3f2', 0]],
+    },
   },
 ];
 
-export const PALETTES: { id: string; name: string; sub: string }[] = [
-  ...CURATED.map(({ id, name, sub }) => ({ id, name, sub })),
+export const PALETTES: { id: string; name: string; sub: string; theme?: Theme }[] = [
+  ...WORLDS.map(({ id, name, sub, theme }) => ({ id, name, sub, theme })),
   { id: CUSTOM_PALETTE, name: 'Eigene', sub: 'Aus einem Farbton abgeleitet' },
 ];
 
@@ -189,7 +238,148 @@ export function contrast(a: string | readonly number[], b: string | readonly num
   return (x + 0.05) / (y + 0.05);
 }
 
-// ───────────── derivation ─────────────
+// ───────────── ground ─────────────
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Premultiplied colour of a light field at distance `d` (1 = ellipse edge). */
+function fieldAt(f: LightField, d: number): [number, number, number, number] {
+  const p = d * 100;
+  const stops = [...f.stops, { rgb: [0, 0, 0] as Rgb, alpha: 0, pos: f.fade }];
+  if (p <= stops[0]!.pos) return [...stops[0]!.rgb.map((c) => c * stops[0]!.alpha), stops[0]!.alpha] as [number, number, number, number];
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1]!;
+    const b = stops[i]!;
+    if (p <= b.pos) {
+      const t = (p - a.pos) / (b.pos - a.pos || 1);
+      return [0, 1, 2].map((k) => lerp(a.rgb[k]! * a.alpha, b.rgb[k]! * b.alpha, t)).concat(lerp(a.alpha, b.alpha, t)) as [number, number, number, number];
+    }
+  }
+  return [0, 0, 0, 0];
+}
+
+/** The ground's colour at (x, y) in a W×H window (browser compositing in sRGB). */
+export function groundAt(g: Ground, x: number, y: number, W: number, H: number): Rgb {
+  const yp = (y / H) * 100;
+  const base = g.base.map(([h, pos]) => [hexToRgb(h), pos] as const);
+  let c: number[] = [...base[0]![0]];
+  for (let i = 1; i < base.length; i++) {
+    const [a, pa] = base[i - 1]!;
+    const [b, pb] = base[i]!;
+    if (yp >= pa) c = yp >= pb ? [...b] : a.map((v, k) => lerp(v, b[k]!, (yp - pa) / (pb - pa)));
+  }
+  for (const f of [...g.fields].reverse()) {
+    const d = Math.hypot((x - (f.at[0] / 100) * W) / ((f.size[0] / 100) * W), (y - (f.at[1] / 100) * H) / ((f.size[1] / 100) * H));
+    const [r, gg, b, a] = fieldAt(f, d);
+    c = [r, gg, b].map((v, k) => v + (1 - a) * c[k]!);
+  }
+  return c as Rgb;
+}
+
+/** Window sizes the readability check covers (desktop, small laptop, phone). */
+export const CHECK_SIZES: [number, number][] = [
+  [1440, 900],
+  [1024, 700],
+  [390, 844],
+];
+
+/** Ground colours on an n×n grid of each checked window size. */
+export function groundSamples(g: Ground, n: number): Rgb[] {
+  const out: Rgb[] = [];
+  for (const [W, H] of CHECK_SIZES) for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) out.push(groundAt(g, (i / n) * W, (j / n) * H, W, H));
+  return out;
+}
+
+const groundCss = (g: Ground) =>
+  [
+    ...g.fields.map(
+      (f) =>
+        `radial-gradient(${f.size[0]}% ${f.size[1]}% at ${f.at[0]}% ${f.at[1]}%, ${f.stops.map((s) => `${rgba(s.rgb, s.alpha)} ${s.pos}%`).join(', ')}, transparent ${f.fade}%)`,
+    ),
+    g.base.length > 1 ? `linear-gradient(180deg, ${g.base.map(([h, p]) => `${h} ${p}%`).join(', ')})` : g.base[0]![0],
+  ].join(', ');
+
+// ───────────── glass ─────────────
+
+/** `over` on top of `under`, both straight rgba. */
+function over(top: [Rgb, number], under: [Rgb, number]): [Rgb, number] {
+  const a = top[1] + under[1] * (1 - top[1]);
+  if (a === 0) return [[0, 0, 0], 0];
+  return [[0, 1, 2].map((k) => (top[0][k]! * top[1] + under[0][k]! * under[1] * (1 - top[1])) / a) as Rgb, a];
+}
+const flat = (c: [Rgb, number], on: Rgb): Rgb => c[0].map((v, k) => v * c[1] + on[k]! * (1 - c[1])) as Rgb;
+
+/** Least tint alpha (≥ floor) at which all texts keep `target`:1 on (sheen over tint) over every ground sample. */
+function solveTint(tint: Rgb, sheen: number, texts: string[], worst: Rgb[], floor: number, target = 4.6): number {
+  const ok = (a: number) => {
+    const fill = over([[255, 255, 255], sheen], [tint, a]);
+    return worst.every((g) => texts.every((t) => contrast(t, flat(fill, g)) >= target));
+  };
+  if (ok(floor)) return floor;
+  let lo = floor;
+  let hi = 1;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    if (ok(mid)) hi = mid;
+    else lo = mid;
+  }
+  return Math.ceil(hi * 100) / 100;
+}
+
+const fillCss = (tint: Rgb, sheen: number, a: number) => {
+  const [c, alpha] = over([[255, 255, 255], sheen], [tint, a]);
+  return rgba(c.map(Math.round), Math.round(alpha * 1000) / 1000);
+};
+
+const glassCache = new Map<string, Glass>();
+
+/** Glass of a world: tint per level solved for readability, the rest as in the chosen glass design. */
+function glassFor(w: Pick<WorldDef, 'theme' | 'colors' | 'ground' | 'tint' | 'glass'>, key: string): Glass {
+  const cached = glassCache.get(key);
+  if (cached) return cached;
+  const texts = [w.colors.t1, w.colors.t2, w.colors.t3];
+  // Only the few brightest (dark world) or darkest (light world) spots decide.
+  const lum = (c: Rgb) => luminance(c);
+  const samples = groundSamples(w.ground, 20).sort((a, b) => (w.theme === 'dark' ? lum(b) - lum(a) : lum(a) - lum(b)));
+  const worst = samples.slice(0, 12);
+  let glass: Glass;
+  if (w.theme === 'dark') {
+    const level = (sheen: number, floor: number) => fillCss(w.tint, sheen, solveTint(w.tint, sheen, texts, worst, floor));
+    glass = {
+      '--glass-1-bg': level(0.06, 0),
+      '--glass-2-bg': level(0.085, 0),
+      '--glass-sheet-bg': level(0, 0.42),
+      '--glass-3-bg': level(0.05, 0.66),
+      '--glass-border': 'rgba(255, 255, 255, 0.17)',
+      '--glass-highlight': 'inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -24px 40px -32px rgba(255, 255, 255, 0.1)',
+      '--glass-shadow': '0 34px 80px -24px rgba(0, 0, 0, 0.6), 0 10px 24px -10px rgba(0, 0, 0, 0.4)',
+      '--float-shadow': '0 28px 64px -26px rgba(0, 0, 0, 0.55)',
+      '--node-shadow': '0 30px 70px -22px rgba(0, 0, 0, 0.62), 0 8px 18px -8px rgba(0, 0, 0, 0.35)',
+      '--glass-inset': 'rgba(0, 0, 0, 0.24)',
+      '--glass-hover': 'rgba(255, 255, 255, 0.1)',
+    };
+  } else {
+    const white = (floor: number) => fillCss([255, 255, 255], 0, solveTint([255, 255, 255], 0, texts, worst, floor));
+    glass = {
+      '--glass-1-bg': white(0.46),
+      '--glass-2-bg': white(0.58),
+      '--glass-sheet-bg': white(0.5),
+      '--glass-3-bg': white(0.78),
+      '--glass-border': 'rgba(255, 255, 255, 0.85)',
+      '--glass-highlight': 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(30, 60, 80, 0.05)',
+      '--glass-shadow': '0 30px 70px -26px rgba(40, 70, 90, 0.4), 0 8px 20px -10px rgba(40, 70, 90, 0.2)',
+      '--float-shadow': '0 28px 64px -26px rgba(40, 70, 90, 0.3)',
+      '--node-shadow': '0 28px 60px -24px rgba(40, 70, 90, 0.38), 0 6px 16px -8px rgba(40, 70, 90, 0.18)',
+      '--glass-inset': 'rgba(255, 255, 255, 0.55)',
+      '--glass-hover': 'rgba(20, 40, 50, 0.06)',
+    };
+  }
+  glass = { ...glass, ...w.glass };
+  glassCache.set(key, glass);
+  return glass;
+}
+
+// ───────────── own world ─────────────
 
 /**
  * Fixed OKLCH steps: [lightness, chroma at factor 1]. Chroma of the neutral steps scales with the user's factor;
@@ -197,96 +387,88 @@ export function contrast(a: string | readonly number[], b: string | readonly num
  */
 const STEPS = {
   dark: {
-    bg: [0.19, 0.022], dot: [0.3, 0.03], s1: [0.22, 0.026], s2: [0.275, 0.031], s3: [0.33, 0.035], line2: [0.42, 0.04],
-    t1: [0.93, 0.01], t2: [0.775, 0.02], t3: [0.72, 0.024],
-    field: [0.52, 0.1], accent: 0.78, accent2: 0.78, ink: [0.2, 0.035],
+    bg: [0.17, 0.022], dot: [0.3, 0.03], s1: [0.2, 0.026], s2: [0.255, 0.031], s3: [0.31, 0.035],
+    t1: [0.94, 0.01], t2: [0.84, 0.02], t3: [0.78, 0.024],
+    accent: 0.8, accent2: 0.8, ink: [0.2, 0.035],
   },
   light: {
-    bg: [0.955, 0.01], dot: [0.86, 0.018], s1: [0.972, 0.008], s2: [0.995, 0.004], s3: [0.92, 0.014], line2: [0.83, 0.02],
-    t1: [0.24, 0.015], t2: [0.42, 0.022], t3: [0.47, 0.022],
-    field: [0.84, 0.07], accent: 0.55, accent2: 0.53, ink: [1, 0],
+    bg: [0.96, 0.008], dot: [0.88, 0.015], s1: [0.975, 0.006], s2: [0.99, 0.004], s3: [0.93, 0.012],
+    t1: [0.24, 0.015], t2: [0.4, 0.022], t3: [0.46, 0.022],
+    accent: 0.55, accent2: 0.52, ink: [1, 0],
   },
 } as const;
 
-/** The derived accent is always warm (peach … honey), whatever the base hue, so no derived accent turns violet. */
+/** The derived accent is always warm (peach … honey), whatever the base hue. */
 const accentHueFor = (h: number) => 50 + 20 * Math.cos(((h - 160) * Math.PI) / 180);
-const ACCENT_CHROMA = 0.115;
-const ACCENT2 = { h: 160, c: 0.085 };
+/** Neighbouring hues are derived tones: they skip the violet band (the user's own hue is the user's choice). */
+const notViolet = (h: number) => {
+  const x = ((h % 360) + 360) % 360;
+  return x > 275 && x < 335 ? (x < 305 ? 268 : 345) : x;
+};
 
-interface World {
-  colors: Colors;
-  ground: Ground;
-  glass: Glass;
-}
-
-/** A world from one hue at fixed lightness steps: one soft field in the base hue plus a faint glow in the accent. */
-function derive(hue: number, chroma: number, theme: Theme, opts: { accent?: { h: number; c: number }; accent2?: { h: number; c: number } } = {}): World {
+function deriveWorld(hue: number, chroma: number, theme: Theme): Omit<WorldDef, 'id' | 'name' | 'sub'> {
   const S = STEPS[theme];
   const k = Math.min(CHROMA_RANGE[1], Math.max(0, chroma));
   const n = ([L, C]: readonly [number, number], f = k) => oklch(L, C * f, hue);
-  const acc = opts.accent ?? { h: accentHueFor(hue), c: ACCENT_CHROMA };
-  const acc2 = opts.accent2 ?? ACCENT2;
-  const accent = oklch(S.accent, acc.c, acc.h);
-  const s3 = hex(n(S.s3));
+  const accH = accentHueFor(hue);
+  const accent = oklch(S.accent, 0.115, accH);
+  const left = notViolet(hue - 40);
+  const right = notViolet(hue + 40);
+  const dark = theme === 'dark';
   const colors: Colors = {
-    bg: hex(n(S.bg)), dot: hex(n(S.dot)), s1: hex(n(S.s1)), s2: hex(n(S.s2)), s3, line: s3, line2: hex(n(S.line2)),
+    bg: hex(n(S.bg)), dot: hex(n(S.dot)), s1: hex(n(S.s1)), s2: hex(n(S.s2)), s3: hex(n(S.s3)),
+    line: dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(20, 40, 50, 0.1)',
+    line2: dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(20, 40, 50, 0.2)',
     t1: hex(n(S.t1, 1)), t2: hex(n(S.t2, 1)), t3: hex(n(S.t3, 1)),
-    acc: hex(accent), acc2: hex(oklch(S.accent2, acc2.c, acc2.h)), ink: hex(oklch(S.ink[0], S.ink[1], acc.h)),
+    acc: hex(accent), acc2: hex(oklch(S.accent2, 0.085, 160)), ink: hex(oklch(S.ink[0], S.ink[1], accH)),
   };
-  const fields =
-    theme === 'dark'
-      ? [field(MAIN, n(S.field), 0.34), field(GLOW, accent, 0.12)]
-      : [field(MAIN, n(S.field), 0.42), field(GLOW, oklch(0.84, 0.07, acc.h), 0.3)];
-  return { colors, ground: { fields }, glass: defaultGlass(colors, theme, hue) };
+  const fc = Math.min(1.3, k);
+  const ground: Ground = dark
+    ? {
+        fields: [
+          one([18, 10], [60, 46], oklch(0.6, 0.12 * fc, hue), 0.55),
+          one([80, 28], [56, 50], oklch(0.55, 0.11 * fc, right), 0.5, 72),
+          one([52, 106], [62, 50], oklch(0.62, 0.1 * fc, left), 0.4),
+          one([97, 96], [40, 40], oklch(0.8, 0.11, accH), 0.3),
+        ],
+        base: [[hex(n(S.bg)), 0], [hex(oklch(0.2, 0.03 * k, right)), 100]],
+      }
+    : {
+        fields: [
+          one([14, 8], [60, 50], oklch(0.84, 0.07 * fc, hue), 0.92),
+          one([88, 14], [55, 50], oklch(0.88, 0.06, accH), 0.92, 72),
+          one([55, 112], [72, 55], oklch(0.88, 0.06 * fc, right), 0.88),
+        ],
+        base: [[hex(n(S.bg)), 0]],
+      };
+  return { theme, colors, ground, demo: hex(oklch(dark ? 0.78 : 0.52, 0.05, notViolet(hue + 180))), tint: dark ? oklch(0.13, 0.02, hue) : [255, 255, 255] };
 }
 
-/** Today's glass values (tokens.css), with hover and inset tinted by the world. */
-function defaultGlass(c: Colors, theme: Theme, hue: number): Glass {
-  const mix = (pct: number) => `color-mix(in oklab, var(--surface-2) ${pct}%, transparent)`;
-  if (theme === 'dark')
-    return {
-      '--glass-1-bg': mix(46),
-      '--glass-2-bg': mix(64),
-      '--glass-3-bg': mix(78),
-      '--glass-border': 'rgba(255, 255, 255, 0.12)',
-      '--glass-highlight': 'inset 0 1px 0 rgba(255, 255, 255, 0.11)',
-      '--glass-shadow': '0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.18)',
-      '--glass-inset': rgba(oklch(0.12, 0.015, hue), 0.34),
-      '--glass-hover': rgba(hexToRgb(c.t1), 0.075),
-    };
-  return {
-    '--glass-1-bg': mix(58),
-    '--glass-2-bg': mix(76),
-    '--glass-3-bg': mix(86),
-    '--glass-border': 'rgba(255, 255, 255, 0.75)',
-    '--glass-highlight': 'inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(23, 33, 31, 0.05)',
-    '--glass-shadow': '0 16px 40px rgba(20, 40, 40, 0.14), 0 2px 6px rgba(20, 40, 40, 0.06)',
-    '--glass-inset': 'rgba(255, 255, 255, 0.5)',
-    '--glass-hover': rgba(hexToRgb(c.t1), 0.06),
-  };
+// ───────────── resolving ─────────────
+
+/** The world shown for a stored choice and theme: light → Morgen (unless own), dark → the chosen dark world. */
+export function shownPalette(choice: PaletteChoice | undefined, theme: Theme): string {
+  if (choice?.id === CUSTOM_PALETTE) return CUSTOM_PALETTE;
+  if (theme === 'light') return LIGHT_PALETTE;
+  return WORLDS.some((w) => w.id === choice?.id && w.theme === 'dark') ? choice!.id : DEFAULT_PALETTE;
 }
 
-/** Colours, ground and glass of a stored choice; unknown or missing → the default world. */
-export function paletteWorld(choice: PaletteChoice | undefined, theme: Theme): World {
-  if (choice?.id === CUSTOM_PALETTE) return derive(choice.hue ?? 220, choice.chroma ?? 1, theme);
-  const p = CURATED.find((x) => x.id === choice?.id) ?? CURATED[0]!;
-  const { h, c } = hueChroma(p.s2);
-  if (theme === 'dark') return { colors: p, ground: p.ground, glass: { ...defaultGlass(p, 'dark', h), ...p.glass } };
-  const w = derive(h, c / STEPS.dark.s2[1], 'light', { accent: hueChroma(p.acc), accent2: hueChroma(p.acc2) });
-  return { colors: w.colors, ground: p.light?.ground ?? w.ground, glass: { ...w.glass, ...p.light?.glass } };
+/** Colours, ground and glass of a stored choice; unknown or missing → Nordlicht (dark) or Morgen (light). */
+export function paletteWorld(choice: PaletteChoice | undefined, theme: Theme): { colors: Colors; ground: Ground; glass: Glass; demo: string } {
+  const id = shownPalette(choice, theme);
+  if (id === CUSTOM_PALETTE) {
+    const hue = choice?.hue ?? 200;
+    const chroma = choice?.chroma ?? 1;
+    const w = deriveWorld(hue, chroma, theme);
+    return { ...w, glass: glassFor(w, `${CUSTOM_PALETTE}:${hue}:${chroma}:${theme}`) };
+  }
+  const w = WORLDS.find((x) => x.id === id)!;
+  return { colors: w.colors, ground: w.ground, demo: w.demo, glass: glassFor(w, w.id) };
 }
-
-const groundCss = (g: Ground, bg: string) =>
-  [
-    ...g.fields.map((f) => `radial-gradient(${f.size[0]}% ${f.size[1]}% at ${f.at[0]}% ${f.at[1]}%, ${rgba(f.rgb, f.alpha)}, transparent ${f.fade}%)`),
-    ...(g.base ? [g.base] : []),
-    bg,
-  ].join(', ');
 
 /** CSS variables of a world: colours as hex/rgba, the ground as a resolved gradient list, the glass values. */
 export function paletteTokens(choice: PaletteChoice | undefined, theme: Theme): Tokens {
-  const { colors: c, ground, glass } = paletteWorld(choice, theme);
-  const hue = hueChroma(c.s2).h;
+  const { colors: c, ground, glass, demo } = paletteWorld(choice, theme);
   const dark = theme === 'dark';
   return {
     '--bg': c.bg,
@@ -304,18 +486,29 @@ export function paletteTokens(choice: PaletteChoice | undefined, theme: Theme): 
     '--accent-2': c.acc2,
     '--accent-ink': c.ink,
     '--ok': c.acc2,
-    '--ground': groundCss(ground, c.bg),
-    '--canvas-dot': rgba(oklch(dark ? 0.68 : 0.5, 0.03, hue), dark ? 0.13 : 0.16),
-    '--overlay': dark ? rgba(oklch(0.1, 0.01, hue), 0.66) : rgba(oklch(0.25, 0.02, hue), 0.3),
+    '--tone-claude': c.acc,
+    '--tone-demo': demo,
+    '--c2': c.acc,
+    '--c4': c.acc2,
+    '--ground': groundCss(ground),
+    '--canvas-dot': dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(30, 60, 80, 0.1)',
+    '--overlay': dark ? 'rgba(2, 4, 6, 0.6)' : 'rgba(20, 34, 40, 0.28)',
     ...glass,
   };
 }
 
+/** Opaque variant (reduced transparency, no backdrop blur): calm ground, glass levels as the world's surfaces. */
+export function opaqueTokens(t: Tokens): Tokens {
+  const out: Tokens = { ...t, '--ground': t['--bg']!, '--glass-hover': t['--surface-3']!, '--glass-inset': t['--surface']! };
+  for (const k of ['--glass-1-bg', '--glass-2-bg', '--glass-3-bg', '--glass-sheet-bg']) out[k] = t['--surface-2']!;
+  return out;
+}
+
 /** Base hue of a world, so the slider starts from the world the user already has. */
-export function paletteHue(choice: PaletteChoice | undefined): number {
-  if (choice?.id === CUSTOM_PALETTE) return choice.hue ?? 220;
-  const p = CURATED.find((x) => x.id === choice?.id) ?? CURATED[0]!;
-  return Math.round(hueChroma(p.s2).h);
+export function paletteHue(choice: PaletteChoice | undefined, theme: Theme = 'dark'): number {
+  if (choice?.id === CUSTOM_PALETTE) return choice.hue ?? 200;
+  const w = WORLDS.find((x) => x.id === shownPalette(choice, theme))!;
+  return Math.round(hueChroma(w.colors.s2).h);
 }
 
 /** Background of the hue slider: the hue circle at a calm, even lightness. */

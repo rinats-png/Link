@@ -1,9 +1,10 @@
 /*
  * Tessera design tokens. Jede Farbe, jeder Abstand und jede Rundung in der App kommt von hier.
  * Hell/Dunkel: data-theme="light" | "dark" auf <html>; ohne Attribut gilt die Systemeinstellung.
- * Farben: Die Werte hier sind die Standard-Farbwelt „Schiefer & Pfirsich“ (dunkel und hell), damit vor dem Laden
- * der Einstellungen nichts aufblitzt. Die gewählte Farbwelt setzt web/src/lib/palette.ts als aufgelöste Werte
- * inline auf <html> (--bg … --text-3, --accent*, --ok, --ground, --glass-hover/-inset, --canvas-dot, --overlay).
+ * Farben: Die Werte hier sind die Standard-Farbwelten Nordlicht (dunkel) und Morgen (hell), damit vor dem Laden der
+ * Einstellungen nichts aufblitzt. Die gewählte Farbwelt setzt web/src/lib/palette.ts als aufgelöste Werte inline auf
+ * <html>: Farben, Anbieter-Töne, --c2/--c4, --ground, --canvas-dot, --overlay und alle Glaswerte (palette.ts GLASS_KEYS).
+ * Glas-Unschärfe, Rundungen und Abstände bleiben hier.
  */
 
 :root {
@@ -11,55 +12,55 @@
 
   /*
    * Farbverteilung (Orientierung, keine starre Regel):
-   *   ~65 %  Hauptfarbe   tiefes Schieferblau   --bg (Canvas, Arbeitsfläche), --surface (eingelassene Flächen)
-   *   ~25 %  Sekundär     gedecktes Schiefer    --surface-2 (Rahmen der App, Elemente), --surface-3, Linien
-   *   ~10 %  Akzent       Pfirsich              --accent  (+ Blattgrün als zweiter, stiller Akzent)
+   *   ~65 %  Hauptfarbe   tiefe, dunkle Grundfarbe  --bg, --surface; das Licht kommt aus dem Grund (--ground)
+   *   ~25 %  Sekundär     getöntes Glas             --glass-*-bg, --surface-2, --surface-3, Linien
+   *   ~10 %  Akzent       warm                      --accent  (+ --accent-2 als zweiter, stiller Akzent)
    */
 
   /* Hauptfarbe */
-  --bg: #121722; /* Grund der Canvas und der Arbeitsfläche (Chat, Notiz) */
-  --bg-dot: #252d3d; /* Punktraster der Canvas */
-  --surface: #171d2a; /* eingelassen: Suchfeld, Codeblöcke, Segmentwahl, Kacheln, Diff-Fenster */
+  --bg: #07110f; /* Grund der Canvas und der Arbeitsfläche (Chat, Notiz) */
+  --bg-dot: #1a2c28; /* Punktraster der Canvas */
+  --surface: #0f1b19; /* eingelassen: Suchfeld, Codeblöcke, Segmentwahl, Kacheln, Diff-Fenster */
 
   /* Sekundärfarbe */
-  --surface-2: #222a3a; /* Rahmen der App (Seitenleiste, Tab-Leiste, Dock, Panels), Canvas-Elemente, Felder, Menüs, Dialoge */
-  --surface-3: #2e384b; /* Hover, gedrückt */
-  --overlay: rgba(2, 3, 6, 0.66);
+  --surface-2: #182825; /* Rahmen der App (Seitenleiste, Tab-Leiste, Dock, Panels), Canvas-Elemente, Felder, Menüs, Dialoge */
+  --surface-3: #243733; /* Hover, gedrückt */
+  --overlay: rgba(2, 4, 6, 0.6);
 
   /* Linien */
-  --line: #2e384b;
-  --line-strong: #434f66;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.22);
 
   /* Text */
-  --text: #ebe8e2;
-  --text-2: #b0b7c4;
-  --text-3: #9ca5b5; /* 4,5:1 auch über der hellsten Stelle des Lichtgrunds */
+  --text: #eef0e6;
+  --text-2: #c4cfc8;
+  --text-3: #adbbb3; /* 4,5:1 auch über der hellsten Stelle des Lichtgrunds */
 
   /* Akzent (vom Nutzer änderbar, wird per JS auf <html> gesetzt) */
-  --accent: #f0a583;
-  --accent-2: #7fcba4; /* zweiter, stiller Akzent: "arbeitet", Verbindungen, Fortschritt */
-  --accent-ink: #24100a; /* Text auf Akzentfläche */
+  --accent: #ecc170;
+  --accent-2: #7fdcb6; /* zweiter, stiller Akzent: "arbeitet", Verbindungen, Fortschritt */
+  --accent-ink: #221704; /* Text auf Akzentfläche */
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
   --accent-line: color-mix(in oklab, var(--accent) 55%, transparent);
 
   /* Zustände */
-  --ok: #7fcba4;
+  --ok: #7fdcb6;
   --warn: #dcb26a;
   --danger: #d9776c;
   --working: var(--accent-2);
   --needs-you: var(--accent);
 
   /* Provider-Töne: dezente Kennfarbe je KI */
-  --tone-claude: #d39878;
+  --tone-claude: #ecc170;
   --tone-codex: #7fb9c4;
-  --tone-demo: #cfa19b;
+  --tone-demo: #9fc0c9;
   --tone-other: #94a6a3;
 
   /* JSON-Canvas-Palette "1".."6" */
   --c1: #d9776c;
-  --c2: #e0956a;
+  --c2: #ecc170;
   --c3: #dcb26a;
-  --c4: #86c5b1;
+  --c4: #7fdcb6;
   --c5: #7fb9c4;
   --c6: #a9a4cf;
 
@@ -82,9 +83,9 @@
   --s6: 32px;
 
   /* Form */
-  --r-sm: 7px;
-  --r-md: 12px;
-  --r-lg: 16px;
+  --r-sm: 10px;
+  --r-md: 18px;
+  --r-lg: 24px;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-2: 0 12px 36px rgba(0, 0, 0, 0.45);
   /* Akzent auf Glas: feiner Rand mit sehr weichem Schein. */
@@ -103,34 +104,40 @@
   --tabbar-h: 38px;
   --titlebar-h: 30px; /* Kopfzeile eines Canvas-Elements */
 
-  --surface-3-solid: #2e384b; /* Hover, wo darunter Text liegt und nichts durchscheinen darf */
+  --surface-3-solid: #243733; /* Hover, wo darunter Text liegt und nichts durchscheinen darf */
 
   /*
-   * Glas. Hinter der App liegt ein ruhiger Lichtgrund (--ground); darauf drei Glas-Stufen:
-   *   1  Rahmen der App   (Seitenleiste, Tab-Leiste, Dock, Handy-Leisten)   durchscheinend, mittlere Unschärfe
-   *   2  Inhalte          (Canvas-Elemente, Fokus-Kacheln, Karten, Eingabe)  deckender, damit Text ruhig bleibt
-   *   3  Schwebendes      (Menüs, Dialoge, Palette, Hinweise, Panels)        am deckendsten, stärkste Unschärfe, Schatten
+   * Glas. Hinter der App liegt ein leuchtender Grund (--ground, mehrere Lichtfelder); darauf schweben Glaskarten:
+   *   1      Rahmen der App   (Seitenleiste, Tab-Leiste, Dock, Handy-Leisten)        --glass-1-bg, --float-shadow
+   *   2      Inhalte          (Canvas-Elemente, Eingabe, Blasen, Kacheln)              --glass-2-bg, --node-shadow
+   *   Bogen  große Inhalte    (Chat im Tab, Fokus-Kacheln, Notiz, Karte, Web, Diff)    --glass-sheet-bg, --float-shadow
+   *   3      Schwebendes      (Menüs, Dialoge, Palette, Hinweise, Panels)              --glass-3-bg, --glass-shadow
+   * Die Tönung jeder Stufe ist so gewählt, dass alle Textstufen 4,5:1 auch über der hellsten Stelle des Grunds halten.
+   * Unschärfe auf allen Stufen; beim Schwenken der Canvas und beim Ziehen von Trennern ist sie aus (glass.css).
    * Innerhalb einer Glasfläche gelten --glass-hover und --glass-inset statt der deckenden --surface-3/--surface.
    */
   --ground:
-    radial-gradient(60% 70% at 30% 18%, rgba(64, 112, 186, 0.34), transparent 72%),
-    radial-gradient(55% 60% at 82% 104%, rgba(240, 165, 131, 0.12), transparent 72%),
-    var(--bg);
-  --glass-1-bg: color-mix(in oklab, var(--surface-2) 46%, transparent);
-  --glass-2-bg: color-mix(in oklab, var(--surface-2) 64%, transparent);
-  --glass-3-bg: color-mix(in oklab, var(--surface-2) 78%, transparent);
-  /* Stufe 1 liegt nur über dem ohnehin weichen Grund: echte Unschärfe brächte dort nichts Sichtbares,
-     kostete aber beim Ziehen der Seitenleiste dreimal so viele lange Frames (gemessen). Deshalb ohne. */
-  --glass-blur-1: none;
-  --glass-blur-2: blur(12px) saturate(130%);
-  --glass-blur-3: blur(28px) saturate(150%);
-  --glass-border: rgba(255, 255, 255, 0.12);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.11);
-  --glass-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.18);
-  --glass-hover: rgba(235, 232, 226, 0.075);
-  --glass-inset: rgba(4, 6, 11, 0.34);
-  --canvas-dot: rgba(143, 153, 171, 0.13);
-  --r-xl: 20px;
+    radial-gradient(60% 46% at 18% 10%, rgba(44, 196, 164, 0.55) 0%, transparent 70%),
+    radial-gradient(56% 50% at 80% 28%, rgba(44, 128, 206, 0.52) 0%, transparent 72%),
+    radial-gradient(62% 50% at 52% 106%, rgba(96, 206, 154, 0.4) 0%, transparent 70%),
+    radial-gradient(40% 40% at 97% 96%, rgba(244, 196, 116, 0.3) 0%, transparent 70%),
+    linear-gradient(180deg, #06100f 0%, #0a1620 100%);
+  --glass-1-bg: rgba(37, 46, 45, 0.483);
+  --glass-2-bg: rgba(44, 53, 52, 0.552);
+  --glass-3-bg: rgba(24, 34, 33, 0.677);
+  --glass-blur-1: blur(30px) saturate(170%);
+  --glass-blur-2: blur(24px) saturate(165%);
+  --glass-blur-3: blur(40px) saturate(180%);
+  --glass-border: rgba(255, 255, 255, 0.17);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -24px 40px -32px rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 34px 80px -24px rgba(0, 0, 0, 0.6), 0 10px 24px -10px rgba(0, 0, 0, 0.4);
+  --glass-hover: rgba(255, 255, 255, 0.1);
+  --glass-inset: rgba(0, 0, 0, 0.24);
+  --canvas-dot: rgba(255, 255, 255, 0.07);
+  --r-xl: 28px;
+  --glass-sheet-bg: rgba(6, 16, 15, 0.42);
+  --float-shadow: 0 28px 64px -26px rgba(0, 0, 0, 0.55);
+  --node-shadow: 0 30px 70px -22px rgba(0, 0, 0, 0.62), 0 8px 18px -8px rgba(0, 0, 0, 0.35);
 
   /*
    * Bewegung. Kurven nach Zweck, nicht nach Geschmack:
@@ -153,80 +160,99 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #edf0f7;
-  --bg-dot: #cbd1dd;
-  --surface: #f3f6fb;
-  --surface-2: #fdfdff;
-  --surface-3: #e0e5ee;
-  --overlay: rgba(29, 34, 43, 0.3);
-  --line: #e0e5ee;
-  --line-strong: #c1c8d5;
-  --text: #1c1f27;
-  --text-2: #474d59;
-  --text-3: #555b68;
-  --accent: #a15d3d;
-  --accent-2: #2f7c59;
+  --bg: #eef3f2;
+  --bg-dot: #d3dcdc;
+  --surface: #f5f8f8;
+  --surface-2: #fbfcfc;
+  --surface-3: #e3eaeb;
+  --surface-3-solid: #e3eaeb;
+  --line: rgba(20, 40, 50, 0.1);
+  --line-strong: rgba(20, 40, 50, 0.2);
+  --text: #17222a;
+  --text-2: #3c4c56;
+  --text-3: #4f5f6a;
+  --accent: #c75a3c;
+  --accent-2: #2a8069;
   --accent-ink: #ffffff;
-  --ok: #2f7c59;
+  --ok: #2a8069;
+  --tone-claude: #c75a3c;
+  --tone-demo: #4d7f96;
+  --c2: #c75a3c;
+  --c4: #2a8069;
+  --ground:
+    radial-gradient(60% 50% at 14% 8%, rgba(142, 204, 238, 0.95) 0%, transparent 70%),
+    radial-gradient(55% 50% at 88% 14%, rgba(255, 204, 174, 0.95) 0%, transparent 72%),
+    radial-gradient(72% 55% at 55% 112%, rgba(172, 228, 204, 0.9) 0%, transparent 70%),
+    #eef3f2;
+  --canvas-dot: rgba(30, 60, 80, 0.1);
+  --overlay: rgba(20, 34, 40, 0.28);
+  --glass-1-bg: rgba(255, 255, 255, 0.46);
+  --glass-2-bg: rgba(255, 255, 255, 0.58);
+  --glass-sheet-bg: rgba(255, 255, 255, 0.5);
+  --glass-3-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(30, 60, 80, 0.05);
+  --glass-shadow: 0 30px 70px -26px rgba(40, 70, 90, 0.4), 0 8px 20px -10px rgba(40, 70, 90, 0.2);
+  --float-shadow: 0 28px 64px -26px rgba(40, 70, 90, 0.3);
+  --node-shadow: 0 28px 60px -24px rgba(40, 70, 90, 0.38), 0 6px 16px -8px rgba(40, 70, 90, 0.18);
+  --glass-inset: rgba(255, 255, 255, 0.55);
+  --glass-hover: rgba(20, 40, 50, 0.06);
   --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
   --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
-  --surface-3-solid: #e0e5ee;
-  --ground:
-    radial-gradient(60% 70% at 30% 18%, rgba(179, 203, 250, 0.42), transparent 72%),
-    radial-gradient(55% 60% at 82% 104%, rgba(242, 189, 165, 0.3), transparent 72%),
-    var(--bg);
-  --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
-  --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
-  --glass-3-bg: color-mix(in oklab, var(--surface-2) 86%, transparent);
-  --glass-border: rgba(255, 255, 255, 0.75);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(23, 33, 31, 0.05);
-  --glass-shadow: 0 16px 40px rgba(20, 40, 40, 0.14), 0 2px 6px rgba(20, 40, 40, 0.06);
-  --glass-hover: rgba(28, 31, 39, 0.06);
-  --glass-inset: rgba(255, 255, 255, 0.5);
-  --canvas-dot: rgba(91, 99, 117, 0.16);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
-    --bg: #edf0f7;
-    --bg-dot: #cbd1dd;
-    --surface: #f3f6fb;
-    --surface-2: #fdfdff;
-    --surface-3: #e0e5ee;
-    --overlay: rgba(29, 34, 43, 0.3);
-    --line: #e0e5ee;
-    --line-strong: #c1c8d5;
-    --text: #1c1f27;
-    --text-2: #474d59;
-    --text-3: #555b68;
-    --accent: #a15d3d;
-    --accent-2: #2f7c59;
+    --bg: #eef3f2;
+    --bg-dot: #d3dcdc;
+    --surface: #f5f8f8;
+    --surface-2: #fbfcfc;
+    --surface-3: #e3eaeb;
+    --surface-3-solid: #e3eaeb;
+    --line: rgba(20, 40, 50, 0.1);
+    --line-strong: rgba(20, 40, 50, 0.2);
+    --text: #17222a;
+    --text-2: #3c4c56;
+    --text-3: #4f5f6a;
+    --accent: #c75a3c;
+    --accent-2: #2a8069;
     --accent-ink: #ffffff;
-    --ok: #2f7c59;
+    --ok: #2a8069;
+    --tone-claude: #c75a3c;
+    --tone-demo: #4d7f96;
+    --c2: #c75a3c;
+    --c4: #2a8069;
+    --ground:
+      radial-gradient(60% 50% at 14% 8%, rgba(142, 204, 238, 0.95) 0%, transparent 70%),
+      radial-gradient(55% 50% at 88% 14%, rgba(255, 204, 174, 0.95) 0%, transparent 72%),
+      radial-gradient(72% 55% at 55% 112%, rgba(172, 228, 204, 0.9) 0%, transparent 70%),
+      #eef3f2;
+    --canvas-dot: rgba(30, 60, 80, 0.1);
+    --overlay: rgba(20, 34, 40, 0.28);
+    --glass-1-bg: rgba(255, 255, 255, 0.46);
+    --glass-2-bg: rgba(255, 255, 255, 0.58);
+    --glass-sheet-bg: rgba(255, 255, 255, 0.5);
+    --glass-3-bg: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(255, 255, 255, 0.85);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(30, 60, 80, 0.05);
+    --glass-shadow: 0 30px 70px -26px rgba(40, 70, 90, 0.4), 0 8px 20px -10px rgba(40, 70, 90, 0.2);
+    --float-shadow: 0 28px 64px -26px rgba(40, 70, 90, 0.3);
+    --node-shadow: 0 28px 60px -24px rgba(40, 70, 90, 0.38), 0 6px 16px -8px rgba(40, 70, 90, 0.18);
+    --glass-inset: rgba(255, 255, 255, 0.55);
+    --glass-hover: rgba(20, 40, 50, 0.06);
     --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
     --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
-    --surface-3-solid: #e0e5ee;
-    --ground:
-      radial-gradient(60% 70% at 30% 18%, rgba(179, 203, 250, 0.42), transparent 72%),
-      radial-gradient(55% 60% at 82% 104%, rgba(242, 189, 165, 0.3), transparent 72%),
-      var(--bg);
-    --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
-    --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
-    --glass-3-bg: color-mix(in oklab, var(--surface-2) 86%, transparent);
-    --glass-border: rgba(255, 255, 255, 0.75);
-    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(23, 33, 31, 0.05);
-    --glass-shadow: 0 16px 40px rgba(20, 40, 40, 0.14), 0 2px 6px rgba(20, 40, 40, 0.06);
-    --glass-hover: rgba(28, 31, 39, 0.06);
-    --glass-inset: rgba(255, 255, 255, 0.5);
-    --canvas-dot: rgba(91, 99, 117, 0.16);
   }
 }
 
-/* Ohne Unschärfe (alter Browser) oder auf Wunsch des Systems: deckende Flächen aus den bisherigen Tokens. */
+/* Ohne Unschärfe (alter Browser) oder auf Wunsch des Systems: deckende Flächen in den Farben der Welt, ruhiger Grund.
+   Gilt bis die Einstellungen geladen sind; danach setzt palette.ts (opaqueTokens) dieselben Werte inline. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root,
   :root[data-theme] {
+    --ground: var(--bg);
+    --glass-sheet-bg: var(--surface-2);
     --glass-1-bg: var(--surface-2);
     --glass-2-bg: var(--surface-2);
     --glass-3-bg: var(--surface-2);
@@ -238,6 +264,7 @@
   :root,
   :root[data-theme] {
     --ground: var(--bg);
+    --glass-sheet-bg: var(--surface-2);
     --glass-1-bg: var(--surface-2);
     --glass-2-bg: var(--surface-2);
     --glass-3-bg: var(--surface-2);

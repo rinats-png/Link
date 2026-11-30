@@ -5,6 +5,8 @@ import type { Express } from 'express';
 import type { FileContent, ProjectFileEntry } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
+import { launch } from '../agents/providers/exec';
+import { renameRetrying } from '../vault/fsutil';
 import { codeOf, gitInfo, invalidateGit } from './git';
 import { isHiddenInList, isSecretName, isSecretPath, resolveInWorkdir, workdirOf } from './safe';
 import { recentFiles, recordTouched, renameChat, touchedBy } from './touched';
@@ -127,7 +129,7 @@ export function registerProject(app: Express, ctx: ServerContext): void {
     const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now().toString(36)}.tmp`);
     try {
       await fs.writeFile(tmp, content, { mode });
-      await fs.rename(tmp, target);
+      await renameRetrying(tmp, target);
     } catch (err) {
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       throw err;
@@ -151,13 +153,16 @@ export function registerProject(app: Express, ctx: ServerContext): void {
     const asked = typeof body.editor === 'string' && body.editor.trim() ? body.editor.trim() : undefined;
     if (asked && asked !== configured && !EDITORS.includes(asked)) throw new HttpError(400, 'Unbekannter Editor');
     const wanted = asked ?? configured;
-    const parts: string[] = wanted ? wanted.split(/\s+/) : [(await firstEditor()) ?? ''];
+    // A setting that is itself an executable file (a path with spaces: "C:\Program Files\…\code.cmd") is one word.
+    const whole = wanted && path.isAbsolute(wanted) && (await isExecutable(wanted));
+    const parts: string[] = whole ? [wanted] : wanted ? wanted.split(/\s+/) : [(await firstEditor()) ?? ''];
     const [cmd, ...args] = parts;
     if (!cmd) throw new HttpError(404, 'Kein Editor gefunden. Trage in den Einstellungen einen Editor ein, z. B. „code“.');
     const cmdPath = await onPath(cmd);
     if (!cmdPath) throw new HttpError(404, `Editor „${cmd}“ nicht gefunden. Prüfe die Einstellung „Editor“.`);
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(cmdPath, [...args, target], { detached: true, stdio: 'ignore', shell: false });
+      const l = launch(cmdPath, [...args, target], { cmd: true });
+      const child = spawn(l.file, l.args, { detached: true, stdio: 'ignore', shell: false, env: { ...process.env, ...l.env }, windowsVerbatimArguments: l.windowsVerbatimArguments });
       child.once('error', reject);
       child.once('spawn', () => {
         child.unref();

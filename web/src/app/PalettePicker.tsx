@@ -1,32 +1,41 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types';
-import { CHROMA_RANGE, CUSTOM_PALETTE, DEFAULT_PALETTE, HUE_TRACK, PALETTES, paletteHue, paletteTokens, type PaletteChoice } from '../lib/palette';
-import { accentTokens, resolvedTheme, useSettings } from '../store/settings';
-
-const asStyle = (tokens: Record<string, string>) => tokens as CSSProperties;
+import { CHROMA_RANGE, CUSTOM_PALETTE, DEFAULT_PALETTE, HUE_TRACK, LIGHT_PALETTE, PALETTES, paletteHue, shownPalette, type PaletteChoice, type Theme } from '../lib/palette';
+import { displayTokens, resolvedTheme, useSettings } from '../store/settings';
 
 /**
  * Colour worlds: a live preview built from the same tokens (scoped on the preview element), tiles that are previews
  * themselves, and a hue slider for an own world. Hover/focus shows a world in the preview, click/Enter applies it.
+ * Morgen is the light world: choosing it switches the theme to light, choosing a dark world switches to dark.
  */
 export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => void }) {
   const settings = useSettings((s) => s.settings);
   const theme = resolvedTheme(settings);
   const current: PaletteChoice = settings.palette ?? { id: DEFAULT_PALETTE };
-  const [peek, setPeek] = useState<PaletteChoice | null>(null);
+  const shownId = shownPalette(current, theme);
+  const [peek, setPeek] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ hue: number; chroma: number } | null>(null);
-  const hue = draft?.hue ?? paletteHue(current);
+  const hue = draft?.hue ?? paletteHue(current, theme);
   const chroma = draft?.chroma ?? (current.id === CUSTOM_PALETTE ? (current.chroma ?? 1) : 1);
   const custom: PaletteChoice = { id: CUSTOM_PALETTE, hue, chroma };
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const accent = accentTokens(settings, theme);
-  const shown = peek ?? (draft ? custom : current);
-  const shownName = PALETTES.find((p) => p.id === shown.id)?.name ?? PALETTES[0]!.name;
-  const preview = { ...paletteTokens(shown, theme), ...accent };
+  /** The palette choice and theme a tile stands for. */
+  const target = (id: string): [PaletteChoice, Theme] =>
+    id === CUSTOM_PALETTE ? [custom, theme] : id === LIGHT_PALETTE ? [{ id: DEFAULT_PALETTE }, 'light'] : [{ id }, 'dark'];
+  const style = (id: string): CSSProperties => {
+    const [choice, t] = target(id);
+    return { ...displayTokens(settings, choice, t), colorScheme: t } as CSSProperties;
+  };
+  const previewId = peek ?? (draft ? CUSTOM_PALETTE : shownId);
+  const previewName = PALETTES.find((p) => p.id === previewId)?.name ?? '';
 
-  const choose = (id: string) => save({ palette: id === CUSTOM_PALETTE ? custom : { id } });
+  const choose = (id: string) => {
+    if (id === CUSTOM_PALETTE) save({ palette: custom });
+    else if (id === LIGHT_PALETTE) save({ theme: 'light', ...(current.id === CUSTOM_PALETTE && { palette: { id: DEFAULT_PALETTE } }) });
+    else save({ theme: 'dark', palette: { id } });
+  };
   const commit = () => {
     if (!draft) return;
     save({ palette: { id: CUSTOM_PALETTE, hue: draft.hue, chroma: draft.chroma } });
@@ -39,17 +48,16 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
     e.preventDefault();
     tiles.current[(to + n) % n]?.focus();
   };
-  const isDefault = current.id === DEFAULT_PALETTE && settings.accent === DEFAULT_SETTINGS.accent;
+  const isDefault = current.id === DEFAULT_PALETTE && settings.accent === DEFAULT_SETTINGS.accent && settings.theme === 'dark';
 
   return (
     <div className="field">
       <label id="palette-label">Farbwelt</label>
-      <MiniApp style={asStyle(preview)} name={shownName} />
+      <MiniApp style={style(previewId)} name={previewName} />
 
       <div className="pal-tiles" role="radiogroup" aria-labelledby="palette-label" onMouseLeave={() => setPeek(null)}>
         {PALETTES.map((p, i) => {
-          const choice = p.id === CUSTOM_PALETTE ? custom : { id: p.id };
-          const checked = current.id === p.id;
+          const checked = shownId === p.id;
           return (
             <button
               key={p.id}
@@ -61,9 +69,9 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
               aria-checked={checked}
               aria-label={`${p.name}: ${p.sub}`}
               tabIndex={checked ? 0 : -1}
-              style={asStyle(paletteTokens(choice, theme))}
-              onMouseEnter={() => setPeek(choice)}
-              onFocus={() => setPeek(choice)}
+              style={style(p.id)}
+              onMouseEnter={() => setPeek(p.id)}
+              onFocus={() => setPeek(p.id)}
               onBlur={() => setPeek(null)}
               onKeyDown={(e) => onTileKey(e, i)}
               onClick={() => choose(p.id)}
@@ -76,7 +84,10 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
                 </span>
                 <span className="pal-tile-acc" />
               </span>
-              <span className="pal-tile-name">{p.name}</span>
+              <span className="pal-tile-name">
+                {p.name}
+                {p.theme === 'light' && <small>Hell</small>}
+              </span>
             </button>
           );
         })}
@@ -120,8 +131,8 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
       </div>
 
       <div className="pal-foot">
-        <span className="hint">Die Regler leiten eine eigene Farbwelt aus einem Farbton ab, gut lesbar in Hell und Dunkel.</span>
-        <button className="btn ghost sm" disabled={isDefault} onClick={() => save({ palette: { id: DEFAULT_PALETTE }, accent: DEFAULT_SETTINGS.accent })}>
+        <span className="hint">Morgen ist die helle Welt. Die Regler leiten eine eigene Welt aus einem Farbton ab, gut lesbar in Hell und Dunkel.</span>
+        <button className="btn ghost sm" disabled={isDefault} onClick={() => save({ theme: 'dark', palette: { id: DEFAULT_PALETTE }, accent: DEFAULT_SETTINGS.accent })}>
           <RotateCcw size={14} strokeWidth={1.75} />
           Auf Standard zurücksetzen
         </button>
@@ -130,7 +141,7 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
   );
 }
 
-/** A miniature of the app: sidebar, glass card with three text levels, a bubble, the accent button, a working dot. */
+/** A miniature of the app on its own ground: glass sidebar, a glass card with three text levels, a bubble, the accent button, a working dot. */
 function MiniApp({ style, name }: { style: CSSProperties; name: string }) {
   return (
     <div className="pal-preview" style={style} role="img" aria-label={`Vorschau: ${name}`} data-palette-preview={name}>

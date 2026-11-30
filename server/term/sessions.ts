@@ -2,6 +2,7 @@ import { spawn as spawnChild, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type { WebSocket } from 'ws';
+import { killTree } from '../proc';
 
 const BUFFER_BYTES = 200 * 1024;
 export const MAX_SESSIONS = 12;
@@ -65,7 +66,7 @@ export class TermSession {
         const p = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd, env });
         p.onData((d) => this.emit(Buffer.from(d)));
         p.onExit(({ exitCode }) => this.ended(exitCode));
-        this.proc = { pty: true, write: (d) => p.write(d), resize: (c, r) => p.resize(c, r), kill: () => p.kill() };
+        this.proc = { pty: true, write: (d) => p.write(d), resize: (c, r) => p.resize(c, r), kill: () => killTree({ pid: p.pid, kill: () => p.kill() }) };
         return;
       } catch (err) {
         console.error('[term] node-pty failed, using a plain shell:', err instanceof Error ? err.message : err);
@@ -84,7 +85,7 @@ export class TermSession {
       pty: false,
       write: (d) => this.simpleInput(child, d),
       resize: () => undefined,
-      kill: () => child.kill('SIGTERM'),
+      kill: () => killTree(child),
     };
   }
 

@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FileContent, ProjectFileEntry } from '@shared/types';
 import { createTessera, type Tessera } from '../server/index';
 import { parseStatus } from '../server/project/git';
@@ -244,5 +245,35 @@ describe('open in editor', () => {
     await call('PUT', '/api/settings', { editor: 'gibt-es-nicht-xyz' });
     expect((await call('POST', '/api/project/open', { folder: 'Demo' })).status).toBe(404);
     await call('PUT', '/api/settings', { editor: '' });
+  });
+});
+
+describe('Windows hardening of the project panel', () => {
+  it('opens the editor given as one path with spaces, passing the file path as one argument', async () => {
+    const dir = path.join(tmp, 'Program Files', 'Ed itor');
+    await fs.mkdir(dir, { recursive: true });
+    const out = path.join(tmp, 'editor-args.json');
+    const bin = path.join(dir, 'my editor.sh');
+    await fs.writeFile(bin, `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "${out}" "$@"\n`, { mode: 0o755 });
+    await fs.writeFile(path.join(work, 'a b&c%d^e.md'), 'x');
+    await call('PUT', '/api/settings', { editor: bin });
+    expect((await call('POST', '/api/project/open', { folder: 'Demo', path: 'a b&c%d^e.md' })).status).toBe(200);
+    for (let i = 0; i < 50 && !fsSync.existsSync(out); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(JSON.parse(await fs.readFile(out, 'utf8'))).toEqual([path.join(work, 'a b&c%d^e.md')]);
+    await call('PUT', '/api/settings', { editor: '' });
+  });
+
+  it('saves with a retry when another program briefly holds the file (EPERM)', async () => {
+    const real = fs.rename;
+    let calls = 0;
+    const spy = vi.spyOn(fs, 'rename').mockImplementation(async (a, b) => {
+      if (calls++ === 0) throw Object.assign(new Error('held'), { code: 'EPERM' });
+      return real(a, b);
+    });
+    const res = await call('PUT', '/api/project/file', { folder: 'Demo', path: 'retry.txt', content: 'neu' });
+    spy.mockRestore();
+    expect(res.status).toBe(200);
+    expect(calls).toBe(2);
+    expect(await fs.readFile(path.join(work, 'retry.txt'), 'utf8')).toBe('neu');
   });
 });

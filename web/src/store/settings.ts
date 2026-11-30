@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types';
 import { api } from '../lib/api';
-import { paletteTokens } from '../lib/palette';
+import { opaqueTokens, paletteTokens, type PaletteChoice } from '../lib/palette';
 import { subscribe } from '../lib/ws';
 
 interface SettingsState {
@@ -91,18 +91,18 @@ export function applySettings(s: Settings): void {
   if (s.theme === 'system') html.removeAttribute('data-theme');
   else html.setAttribute('data-theme', s.theme);
 
-  const theme = resolvedTheme(s);
-  const tokens = { ...paletteTokens(s.palette, theme), ...accentTokens(s, theme) };
-  for (const [name, value] of Object.entries(tokens)) {
-    // Opaque mode (tokens.css): leave ground and glass to its fallbacks, which build on the world's colours.
-    if (opaque() && (name === '--ground' || name.startsWith('--glass-'))) html.style.removeProperty(name);
-    else html.style.setProperty(name, value);
-  }
+  for (const [name, value] of Object.entries(displayTokens(s, s.palette))) html.style.setProperty(name, value);
 }
 
 /** No backdrop blur, or the system asks for less transparency. */
 const opaque = () =>
   (!CSS.supports('backdrop-filter', 'blur(1px)') && !CSS.supports('-webkit-backdrop-filter', 'blur(1px)')) || matchMedia('(prefers-reduced-transparency: reduce)').matches;
+
+/** Tokens as the app shows them: the world (opaque where transparency is off) plus the user's own accent. */
+export function displayTokens(s: Settings, palette: PaletteChoice | undefined, theme: 'dark' | 'light' = resolvedTheme(s)): Record<string, string> {
+  const world = paletteTokens(palette, theme);
+  return { ...(opaque() ? opaqueTokens(world) : world), ...accentTokens(s, theme) };
+}
 
 /** The user's own accent (preset variant for the theme) as tokens; empty while the colour world's accent applies. */
 export function accentTokens(s: Pick<Settings, 'accent'>, theme: 'dark' | 'light'): Record<string, string> {
@@ -163,4 +163,5 @@ if (typeof window !== 'undefined') {
     const { settings } = useSettings.getState();
     if (settings.theme === 'system') applySettings(settings);
   });
+  window.matchMedia('(prefers-reduced-transparency: reduce)').addEventListener('change', () => applySettings(useSettings.getState().settings));
 }

@@ -65,7 +65,7 @@ export async function backupFile(file: string, move: boolean): Promise<string> {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   let backup = `${file}.corrupt-${stamp}`;
   for (let i = 2; await exists(backup); i++) backup = `${file}.corrupt-${stamp}-${i}`;
-  if (move) await fs.rename(file, backup);
+  if (move) await renameRetrying(file, backup);
   else await fs.copyFile(file, backup);
   return backup;
 }

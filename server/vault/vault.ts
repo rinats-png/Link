@@ -17,7 +17,7 @@ import type { Bus } from '../bus';
 import { HttpError } from '../errors';
 import type { Health } from '../health';
 import { DEFAULT_NAME, EXT_BY_KIND, defaultContent } from './defaults';
-import { exists, readJson, withLock, writeFileAtomic, writeJson } from './fsutil';
+import { exists, readJson, renameRetrying, withLock, writeFileAtomic, writeJson } from './fsutil';
 import { remapPath, rewriteCanvasRefs, rewriteFocusRefs } from './refs';
 import {
   dirnameOf,
@@ -215,7 +215,7 @@ export class Vault {
     const caseOnly = from.toLowerCase() === to.toLowerCase();
     if (!caseOnly && (await exists(toAbs))) throw new HttpError(409, 'Ziel existiert bereits');
     await fs.mkdir(path.dirname(toAbs), { recursive: true });
-    await fs.rename(fromAbs, toAbs);
+    await renameRetrying(fromAbs, toAbs);
 
     // The move has happened: everyone must hear of it, even if the follow-up work fails.
     try {
@@ -286,7 +286,7 @@ export class Vault {
     const metaFile = path.join(this.trashDir, `${trashId}.json`);
     await writeJson(metaFile, item);
     try {
-      await fs.rename(abs, path.join(this.trashDir, trashId));
+      await renameRetrying(abs, path.join(this.trashDir, trashId));
     } catch (err) {
       await fs.rm(metaFile, { force: true });
       throw err;
@@ -319,7 +319,7 @@ export class Vault {
     const ext = meta.kind === 'folder' ? '' : path.posix.extname(base);
     const name = await uniqueName(folderAbs, ext ? base.slice(0, -ext.length) : base, ext);
     const target = joinVault(folder, name);
-    await fs.rename(stored, path.join(folderAbs, name));
+    await renameRetrying(stored, path.join(folderAbs, name));
     await fs.rm(path.join(this.trashDir, `${trashId}.json`), { force: true });
     this.opts.bus?.emit('vault.restored', { path: target, trashId });
     return { path: target };

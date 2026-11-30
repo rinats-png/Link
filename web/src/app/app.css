@@ -1257,9 +1257,9 @@
 .pal-preview {
   display: grid;
   grid-template-columns: 30% minmax(0, 1fr);
-  gap: var(--s2);
+  gap: var(--s3);
   margin-bottom: var(--s3);
-  padding: var(--s2);
+  padding: var(--s3);
   border: 1px solid var(--glass-border);
   border-radius: var(--r-lg);
   font-size: var(--fs-sm);
@@ -1268,7 +1268,9 @@
 .pp-card,
 .pp-bubble {
   border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight);
+  box-shadow: var(--glass-highlight), var(--node-shadow);
+  -webkit-backdrop-filter: var(--glass-blur-2);
+  backdrop-filter: var(--glass-blur-2);
 }
 .pp-side {
   display: grid;
@@ -1302,8 +1304,6 @@
   padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
   background: var(--glass-2-bg);
-  -webkit-backdrop-filter: var(--glass-blur-2);
-  backdrop-filter: var(--glass-blur-2);
 }
 .pp-card strong {
   font-size: var(--fs-md);
@@ -1411,6 +1411,11 @@
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
+}
+.pal-tile-name small {
+  margin-left: var(--s1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 .pal-tile-name {
   padding: 0 var(--s1);
