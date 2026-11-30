@@ -1,120 +1,115 @@
 # Tessera
 
-Tessera ist ein ruhiger Arbeitsplatz, an dem mehrere KI-Agenten nebeneinander arbeiten. Jeder Chat ist ein eigener Agent mit eigener KI, eigenem Modell und eigenen Rechten. Alles, was dabei entsteht, liegt als normale Datei in einem Ordner, der **Vault** heißt. Tessera besteht aus einem lokalen Server und einer Oberfläche im Browser.
+Ein ruhiger Arbeitsplatz für mehrere KI-Coding-Agenten. Claude Code, Codex und ein eingebauter Demo-Agent
+arbeiten nebeneinander auf einer endlosen Canvas, und alles, was entsteht — Chats, Notizen, Canvases, Karten —
+liegt als normale Datei in einem Ordner auf deinem Rechner.
 
-Tessera ist ein eigenständiger Nachbau der Idee hinter Morphy (appmorphy.com). Code, Name, Texte und Design sind eigen. Grundlage waren nur die öffentlichen Beschreibungen des Vorbilds; die App selbst wurde nicht dekompiliert. Es gibt keine Bezahlschranke.
+Tessera ist ein eigenständiger Nachbau der Idee hinter [Morphy](https://www.appmorphy.com): eigener Code, eigener
+Name, eigenes Design, gebaut nur anhand der öffentlichen Website und Docs. Was das Vorbild kann, wo es Schwächen hat
+und was Tessera anders macht, steht in [`docs/ANALYSE.md`](docs/ANALYSE.md). Wie das Projekt entstanden ist und was
+wie geprüft wurde, steht in [`docs/BERICHT.md`](docs/BERICHT.md).
+
+![Board mit Notiz, Karten und zwei Chats](docs/screenshots/01-board.jpg)
 
 ## Schnellstart
 
-Du brauchst:
+Voraussetzungen: Node.js 22 oder neuer, Git. Für echte Agenten das Claude-Code-CLI (`claude`, angemeldet); `codex`
+ist optional. Ohne KI-Konto lässt sich alles mit dem Provider „Demo“ ausprobieren.
 
-- Node.js 22 oder neuer
-- Für echte Agenten das Claude-Code-CLI `claude`, angemeldet mit deinem Konto. Optional das CLI `codex`.
-- Ohne KI-Konto geht es trotzdem: Wähle beim Chat den Provider „Demo“.
-
-```sh
+```bash
 npm install
 npm run build
-npm start
+npm start          # http://localhost:4517
 ```
 
-Öffne danach http://localhost:4517.
-
-Zum Entwickeln startet `npm run dev` Server und Oberfläche mit automatischem Neuladen. Die Oberfläche läuft dann auf http://localhost:5173.
-
-Der Vault liegt standardmäßig in `~/Tessera Vault`. Mit der Umgebungsvariable `TESSERA_VAULT` wählst du einen anderen Ordner:
-
-```sh
-TESSERA_VAULT=/pfad/zu/meinem/ordner npm start
-```
-
-Ist der Ordner leer oder fehlt er, wird er beim ersten Start aus `seed/` befüllt. Im Entwicklungsmodus ist der Vault `./.vault-dev` im Projekt.
-
-## Die Ideen
-
-| Idee | Was es ist |
-|---|---|
-| **Vault** | Ein Ordner auf dem Rechner. Die Seitenleiste zeigt genau diesen Ordner. |
-| **Canvas** | Eine endlose Fläche, auf der Chats, Notizen, Karten und Rahmen liegen. Eine Canvas zeigt Dateien nur an. |
-| **Chats als Agenten** | Jeder Chat ist ein Agent mit eigener KI, eigenem Modell, eigenen Rechten und eigenem Arbeitsordner. Mehrere arbeiten gleichzeitig. |
-| **Projekte** | Ein Vault-Ordner, verknüpft mit einem Arbeitsordner, etwa einem Git-Repo. Chats darin arbeiten dort. |
-| **Karten** | Kleine HTML-Apps, die ein Agent baut. Sie laufen abgeschottet neben dem Chat und haben ihren eigenen Datenspeicher. |
-| **Fokus** | Ausgewählte Chats füllen den Bildschirm nebeneinander. Die Ansicht wird als Datei gespeichert. |
-| **Flows** | Ein Rahmen mit Pfeilen. Ist ein Chat fertig, geht seine Antwort an den nächsten. |
+Entwicklung: `npm run dev` (Server auf 4517, Oberfläche auf http://localhost:5173).
+Die Vault liegt unter `~/Tessera Vault` oder dort, wohin `TESSERA_VAULT` zeigt. Beim ersten Start wird sie mit
+einem kleinen Beispiel gefüllt.
 
 ## Die ersten zehn Minuten
 
-1. Öffne `Beispiel/Board.canvas` in der Seitenleiste. Schwenke und zoome mit der Maus, bis du dich zurechtfindest.
-2. Doppelklick auf eine freie Stelle legt einen neuen Chat an.
-3. Lege einen zweiten Chat an.
-4. Wähle beide Chats aus und klicke „An alle senden“. Die Nachricht geht an beide.
-5. Wähle beide Chats aus und klicke „Fokus“. Sie stehen nebeneinander, und die Ansicht ist gespeichert.
-6. Bitte in einem Chat um eine Karte, etwa: „Bau mir eine Karte, auf der ich meine Gewohnheiten der Woche abhaken kann.“ Die Datei erscheint als `.html` neben dem Chat.
-7. Verknüpfe einen Vault-Ordner mit einem Arbeitsordner (Befehl „Arbeitsordner verknüpfen“). Dann arbeiten Chats in diesem Ordner im Repo.
+1. Öffne in der Seitenleiste `Beispiel/Board`. Scrollen schwenkt, Strg+Scroll zoomt.
+2. Doppelklick auf eine freie Stelle legt einen Chat an. Unter dem Eingabefeld wählst du KI, Modell und Rechte.
+3. Lege einen zweiten Chat an, zieh einen Rahmen um beide und klick in der Werkzeugleiste auf „An alle senden“.
+4. Mit „Fokus“ füllen die gewählten Chats den Bildschirm; oben rechts wechselst du zwischen Kacheln, Bühne und Wand.
+5. Rechtsklick auf einen Ordner → „Arbeitsordner verknüpfen …“: Chats in diesem Ordner arbeiten ab jetzt in deinem Repo.
+6. Nach einem Zug steht unter der Antwort, was sich geändert hat. Ein Klick öffnet den Diff; dort kommentierst du
+   Zeilen und schickst die Anmerkungen an den Agenten zurück, oder machst den Zug rückgängig.
+7. Rechtsklick auf die Canvas → „Neuer Flow“ → „Plan → Bau → Prüfung“: drei Chats, verbunden durch Pfeile.
+8. Bitte den Chat „Assistent“ um eine Karte („Bau mir einen Countdown bis …“). Sie erscheint auf der Canvas.
+9. Strg+K öffnet die Befehlspalette: Dateien, Befehle, Volltextsuche, Papierkorb.
 
-## Dateiformate
+## Was drin ist
 
-| Endung | Inhalt | Öffnet sich als |
-|---|---|---|
-| `.chat` | Ein Agent mit Verlauf: Nachrichten und Schritte als JSON | Chat-Ansicht |
-| `.md` | Notiz in Markdown | Notizansicht |
-| `.canvas` | Canvas im Format JSON Canvas 1.0, mit Erweiterungen für Rahmen und Flows | Canvas |
-| `.html` | Karte: eine eigenständige Mini-App | Karte, abgeschottet in einer Sandbox |
-| `.focus` | Fokus: Liste der gezeigten Dateien und Layout | Fokus-Ansicht |
-| `.url` | Web-Seite: JSON mit der Adresse | Web-Ansicht |
-| `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg` | Bild | Bildansicht |
+| Bereich | Kurz |
+|---|---|
+| Vault | Ein Ordner. `.chat`, `.md`, `.canvas` (JSON Canvas, in Obsidian lesbar), `.html`-Karten, `.focus`, `.url`. Umbenennen im Dateisystem zieht die App nach; Gelöschtes bleibt 3 Tage im Papierkorb. |
+| Canvas | Schwenken, Zoomen, Minimap, Auswahl, Einrasten, Rahmen, Pfeile, Rückgängig, Bilder, Web-Seiten, Canvas in Canvas. |
+| Chats | Jeder Chat ist ein Agent mit eigener KI, eigenem Modell und eigenen Rechten. Schritte gefaltet mit Ein- und Ausgabe, Rückfragen als Karte, Warteschlange, `/`-Befehle, `@`-Verweise, Anhänge, Rollen. Der ganze Verlauf steht in der Datei. |
+| Rechte | Nur lesen · Erst fragen · Änderungen erlaubt · Alles erlaubt. „Immer erlauben“ gilt je Chat. Geschützte Pfade (`.git`, `.claude`, `.tessera`) fragen immer. |
+| Änderungen | Schattenkopie vor und nach jedem Zug (auch ohne Git-Repo), Diff mit Zeilenkommentaren, Zug oder einzelne Datei rückgängig, eigene Kopie per Git-Worktree. |
+| Flows | Rahmen mit Pfeilen: jede Antwort · ein freier Chat · auf alle warten · erst fragen; Bedingungen (PASS/FAIL), Versuchs- und Kostengrenzen, Zeitplan, Protokoll. Fünf Vorlagen. |
+| Modell-Routing | Vorlagen besetzen Planer, Bauer und Prüfer mit verschiedenen Modellen; Modell „Automatisch“ wählt je Nachricht eine Stufe (Einstellungen → Modell-Routing). |
+| Fokus | Kacheln, Bühne, Wand; „An alle senden“; letzte Antworten nebeneinander vergleichen. |
+| Karten | Mini-Apps als eine HTML-Datei, in einer Sandbox ohne Netz, mit eigenem Datenspeicher. |
+| Dock | Terminal (Sitzungen überleben das Neuladen), Projektdateien mit Git-Status, Dateibetrachter. |
+| Überblick | „Braucht dich“ sammelt alle Rückfragen; Verbrauch nach Tag, Modell, Ordner, Chat; Zeitpläne; Volltextsuche; Skills. |
+| Fernzugriff | Im eigenen Netz per Kopplungs-Code und QR, mit Handy-Ansicht. Unverschlüsselt (http) — Details in [`docs/REMOTE.md`](docs/REMOTE.md). |
 
-Andere Dateien erscheinen im Baum und bekommen einen Link zur Rohdatei. Die `.chat`-Dateien schreibt nur der Server; lesen und sichern lassen sie sich mit jedem Texteditor.
+## Bilder
 
-## Was Tessera anders macht
-
-Die Punkte stammen aus `docs/ANALYSE.md`, Abschnitt 3. Sie beschreiben das Ziel. Welche Funktionen schon gebaut sind, steht in der Spalte „Tessera“ von Abschnitt 1.
-
-- **Läuft im Browser, überall.** Ein lokaler Server mit einer Web-Oberfläche. Ein Heimserver oder ein Handy im selben Netz sind vorgesehen, nicht nachträglich angeflanscht.
-- **Der Verlauf steht in der Datei.** Ein Chat ist eine `.chat`-Datei mit allen Nachrichten und Schritten, unabhängig davon, was das CLI aufbewahrt.
-- **Änderungen im Blick.** Jeder Zug soll seine geänderten Dateien mit +/− zeigen, dazu Zug rückgängig machen und eine eigene Kopie per Worktree.
-- **An alle senden und vergleichen.** Mehrere Chats auswählen, eine Eingabe für alle, danach die Antworten nebeneinander.
-- **Verbrauch sichtbar.** Tokens und Kosten je Zug, Chat, Projekt und Tag, mit einer Obergrenze je Flow.
-- **Modell-Routing.** Vorlagen mit einem starken Planer und günstigen Ausführern.
-- **Läuft weiter, wenn der Browser zu ist.** Der Server ist der Dienst. Agenten, Zeitpläne und Flows hängen nicht am Fenster.
-- **Tastatur zuerst.** Jede Aktion über die Befehlspalette (Strg+K) erreichbar.
+| | |
+|---|---|
+| ![Rückfrage](docs/screenshots/02-rueckfrage.jpg) Ein echter Claude-Agent fragt, bevor er einen Befehl ausführt | ![Diff](docs/screenshots/03-aenderungen.jpg) Was der Zug geändert hat |
+| ![Flow](docs/screenshots/04-flow.jpg) „Plan → Bau → Prüfung“ nach einem echten Lauf | ![Fokus](docs/screenshots/05-fokus-buehne.jpg) Fokus als Bühne |
+| ![Review](docs/screenshots/07-review-kommentare.jpg) Zeilenkommentare gehen an den Agenten zurück | ![Verbrauch](docs/screenshots/08-verbrauch.jpg) Verbrauch |
 
 ## Befehle
 
-```text
-npm run dev         Server (4517) und Oberfläche (5173) mit Neuladen
-npm run build       Oberfläche nach dist/web bauen
-npm start           Server starten; er liefert die gebaute Oberfläche aus
-npm run typecheck   Typen prüfen, für Server und Oberfläche
-npm test            Tests der Server-Logik (vitest)
-npm run e2e         Oberflächentests mit Playwright; startet eine eigene Instanz
+```
+npm run dev         Server + Oberfläche mit Neuladen
+npm run build       Oberfläche bauen
+npm start           Server liefert die gebaute Oberfläche aus
+npm run typecheck   TypeScript prüfen (Server und Oberfläche)
+npm test            Unit- und Integrationstests (vitest)
+npm run e2e         Ende-zu-Ende-Tests im Browser (Playwright, Demo-Agent)
 ```
 
-## Aufbau des Projekts
+Für Agenten und Skripte: `node bin/tessera-ctl.mjs help` (Chats anlegen, Nachrichten senden, Karten platzieren, Flows starten).
 
-```text
-shared/types.ts      Vertrag: Dateiformate, REST-Routen, Events (einzige Quelle der Wahrheit)
-server/              Node 22 mit TypeScript: Vault, Agenten, Flows, Terminal
-bin/                 Kommandozeile tessera-ctl für Agenten
-web/                 Oberfläche: Vite, React, zustand, reines CSS mit Tokens
-  src/canvas/        Canvas-Engine
-  src/views/         Chat, Notiz, Karte, Bild, Web
-  src/focus/         Fokus-Ansicht
-seed/                Beispiel-Vault für den ersten Start
-tests/               vitest (Server) und Playwright (Oberfläche)
-docs/                Analyse, Modulplan, Gestaltungsleitfaden
+## Aufbau
+
+```
+shared/types.ts   Vertrag: Dateiformate, Routen, Ereignisse
+server/           Node + TypeScript: vault, agents (Laufzeit, Provider), flows, changes, project, term,
+                  schedules, usage, search, skills, remote, security
+web/src/          React: app (Shell), canvas (+ flow), views (chat, note, card, image, web, diff),
+                  focus, dock, panels, remote, store, ui
+site/             Startseite (statisch)
+seed/             Beispiel-Vault
+tests/            vitest und tests/e2e (Playwright)
+docs/             Analyse, Design-Leitfaden, Module, Provider, Flows, Fernzugriff, Reviews, Bericht
 ```
 
-## Agenten-Werkzeuge
-
-`scripts/setup-tools.sh` richtet die externen Werkzeuge für die Entwicklung ein. Es klont elf Repositories nach `.tools/` und kopiert deren Skills und ausgewählte Agenten nach `.claude/`; beides steht in der Versionsverwaltung nicht drin. Ohne `SKIP_CLI=1` installiert es zusätzlich agent-browser, graphify und harness2 als Kommandozeilen-Werkzeuge.
+Mehr: [`docs/MODULES.md`](docs/MODULES.md) · [`docs/DESIGN.md`](docs/DESIGN.md) · [`docs/PROVIDERS.md`](docs/PROVIDERS.md) ·
+[`docs/FLOWS.md`](docs/FLOWS.md) · [`docs/reviews/`](docs/reviews/)
 
 ## Stand und Grenzen
 
-Tessera ist eine frühe Version.
+Eine frühe Version, in einer langen Sitzung von mehreren KI-Agenten gebaut. Ehrlich dazu:
 
-- Das Fundament aus Phase 1 steht: Vault-Schnittstelle, Server-Kern, Seitenleiste, Tabs und die Registrierung der Ansichten.
-- Mehrere Ansichten sind noch Platzhalter (laut `docs/MODULES.md`): Chat, Notiz, Karte (die Brücke zum Dokument fehlt noch), Bild, Web, Canvas und Fokus.
-- Agenten-Laufzeit, Flow-Engine und Terminal antworten noch mit Platzhaltern. Damit funktionieren Chats mit einem echten Agenten und der Demo-Provider noch nicht von Ende zu Ende.
-- Bewusst nicht in dieser Version (laut `PLAN.md`, Abschnitt 1): Plugin-Marktplatz, Fernsteuerung per Handy, Spracheingabe, Rangliste, Skins und Wallpaper, eigene Kopie per Worktree, Zug rückgängig machen.
-- Ob Demo-Provider und Claude-CLI im Zusammenspiel laufen, ist noch nicht abgenommen. Das ist für die Abnahmephase vorgesehen.
+- **Geprüft mit echtem Claude-Code-CLI** (Modell Haiku): ein Chat ändert Dateien in einem verknüpften Repo, der
+  Assistent baut und platziert eine Karte, der Flow „Plan → Bau → Prüfung“ läuft inklusive einer FAIL-Runde durch.
+  Alles Weitere ist mit dem Demo-Agenten und automatischen Tests geprüft.
+- **Codex** ist nach Dokumentation angebunden, aber nie gegen das echte CLI gelaufen.
+- **Nur unter Linux gebaut und getestet.** macOS und Windows sind ungeprüft (Terminal, Pfade, Dateiüberwachung).
+- **Fernzugriff** ist nur im Testbrowser mit Handy-Profil geprüft, nicht mit einem echten Telefon, und unverschlüsselt.
+- **Sicherheit:** Drei Reviews mit Behebung liegen in `docs/reviews/`. Ein Agent mit „Alles erlaubt“ darf wirklich
+  alles; Tessera ist für den eigenen Rechner gedacht, nicht für fremde Nutzer.
+- **Bewusst nicht gebaut:** Plugin-Marktplatz, Spracheingabe, Skins und Wallpaper, Rangliste, Maskottchen.
+
+## Werkzeuge für Agenten
+
+`bash scripts/setup-tools.sh` klont elf Agenten-Werkzeuge nach `.tools/` und legt passende Skills unter
+`.claude/skills/` ab (beides nicht eingecheckt). Welche davon beim Bau wirklich geholfen haben, steht in
+[`docs/BERICHT.md`](docs/BERICHT.md).

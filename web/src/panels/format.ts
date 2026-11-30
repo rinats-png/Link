@@ -85,6 +85,14 @@ export function describeSchedule(s: Schedule, now = Date.now()): { rule: string;
   const { unit, n } = s.every;
   if (unit === 'minutes') return { rule: n === 60 ? 'stündlich' : `alle ${n} Min.`, next };
   if (unit === 'hours') return { rule: n === 1 ? 'stündlich' : `alle ${n} Std.`, next };
-  const clock = fmtClock(s.nextAt);
-  return { rule: n === 1 ? `täglich ${clock}` : `alle ${n} Tage ${clock}`, next };
+  const clock = fmtClock(s.startAt ?? s.nextAt);
+  return { rule: n === 1 ? `täglich um ${clock}` : `alle ${n} Tage um ${clock}`, next };
+}
+
+/** A schedule whose last send failed: why, and when it is tried again (null while all is well). */
+export function describeFailure(s: Schedule, now = Date.now()): string | null {
+  if (!s.lastError) return null;
+  const tries = s.failures ? ` (${s.failures} ${s.failures === 1 ? 'Versuch' : 'Versuche'})` : '';
+  const retry = s.retryAt ? ` · nächster Versuch ${fmtIn(s.retryAt - now)}` : s.every ? ' · nächster Versuch zum nächsten Termin' : ' · kein weiterer Versuch';
+  return `Fehlgeschlagen${tries}: ${s.lastError}${retry}`;
 }

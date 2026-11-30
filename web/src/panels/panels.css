@@ -236,6 +236,30 @@
   color: var(--text-2);
   font-weight: 500;
 }
+.sched-error {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.sched-error .dot {
+  flex: none;
+  transform: translateY(-1px);
+}
+.sched-daily {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  margin-top: var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.sched-daily .clock-input {
+  width: 90px;
+  margin-top: 0;
+}
 .sched-del {
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);

@@ -8,7 +8,7 @@ import { useVault } from '../store/vault';
 import { toast } from '../ui/overlays';
 import { request } from '../views/actions';
 import { closePanel, usePanels } from './store';
-import { describeSchedule, fmtIn, fmtWhen } from './format';
+import { describeFailure, describeSchedule, fmtIn, fmtWhen } from './format';
 
 type When = 'm30' | 'h1' | 'h3' | 'tomorrow' | 'clock';
 type Repeat = 'off' | 'm30' | 'h1' | 'h5' | 'd1';
@@ -110,9 +110,10 @@ export function SchedulesPanel({ title }: { title: string }) {
           <ul className="sched-list">
             {(list ?? []).map((s) => {
               const d = describeSchedule(s, now);
+              const failure = describeFailure(s, now);
               const path = targetOf(s);
               return (
-                <li key={s.id} className="sched-row" data-testid="schedule-row">
+                <li key={s.id} className={`sched-row${failure ? ' failed' : ''}`} data-testid="schedule-row">
                   <div className="sched-main">
                     <button
                       className="sched-name"
@@ -129,6 +130,12 @@ export function SchedulesPanel({ title }: { title: string }) {
                       <b>{d.rule}</b> · {s.every ? 'nächster Lauf ' : ''}
                       {d.next}
                     </span>
+                    {failure ? (
+                      <span className="sched-error" data-testid="schedule-error">
+                        <span className="dot" data-status="error" />
+                        {failure}
+                      </span>
+                    ) : null}
                   </div>
                   <button className="icon-btn sm sched-del" aria-label="Zeitplan löschen" onClick={() => void remove(s)}>
                     <X size={14} strokeWidth={1.75} />
@@ -160,6 +167,7 @@ function NewSchedule({ now }: { now: number }) {
   const [when, setWhen] = useState<When>('h1');
   const [clock, setClock] = useState('');
   const [repeat, setRepeat] = useState<Repeat>('off');
+  const [daily, setDaily] = useState('09:00');
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -174,11 +182,17 @@ function NewSchedule({ now }: { now: number }) {
 
   const every = REPEATS.find((r) => r.id === repeat)?.every;
   const at = every ? null : whenToAt(when, clock, now);
-  const clockBad = !every && when === 'clock' && at === null;
+  // Daily: the first date at the chosen time (today if still ahead, else tomorrow); the server keeps that time.
+  const startAt = every?.unit === 'days' ? parseClock(daily, now) : null;
+  const clockBad = (!every && when === 'clock' && at === null) || (every?.unit === 'days' && startAt === null);
   const ready = !!effectiveTarget && text.trim().length > 0 && !clockBad && !busy;
 
   const preview = every
-    ? `Erster Versand ${fmtIn(everyMs(every))}, danach ${REPEATS.find((r) => r.id === repeat)!.label}.`
+    ? every.unit === 'days'
+      ? startAt
+        ? `Täglich um ${daily.trim().replace('.', ':').padStart(5, '0')}, zuerst ${fmtWhen(startAt, now)}.`
+        : 'Gib die Uhrzeit so ein: 09:00'
+      : `Erster Versand ${fmtIn(everyMs(every))}, danach ${REPEATS.find((r) => r.id === repeat)!.label}.`
     : at
       ? `Wird gesendet ${fmtIn(at - now)} · ${fmtWhen(at, now)}`
       : 'Gib die Uhrzeit so ein: 18:30';
@@ -188,7 +202,7 @@ function NewSchedule({ now }: { now: number }) {
     setBusy(true);
     try {
       const body = { target: { kind: 'chat' as const, path: effectiveTarget }, text: text.trim() };
-      const made = await api.schedules.create(every ? { ...body, every } : { ...body, at: at! });
+      const made = await api.schedules.create(every ? { ...body, every, ...(startAt ? { startAt } : {}) } : { ...body, at: at! });
       setText('');
       toast(`Eingeplant: ${describeSchedule(made).rule}`);
     } catch (e) {
@@ -272,6 +286,12 @@ function NewSchedule({ now }: { now: number }) {
                 </button>
               ))}
             </div>
+            {every?.unit === 'days' ? (
+              <label className="sched-daily">
+                um
+                <input className="input clock-input" inputMode="numeric" placeholder="09:00" aria-label="Uhrzeit (täglich)" value={daily} onChange={(e) => setDaily(e.target.value)} />
+              </label>
+            ) : null}
           </div>
           <p className={`sched-preview${clockBad ? ' bad' : ''}`}>{preview}</p>
           <div className="form-actions">
