@@ -455,7 +455,7 @@ function guardContents(contents: WebContents): void {
 
 /**
  * A vault file opens in the user's browser, which has no window cookie. The server answers the window's request
- * with an address that carries a ticket for that file's folder; that address is what the browser gets.
+ * with an address that carries a ticket for that file (a card: for its folder); that address is what the browser gets.
  */
 async function openVaultFile(url: string): Promise<void> {
   try {

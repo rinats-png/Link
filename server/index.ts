@@ -78,6 +78,10 @@ export async function createAether(over: ConfigOverrides & { watch?: boolean } =
   app.get('/auth', loginRoute(ctx.auth, printLogin));
   app.post('/api/flows/start', flowStartGate(ctx));
 
+  // Created before the modules register: the remote module hangs its handshake check on it before anything listens.
+  const server = http.createServer(app);
+  guardUpgrades(server);
+
   registerVaultRoutes(app, ctx);
   registerCards(app, ctx);
   registerAgents(app, ctx);
@@ -101,8 +105,6 @@ export async function createAether(over: ConfigOverrides & { watch?: boolean } =
   }
   app.use(errorMiddleware);
 
-  const server = http.createServer(app);
-  guardUpgrades(server);
   ctx.hub.attach(server);
   registerTerminal(server, ctx);
   // Last in the chain: a handshake no module took (unknown path) is closed instead of left hanging.

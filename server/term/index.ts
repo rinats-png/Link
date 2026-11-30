@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
+import { callerOf } from '../security';
 import { normalizeVaultPath } from '../vault/paths';
 import { MAX_SESSIONS, SessionRegistry, type TermSession } from './sessions';
 
@@ -70,6 +71,8 @@ export function registerTerminal(server: Server, ctx: ServerContext): () => void
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname !== TERM_WS_PATH) return;
+    // Only the window that showed this start's secret; without a caller no check ran for this handshake.
+    if (callerOf(req)?.kind !== 'window') return reject(socket, 401, 'Unauthorized');
     void (async () => {
       let cwd: string;
       try {

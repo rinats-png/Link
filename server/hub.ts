@@ -2,6 +2,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { ServerEvent } from '@shared/types';
+import { callerOf } from './security';
 
 /** Event channel to all browser clients: WS `/ws`, one JSON object per message. */
 export class Hub {
@@ -22,6 +23,11 @@ export class Hub {
   attach(server: Server): void {
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       if (new URL(req.url ?? '/', 'http://x').pathname !== '/ws') return;
+      // Only a handshake whose sender the checks identified (window or paired device).
+      if (!callerOf(req)) {
+        socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return;
+      }
       this.wss.handleUpgrade(req, socket, head, (ws) => this.wss.emit('connection', ws, req));
     });
     this.ping = setInterval(() => {

@@ -155,19 +155,22 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
   app.get('/vault-raw/*splat', async (req, res) => {
     const splat = (req.params as { splat: string[] }).splat;
     const caller = callerOf(req);
-    // A ticket in the address stands for the files of one folder; the gate let it through only when it fits.
+    // A ticket in the address stands for one file or the files of one folder; the gate let it through only when it fits.
     const rel = normalizeVaultPath((caller?.kind === 'ticket' ? (ctx.auth.ticketPath(req.originalUrl) ?? '..').split('/') : stripTicket(splat)).join('/'));
     const abs = await vault.abs(rel);
     const st = await fs.stat(abs).catch(() => null);
     if (!st?.isFile()) throw new HttpError(404, 'Nicht gefunden');
     const ext = path.extname(abs).toLowerCase();
     // A card runs without the app's origin, so it sends no cookie for its own pictures and scripts: it moves to an
-    // address that carries a ticket for its folder.
-    // (`?ticket=1`: the desktop shell asks for such an address for any file, to hand it to the user's browser.)
+    // address that carries a ticket for its folder. A folder ticket never covers the vault root: a card there gets
+    // a ticket for itself alone.
+    // (`?ticket=1`: the desktop shell asks for such an address for any file, to hand it to the user's browser; for
+    // anything but a card the ticket is good for that one file.)
     if ((ext === '.html' || 'ticket' in req.query) && caller && caller.kind !== 'ticket' && stripTicket(splat) === splat) {
       const folder = rel.split('/').slice(0, -1).join('/');
+      const ticket = ctx.auth.rawTicket(ext === '.html' && folder ? { folder } : { file: rel });
       res.setHeader('Cache-Control', 'no-store');
-      res.redirect(302, `/vault-raw/~${ctx.auth.rawTicket(folder)}/${rel.split('/').map(encodeURIComponent).join('/')}`);
+      res.redirect(302, `/vault-raw/~${ticket}/${rel.split('/').map(encodeURIComponent).join('/')}`);
       return;
     }
     // Cards run in their own opaque origin even when opened directly; everything else gets no scripts at all.

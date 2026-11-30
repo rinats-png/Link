@@ -256,7 +256,12 @@ export const DEVICE_LOCKED_SETTINGS = ['defaultPermission', 'defaultProvider', '
  * True for a name the file system (or Windows, which drops trailing dots and spaces) treats as a chat file.
  * A paired device may not write, upload or rename into one: chat files are the server's.
  */
-export const isChatName = (p: unknown): boolean => typeof p === 'string' && /\.chat$/i.test(p.replace(/\\/g, '/').replace(/[. ]+$/g, '').replace(/[. ]+(?=\/|$)/g, ''));
+export const isChatName = (p: unknown): boolean => {
+  if (typeof p !== 'string') return false;
+  // The last segment as normalizeVaultPath writes it: backslashes separate, empty and '.' segments vanish.
+  const last = p.replace(/\\/g, '/').split('/').filter((s) => s !== '' && s !== '.').pop() ?? '';
+  return /\.chat$/i.test(last.replace(/[. ]+$/, ''));
+};
 
 /** Reachable without a paired device: the pairing page and what it needs. Nothing here reveals anything. */
 function isPublic(method: string, p: string): boolean {

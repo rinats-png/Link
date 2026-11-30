@@ -41,8 +41,7 @@ const SYNC_EVERY_MS = 10_000;
  * Remote access for phones in the same network. Off until the user switches it on at this computer.
  * Rules and limits: docs/REMOTE.md. The decision itself lives in ./access.ts.
  *
- * `getServer` hands over the main HTTP server (it only exists after the routes are registered); LAN listeners
- * and the WebSocket check hang off it.
+ * `getServer` hands over the main HTTP server; LAN listeners and the WebSocket check hang off it.
  */
 export function registerRemote(app: Express, ctx: ServerContext, getServer?: () => Server): void {
   const store = new DeviceStore(path.join(ctx.config.appDir, 'remote.json'));
@@ -51,7 +50,6 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   let main: Server | null = null;
   let listeners: LanListeners | null = null;
   let timer: NodeJS.Timeout | undefined;
-  let unhook: (() => void) | undefined;
 
   const dropDeviceSockets = (id?: string) => {
     for (const [dev, set] of deviceSockets) {
@@ -60,8 +58,12 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
       deviceSockets.delete(dev);
     }
   };
-  // Unpaired, expired or pushed out by a ninth device: whatever the reason, its open connections end with it.
-  store.onDrop = (id) => dropDeviceSockets(id);
+  // Unpaired, expired or pushed out by a ninth device: whatever the reason, its open connections end with it, and so
+  // does every ticket address handed out until now (open cards fetch a new one when they load again).
+  store.onDrop = (id) => {
+    dropDeviceSockets(id);
+    ctx.auth.rotateTickets();
+  };
   const tiny = express.json({ limit: 1024, inflate: false, type: () => true });
 
   const devices = new WeakMap<Request, DeviceRecord>();
@@ -79,9 +81,10 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
       return;
     }
     if (verdict.caller) setCaller(req, verdict.caller);
-    // The pairing call is open to everyone on the network: it takes six digits, nothing bigger. The body is read
-    // here, with its own limit and without unpacking, so neither chunked nor compressed bodies get past it.
-    if (req.method === 'POST' && /^\/api\/remote\/pair\/?$/i.test(req.path)) {
+    // What an unpaired sender on the network may reach (the pairing call with its six digits, the pairing page and
+    // icons, ticket addresses) needs no bigger body: at most 1 KiB is read, whatever the method or the spelling of the
+    // path. It is read here, with its own limit and without unpacking, so neither chunked nor compressed bodies get past it.
+    if (!verdict.device && !clientIsLoopback(req)) {
       tiny(req, res, (err?: unknown) => {
         if (!err) return next();
         const type = (err as { type?: string }).type;
@@ -173,6 +176,7 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   const stop = async (): Promise<void> => {
     clearInterval(timer);
     setRemoteAccess(false);
+    ctx.auth.rotateTickets();
     await listeners?.closeAll();
     dropDeviceSockets();
   };
@@ -257,32 +261,26 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     return null;
   };
 
-  // ───── start up (the server object exists only after this function returned) ─────
+  // ───── start up ─────
+  // The handshake check stays until the server itself is gone: it still takes connections while closing.
   ctx.onClose(async () => {
-    unhook?.();
     await stop();
     await store.save();
   });
   if (getServer) {
+    // The handshake check hangs on the server before it listens; until remote.json is read, no device is known.
+    const server = (main = getServer());
+    addUpgradeCheck(server, checkUpgrade);
     void (async () => {
       try {
         await store.load();
       } catch (err) {
         console.error('[remote] could not read remote.json (remote access stays off):', err);
       }
-      for (let i = 0; i < 100 && !main; i++) {
-        try {
-          main = getServer();
-        } catch {
-          await new Promise((r) => setTimeout(r, 20));
-        }
-      }
-      if (!main) return;
-      unhook = addUpgradeCheck(main, checkUpgrade);
       if (store.enabled) {
         const begin = () => void start().catch((err) => console.error('[remote] could not start:', err));
-        if (main.listening) begin();
-        else main.once('listening', begin);
+        if (server.listening) begin();
+        else server.once('listening', begin);
       }
     })();
   }

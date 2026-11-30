@@ -467,6 +467,14 @@ export class FlowEngine {
     }
   }
 
+  /**
+   * For a send through an agent's token: the chat's answer goes on along every confirmed flow it is in
+   * (onForeignAnswer), so each of those counts like a start of that flow.
+   */
+  async agentMaySend(chatPath: string, own: PermissionMode): Promise<void> {
+    for (const flow of await this.flowsWithChat(normalizeVaultPath(chatPath))) await this.agentMayStart(flow.canvas, flow.groupId, own);
+  }
+
   private async fileExists(p?: string): Promise<boolean> {
     if (!p) return false;
     try {

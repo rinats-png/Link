@@ -54,7 +54,7 @@ steht in keiner Umgebungsvariable und in keiner Datei.
   IPC-Kanal des Kindprozesses und gibt es nur dem Fenster (Cookie) und ihren eigenen Anfragen (`/api/activity`) mit. Nach
   einem Neustart des Servers setzt sie das neue Cookie, bevor das Fenster neu lädt.
 - Vault-Dateien, die im Browser des Nutzers öffnen (`/vault-raw`), bekommen dort kein Cookie: die Hülle fragt den Server
-  nach der Adresse mit Ticket (`?ticket=1` → Umleitung auf `/vault-raw/~<Ticket>/…`, gültig für den Ordner der Datei) und
+  nach der Adresse mit Ticket (`?ticket=1` → Umleitung auf `/vault-raw/~<Ticket>/…`, gültig nur für diese Datei, bei einer Karte für ihren Ordner) und
   übergibt diese.
 - Fuses: `runAsNode` bleibt **bewusst an** (Server-Kindprozess und `aether-ctl` brauchen es; wer die exe mit
   `ELECTRON_RUN_AS_NODE=1` startet, bekommt also ein Node — das kann er als angemeldeter Nutzer ohnehin);

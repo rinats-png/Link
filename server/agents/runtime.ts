@@ -860,7 +860,7 @@ export class ChatRuntime implements ChatService {
     const removed: string[] = [];
     await this.update(p, (c) => {
       c.queue = (c.queue ?? []).filter((q) => {
-        const o = this.queueOpts.get(q.id)?.opts ?? {};
+        const o = this.queuedFor(p, q.id)?.opts ?? {};
         const item: QueuedItem = { id: q.id, text: q.text, ...(o.via ? { via: o.via } : {}), ...(o.tag !== undefined ? { tag: o.tag } : {}) };
         if (!match(item)) return true;
         removed.push(q.id);
@@ -868,7 +868,7 @@ export class ChatRuntime implements ChatService {
       });
     });
     let changed = false;
-    for (const id of removed) changed = this.queueOpts.delete(id) || changed;
+    for (const id of removed) if (this.queuedFor(p, id)) changed = this.queueOpts.delete(id) || changed;
     if (changed) this.saveQueueOpts();
     if (removed.length) this.activitySoon();
     return removed.length;
@@ -1039,10 +1039,10 @@ export class ChatRuntime implements ChatService {
       await this.queueLoaded;
       this.pruneQueueOpts(run.path, base.queue.map((q) => q.id));
       this.saveQueueOpts();
-      // Entries the server did not queue itself (written into the file from outside) are never sent.
-      const unknown = base.queue.filter((q) => !this.queueOpts.has(q.id)).map((q) => q.id);
+      // Entries the server did not queue for this chat (written into the file from outside) are never sent.
+      const unknown = base.queue.filter((q) => !this.queuedFor(run.path, q.id)).map((q) => q.id);
       if (unknown.length) await this.update(run.path, (c) => void (c.queue = (c.queue ?? []).filter((q) => !unknown.includes(q.id)))).catch(() => {});
-      const next = base.queue.find((q) => this.queueOpts.has(q.id));
+      const next = base.queue.find((q) => this.queuedFor(run.path, q.id));
       if (next) await this.startQueued(run.path, next);
     }
   }
@@ -1054,7 +1054,7 @@ export class ChatRuntime implements ChatService {
   private async startQueued(p: string, next: { id: string; text: string }): Promise<void> {
     await this.queueLoaded;
     if (this.closing || this.runs.has(p)) return; // a turn that started meanwhile takes the queue along when it ends
-    const stored = this.queueOpts.get(next.id);
+    const stored = this.queuedFor(p, next.id);
     if (!stored) return;
     try {
       await this.startTurn(p, stored.text ?? next.text, stored.opts, next.id);
@@ -1077,9 +1077,9 @@ export class ChatRuntime implements ChatService {
       if (this.closing) return;
       if (this.runs.has(p)) continue;
       const chat = await this.read(p).catch(() => null);
-      const first = chat?.queue?.find((q) => this.queueOpts.has(q.id));
+      const first = chat?.queue?.find((q) => this.queuedFor(p, q.id));
       if (!first || this.runs.has(p)) continue;
-      const stored = this.queueOpts.get(first.id);
+      const stored = this.queuedFor(p, first.id);
       if (!stored || stored.opts.tag !== undefined) continue;
       await this.startQueued(p, first);
       await new Promise((r) => setTimeout(r, RESUME_GAP_MS));
@@ -1087,6 +1087,12 @@ export class ChatRuntime implements ChatService {
   }
 
   // ───────────── queue options ─────────────
+
+  /** What was stored for a queued message, only in the chat it was queued for: an id in another chat's file counts as unknown. */
+  private queuedFor(p: string, id: string): { path: string; opts: SendOptions; text?: string } | undefined {
+    const stored = this.queueOpts.get(id);
+    return stored?.path === p ? stored : undefined;
+  }
 
   /** Forgets options of `p` whose message is no longer queued (removed by someone else). */
   private pruneQueueOpts(p: string, ids: string[]): void {

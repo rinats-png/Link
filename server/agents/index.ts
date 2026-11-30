@@ -4,6 +4,7 @@ import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { PERMISSION_RANK, callerOf } from '../security';
 import { normalizeVaultPath } from '../vault/paths';
+import { engineOf } from '../flows/engine';
 import { alwaysRoutes } from './always';
 import { ChatRuntime, MODEL_RE } from './runtime';
 
@@ -68,6 +69,9 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
   r.post('/chats/send', async (req, res) => {
     const b = req.body ?? {};
     await agentMayReach(req, requireString(b.path, 'path'));
+    const caller = callerOf(req);
+    // Its answer also goes on through the flows the chat is in: none of their chats may do more than the agent's own.
+    if (caller?.kind === 'agent') await engineOf(ctx)?.agentMaySend(b.path, caller.grant.permission());
     if (typeof b.model === 'string' && b.model && !MODEL_RE.test(b.model)) throw new HttpError(400, 'Ungültiger Modellname');
     const result = await chats.send(requireString(b.path, 'path'), typeof b.text === 'string' ? b.text : '', {
       via: parseVia(b.via),

@@ -136,7 +136,8 @@ Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
   der eigene Chat: kein Chat und kein Flow mit höheren Rechten, kein Chat im Rahmen eines Flows, kein Terminal, keine
   Einstellungen. Mit dem Zug endet das Token.
 - **Karte**: ihre Sandbox sendet kein Cookie; `/vault-raw/x.html` leitet auf `/vault-raw/~<Ticket>/x.html` um, das Ticket
-  gilt für die Dateien ihres Ordners.
+  gilt für die Dateien ihres Ordners (im Vault-Wurzelordner nur für die Karte selbst). `?ticket=1` gibt für jede andere
+  Datei ein Ticket nur für diese Datei. Entkoppeln eines Geräts und Ausschalten des Fernzugriffs machen alle Tickets ungültig.
 - **Gekoppeltes Gerät**: eigenes Cookie, nie von Loopback (`docs/REMOTE.md`).
 Routen fragen `callerOf(req)` (`window` | `device` | `agent` | `ticket`). Der Hauptserver bindet nur an `127.0.0.1`.
 
@@ -144,7 +145,7 @@ Dazu wie bisher: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von de
 Sec-Fetch-Site). App-Seiten und `/api` tragen `APP_CSP` (`frame-ancestors 'none'`, Medien nur von der eigenen Adresse, keine
 Plugins, Formulare nur an die eigene Adresse; dieselbe Zeile in `vite.config.ts`), `/vault-raw/*.html` die Karten-CSP ohne
 Netz. Karten senden nie selbst: `aether.send`/`fill` warten auf einen Klick des Nutzers. Anfragekörper werden nicht
-entpackt (`inflate: false`); die offene Kopplungsroute liest höchstens 1 KiB.
+entpackt (`inflate: false`); was ohne Kopplung von außen erreichbar ist, liest höchstens 1 KiB.
 
 ## Konventionen
 - Vault-Pfade: POSIX, relativ, ohne führenden Slash; Wurzel = `""`.

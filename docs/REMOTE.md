@@ -83,9 +83,10 @@ was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur
   gesehen“. Der Vergleich läuft in konstanter Zeit.
 - Höchstens 8 Geräte; das am längsten ungenutzte fliegt raus. 30 Tage ungenutzt: das Gerät verfällt.
 - Entkoppeln (`DELETE /api/remote/device?id=`, nur am Rechner) sperrt sofort. In allen drei Fällen — entkoppelt, von einem
-  neunten Gerät verdrängt, verfallen — werden die offenen WebSockets des Geräts getrennt (`DeviceStore.onDrop`).
-- Die Kopplungsroute ist offen für das ganze Netz und liest darum höchstens 1 KiB, unkomprimiert, egal wie der Körper
-  ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64) und Wartezeiten.
+  neunten Gerät verdrängt, verfallen — werden die offenen WebSockets des Geräts getrennt (`DeviceStore.onDrop`), und alle
+  bis dahin ausgegebenen Ticket-Adressen werden ungültig (ebenso beim Ausschalten).
+- Was ohne Kopplung erreichbar ist (Kopplungsroute, Kopplungsseite, Symbole, Ticket-Adressen), liest höchstens 1 KiB,
+  unkomprimiert, egal mit welcher Methode, Pfad-Schreibweise oder wie der Körper ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64) und Wartezeiten.
   Ausschalten schließt die Listener und trennt alle Geräte; die gekoppelten Geräte bleiben gespeichert.
 
 **Technik:** Beim Einschalten öffnet der Server je nicht-interner IPv4-Adresse einen zusätzlichen HTTP-Listener auf demselben

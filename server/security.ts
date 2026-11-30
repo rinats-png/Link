@@ -120,7 +120,14 @@ export function guardUpgrades(server: Server): void {
         socket.destroy();
         return true;
       }
-      for (const check of upgradeChecks.get(server) ?? []) {
+      const checks = upgradeChecks.get(server);
+      // Without a registered check nobody can show who they are: refuse rather than let the handshake through.
+      if (!checks?.size) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return true;
+      }
+      for (const check of checks) {
         const denied = check(req);
         if (!denied) continue;
         socket.write(`HTTP/1.1 ${denied.status} ${STATUS_TEXT[denied.status] ?? 'Forbidden'}\r\nConnection: close\r\n\r\n`);
@@ -190,7 +197,8 @@ export const CARD_CSP =
  *    listens on any port of `127.0.0.1` and is opened in it — including a page the app's web view embeds;
  *  - an agent gets a token of its own for `aether-ctl`: only the ctl routes, tied to the chat it runs in, never more
  *    rights than that chat has, no terminal, no settings;
- *  - a sandboxed card cannot send cookies, so its address carries a ticket for the files of its own folder.
+ *  - a sandboxed card cannot send cookies, so its address carries a ticket for the files of its own folder (for a
+ *    card in the vault root: the card alone); a file handed to the user's browser carries a ticket for that file.
  *
  * Paired devices are a separate matter (server/remote): they never come from loopback.
  */
@@ -317,12 +325,24 @@ export class Auth {
     return m ? (this.grants.get(digest(m[1]!).toString('hex')) ?? null) : null;
   }
 
-  /** Ticket for the files in and below a vault folder (handed to a card with its own address). */
-  rawTicket(folder: string): string {
-    return createHmac('sha256', this.secret).update(`raw\0${folder}`).digest('hex').slice(0, 32);
+  /** Part of every ticket; replaced by `rotateTickets`, which makes all addresses handed out so far worthless. */
+  private ticketSalt = randomBytes(16).toString('hex');
+
+  /**
+   * Ticket for one file, or for the files in and below a folder (a card's own files). A folder ticket is never
+   * accepted for the vault root (see `ticketPath`).
+   */
+  rawTicket(scope: { file: string } | { folder: string }): string {
+    const what = 'file' in scope ? `file\0${scope.file}` : `folder\0${scope.folder}`;
+    return createHmac('sha256', this.secret).update(`raw\0${this.ticketSalt}\0${what}`).digest('hex').slice(0, 32);
   }
 
-  /** `/vault-raw/~<ticket>/<path>` → the vault path when the ticket belongs to a folder above the file, else null. */
+  /** Ends every ticket address handed out so far (a device lost its access, remote access was switched off). */
+  rotateTickets(): void {
+    this.ticketSalt = randomBytes(16).toString('hex');
+  }
+
+  /** `/vault-raw/~<ticket>/<path>` → the vault path when the ticket belongs to the file or a folder above it, else null. */
   ticketPath(url: string): string | null {
     let segs: string[];
     try {
@@ -334,7 +354,9 @@ export class Auth {
     if (!m) return null;
     const rest = segs.slice(2);
     if (rest.some((x) => x === '..' || x.includes('/') || x.includes('\\'))) return null;
-    for (let i = rest.length - 1; i >= 0; i--) if (sameSecret(m[1]!, this.rawTicket(rest.slice(0, i).join('/')))) return rest.join('/');
+    const file = rest.join('/');
+    if (sameSecret(m[1]!, this.rawTicket({ file }))) return file;
+    for (let i = rest.length - 1; i >= 1; i--) if (sameSecret(m[1]!, this.rawTicket({ folder: rest.slice(0, i).join('/') }))) return file;
     return null;
   }
 
