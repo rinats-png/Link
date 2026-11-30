@@ -98,9 +98,17 @@ describe('remote access: rules without a network (made-up remoteAddress)', () =>
       ['PUT', '/api/project/file'],
       ['POST', '/api/project/open'],
       ['PUT', '//api//projects/'],
+      ['POST', '/api/schedules'],
+      ['DELETE', '/api/schedules'],
+      ['PUT', '/api/skills'],
+      ['DELETE', '/api/skills'],
+      ['POST', '/api/chats/worktree'],
+      ['POST', '/api/flows/from-template'],
     ] as const)
       expect(authorize(fakeReq({ method, url, headers: cookie }), store), `${method} ${url}`).toMatchObject({ ok: false, status: 403 });
     expect(deviceForbidden('GET', '/api/projects')).toBeNull();
+    expect(deviceForbidden('GET', '/api/schedules')).toBeNull();
+    expect(deviceForbidden('GET', '/api/skills')).toBeNull();
   });
 
   it('ignores a wrong or removed cookie', async () => {
@@ -142,26 +150,32 @@ describe('pairing code', () => {
     expect(c.attempt(code)).toBe('bad');
   });
 
-  it('throttles: 5 misses a minute, then 429 and the code is gone', () => {
+  it('throttles one address after 5 misses a minute; the code and the others are not affected', () => {
     let now = 0;
     const c = new PairingCode(() => now);
     const { code } = c.current();
     const wrong = code === '000000' ? '111111' : '000000';
-    for (let i = 0; i < 5; i++) expect(c.attempt(wrong)).toBe('bad');
-    expect(c.attempt(code)).toBe('throttled'); // even the right one
+    for (let i = 0; i < 5; i++) expect(c.attempt(wrong, '192.168.1.66')).toBe('bad');
+    expect(c.attempt(code, '192.168.1.66')).toBe('throttled'); // even the right one, from that address
+    expect(c.current().code).toBe(code); // not invalidated
+    expect(c.attempt(code, '192.168.1.50')).toBe('ok'); // another phone still pairs
+    const again = c.current().code;
     now += 61_000;
-    expect(c.attempt(code)).toBe('bad'); // invalidated, not just paused
-    expect(c.current().code).not.toBe(code);
+    expect(c.attempt('999999', '192.168.1.66')).toBe('bad'); // the minute is over
+    expect(c.current().code).toBe(again);
   });
 
-  it('throttles 20 an hour even when spread out', () => {
+  it('the total limit (20 misses an hour, all addresses) kills the code', () => {
     let now = 0;
     const c = new PairingCode(() => now);
+    const { code } = c.current();
+    const wrong = code === '999999' ? '888888' : '999999';
     for (let i = 0; i < 20; i++) {
-      expect(c.attempt('999999')).not.toBe('throttled');
-      now += 20_000; // 3 a minute
+      expect(c.attempt(wrong, `10.0.0.${i}`)).toBe('bad');
+      now += 20_000;
     }
-    expect(c.attempt('999999')).toBe('throttled');
+    expect(c.attempt(code, '10.0.0.99')).toBe('throttled');
+    expect(c.current().code).not.toBe(code);
   });
 });
 
@@ -299,7 +313,7 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     expect(page.status).toBe(302);
     expect(page.headers.get('location')).toBe('/pair');
     expect(await wsStatus(`ws://${lan}:${port}/ws`)).toBe(401);
-    expect(await wsStatus(`ws://${lan}:${port}/ws/term?folder=`)).toBe(401);
+    expect(await wsStatus(`ws://${lan}:${port}/ws/term?folder=`)).toBe(403);
   });
 
   it('the open pairing call takes small bodies only', async () => {
@@ -307,16 +321,12 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     expect(big.status).toBe(413);
   });
 
-  it('a wrong code gets 401; the throttle then answers 429 and kills the code', async () => {
+  it('a wrong code gets 401; the sixth try from one address gets 429, the code stays valid', async () => {
     const info = await call(local, 'GET', '/api/remote');
     const wrong = info.body.code === '000000' ? '111111' : '000000';
     for (let i = 0; i < 5; i++) expect((await call(remote, 'POST', '/api/remote/pair', { body: { code: wrong } })).status).toBe(401);
-    const sixth = await call(remote, 'POST', '/api/remote/pair', { body: { code: info.body.code } });
-    expect(sixth.status).toBe(429);
-    const fresh = await call(local, 'GET', '/api/remote');
-    expect(fresh.body.code).not.toBe(info.body.code);
-    // The minute is not over: still locked, even with the new code.
-    expect((await call(remote, 'POST', '/api/remote/pair', { body: { code: fresh.body.code } })).status).toBe(429);
+    expect((await call(remote, 'POST', '/api/remote/pair', { body: { code: info.body.code } })).status).toBe(429);
+    expect((await call(local, 'GET', '/api/remote')).body.code).toBe(info.body.code);
   });
 
   // The throttle needs a clean slate: switch off and on again (counters reset), then pair.
@@ -376,6 +386,47 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     expect((await call(remote, 'GET', '/api/vault/file?path=Phone.note', { cookie })).body.content).toBe('hi');
     // and the computer itself keeps all of it
     expect((await call(local, 'GET', '/api/fs/list')).status).toBe(200);
+  });
+
+  it('the terminal stays shut however the path is spelled', async () => {
+    await freshStart();
+    const cookie = await pairDevice();
+    for (const p of ['/ws/term?folder=', '/ws/./term?folder=', '/ws/%2e/term?folder=', '/ws/../ws/term?folder=', '/ws/%2e%2e/ws/term', '/WS/term', '/ws/term/', '/ws/other'])
+      expect(await wsStatus(`ws://${lan}:${port}${p}`, cookie), p).toBe(403);
+    expect(await wsStatus(`ws://${lan}:${port}/ws`, cookie)).toBe('open');
+    // from this computer the terminal handshake is not blocked by the remote module (it answers on its own terms)
+    expect(await wsStatus(`ws://127.0.0.1:${port}/ws/./term?folder=`)).not.toBe(401);
+  });
+
+  it('a paired device cannot raise rights or widen what agents may do', async () => {
+    await freshStart();
+    const cookie = await pairDevice();
+    await fs.writeFile(path.join(root, 'Chat.chat'), JSON.stringify({ version: 1, id: 'x', provider: 'demo', permission: 'ask', messages: [], createdAt: 1, updatedAt: 1 }));
+    const meta = (permission: string) => call(remote, 'PATCH', '/api/chats/meta', { cookie, body: { path: 'Chat.chat', permission } });
+    expect((await meta('full')).status).toBe(403);
+    expect((await meta('edits')).status).toBe(403);
+    expect((await meta('ask')).status).toBe(200); // same
+    expect((await meta('readonly')).status).toBe(200); // stricter
+    expect((await meta('ask')).status).toBe(403); // raising again from readonly
+    // settings: look and feel yes, anything that widens agents no
+    const put = (body: object) => call(remote, 'PUT', '/api/settings', { cookie, body });
+    expect((await put({ theme: 'light', accent: '#e0956a', notifications: true })).status).toBe(200);
+    for (const body of [{ defaultPermission: 'full' }, { defaultProvider: 'codex' }, { routing: { heavy: 'x', medium: 'x', light: 'x', planner: 'x' } }, { editor: 'sh' }, { maxConcurrentAgents: 99 }])
+      expect((await put(body)).status, JSON.stringify(body)).toBe(403);
+    // unchanged values are fine (the app may send the whole object)
+    const current = (await call(local, 'GET', '/api/settings')).body;
+    expect((await put({ defaultPermission: current.defaultPermission, theme: 'dark' })).status).toBe(200);
+    // schedules, skills, worktrees, flow templates, editor
+    expect((await call(remote, 'POST', '/api/schedules', { cookie, body: {} })).status).toBe(403);
+    expect((await call(remote, 'DELETE', '/api/schedules?id=x', { cookie })).status).toBe(403);
+    expect((await call(remote, 'PUT', '/api/skills', { cookie, body: {} })).status).toBe(403);
+    expect((await call(remote, 'DELETE', '/api/skills?name=x', { cookie })).status).toBe(403);
+    expect((await call(remote, 'POST', '/api/chats/worktree', { cookie, body: {} })).status).toBe(403);
+    expect((await call(remote, 'POST', '/api/flows/from-template', { cookie, body: {} })).status).toBe(403);
+    expect((await call(remote, 'POST', '/api/project/open', { cookie, body: {} })).status).toBe(403);
+    // reading stays possible, and this computer can still raise rights
+    expect((await call(remote, 'GET', '/api/schedules', { cookie })).status).toBe(200);
+    expect((await call(local, 'PATCH', '/api/chats/meta', { body: { path: 'Chat.chat', permission: 'full' } })).status).toBe(200);
   });
 
   it('unpairing locks the device out at once, WebSocket included', async () => {

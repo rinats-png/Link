@@ -314,7 +314,7 @@ export interface CanvasEdge {
   mode?: EdgeMode;
   /** Trägt nur Antworten, deren letzte Zeile genau dieses Wort ist (z. B. "PASS", "FAIL"). */
   when?: string;
-  /** Wie oft ein rückwärts führender Pfeil je Lauf höchstens trägt (Standard 3). */
+  /** Wie oft ein rückwärts führender Pfeil je Lauf höchstens trägt (Standard 3; 0 = ohne Grenze). */
   tries?: number;
 }
 
@@ -334,6 +334,8 @@ export interface FocusFile {
   sizes?: number[];
   /** Canvas, von der aus der Fokus angelegt wurde. */
   canvas?: string;
+  /** Bei layout "stage": die Datei auf der Bühne. */
+  stage?: string;
 }
 
 export interface WebFile {

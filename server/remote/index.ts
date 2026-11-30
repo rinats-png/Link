@@ -15,6 +15,9 @@ import {
   clientIsLoopback,
   cookieHeader,
   deviceName,
+  DEVICE_LOCKED_SETTINGS,
+  permissionNotRaised,
+  wsAllowedForDevice,
   publicDevice,
   type DeviceRecord,
   type RemoteDevice,
@@ -79,21 +82,37 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     }
     if (verdict.device) {
       devices.set(req, verdict.device);
-      // A paired phone may change settings, but never the editor command (it would let it start programs here).
-      if (req.method === 'PUT' && /^\/api\/settings\/?$/i.test(req.path)) {
+      // Two requests carry something the gate must look at in the body: chat rights and settings.
+      const p = req.path.replace(/\/+$/, '').toLowerCase();
+      if ((req.method === 'PUT' && p === '/api/settings') || (req.method === 'PATCH' && p === '/api/chats/meta')) {
         express.json({ limit: '1mb' })(req, res, (err?: unknown) => {
           if (err) return next(err);
-          const body = (req.body ?? {}) as Record<string, unknown>;
-          if ('editor' in body && body.editor !== ctx.settings.get().editor) {
-            res.status(403).json({ error: 'Der Editor lässt sich nur am Rechner ändern.' });
-            return;
-          }
-          next();
+          void checkDeviceBody(req, p).then((problem) => {
+            if (problem) res.status(403).json({ error: problem });
+            else next();
+          }, next);
         });
         return;
       }
     }
     next();
+  };
+
+  /** What a paired phone may not do through an otherwise allowed route. Resolves to the reason, or null. */
+  const checkDeviceBody = async (req: Request, p: string): Promise<string | null> => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (p === '/api/settings') {
+      const now = ctx.settings.get() as unknown as Record<string, unknown>;
+      for (const key of DEVICE_LOCKED_SETTINGS)
+        if (key in body && JSON.stringify(body[key]) !== JSON.stringify(now[key])) return 'Diese Einstellung lässt sich nur am Rechner ändern.';
+      return null;
+    }
+    if ('permission' in body) {
+      if (typeof body.path !== 'string') return null; // the route answers 400
+      const chat = await ctx.chats.read(body.path);
+      if (!permissionNotRaised(chat.permission, body.permission)) return 'Die Rechte eines Chats lassen sich vom Handy aus nur verringern.';
+    }
+    return null;
   };
 
   // Express keeps routes in registration order and index.ts registers the first ones before this module; the gate has
@@ -188,7 +207,7 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   app.post('/api/remote/pair', (req, res) => {
     if (!store.enabled) throw new HttpError(403, 'Fernzugriff ist ausgeschaltet.');
     const code = (req.body as { code?: unknown } | undefined)?.code;
-    const result = codes.attempt(typeof code === 'string' ? code.trim() : '');
+    const result = codes.attempt(typeof code === 'string' ? code.trim() : '', req.socket.remoteAddress ?? '');
     if (result === 'throttled') throw new HttpError(429, 'Zu viele Versuche. Hol dir am Rechner einen neuen Code.');
     if (result === 'bad') throw new HttpError(401, 'Der Code stimmt nicht oder ist abgelaufen.');
     const token = randomBytes(32).toString('hex');
@@ -207,6 +226,8 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
 
   // ───── WebSocket handshakes (also those forwarded from the LAN listeners) ─────
   const checkUpgrade = (req: IncomingMessage) => {
+    // Anything but this computer may open the event channel and nothing else (no terminal, whatever the spelling).
+    if (!clientIsLoopback(req) && !wsAllowedForDevice(req.url ?? '/')) return { status: 403, reason: 'Das gibt es nur am Rechner.' };
     const v = authorize(req, store);
     if (!v.ok) return { status: v.status, reason: v.error };
     if (v.device) {

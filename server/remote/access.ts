@@ -77,14 +77,19 @@ export const cookieHeader = (token: string) =>
 
 export type PairResult = 'ok' | 'bad' | 'throttled';
 
+const MAX_PER_ADDRESS_MINUTE = 5;
+const MAX_TOTAL_HOUR = 20;
+
 /**
- * One six-digit code at a time. It dies after 10 minutes, after a successful pairing and when the throttle trips;
- * the next `current()` makes a new one.
+ * One six-digit code at a time. It dies after 10 minutes, after a successful pairing and when the total limit
+ * (20 misses an hour, all senders together) is reached; the next `current()` makes a new one.
+ * Each sender address additionally gets 5 tries a minute, so one machine on the network cannot lock the others out:
+ * its own excess tries are refused without touching the code or the total.
  */
 export class PairingCode {
   private code: string | null = null;
   private expiresAt = 0;
-  private failures: number[] = [];
+  private failures: { t: number; from: string }[] = [];
 
   constructor(private now: () => number = Date.now) {}
 
@@ -106,14 +111,14 @@ export class PairingCode {
     this.failures = [];
   }
 
-  attempt(input: string): PairResult {
+  attempt(input: string, from = ''): PairResult {
     const t = this.now();
-    this.failures = this.failures.filter((f) => t - f < 3600_000);
-    const lastMinute = () => this.failures.filter((f) => t - f < 60_000).length;
-    if (lastMinute() >= 5 || this.failures.length >= 20) {
+    this.failures = this.failures.filter((f) => t - f.t < 3600_000);
+    if (this.failures.length >= MAX_TOTAL_HOUR) {
       this.invalidate();
       return 'throttled';
     }
+    if (this.failures.filter((f) => f.from === from && t - f.t < 60_000).length >= MAX_PER_ADDRESS_MINUTE) return 'throttled';
     const valid = this.code && t < this.expiresAt ? this.code : null;
     // Always compare something, so a missing code costs the same time as a wrong one.
     const match = safeEqual(input, valid ?? '------');
@@ -121,7 +126,8 @@ export class PairingCode {
       this.invalidate();
       return 'ok';
     }
-    this.failures.push(t);
+    this.failures.push({ t, from });
+    if (this.failures.length >= MAX_TOTAL_HOUR) this.invalidate();
     return 'bad';
   }
 }
@@ -219,13 +225,33 @@ export class DeviceStore {
 
 // ───────────── The decision ─────────────
 
-/** Path of a request URL, lower case, no query, no trailing slash (Express routes case-insensitively). */
-const pathOf = (url: string): string => {
-  const p = url.replace(/^[a-z]+:\/\/[^/?#]*/i, '').split(/[?#]/)[0] || '/';
-  return (p.startsWith('/') ? p : `/${p}`).replace(/(.)\/+$/, '$1').toLowerCase();
-};
-/** Same, with repeated slashes collapsed: used for the limits, so `//api//projects` cannot slip past them. */
-const norm = (url: string): string => pathOf(url).replace(/\/{2,}/g, '/');
+/**
+ * Path of a request URL, normalised exactly like the WebSocket handlers do it (`new URL(url).pathname`: dot segments and
+ * `%2e` resolved), so a check here and the route that runs afterwards always see the same path.
+ */
+export function pathnameOf(url: string): string {
+  try {
+    return new URL(url.startsWith('/') ? `http://x${url}` : url, 'http://x').pathname;
+  } catch {
+    return '/';
+  }
+}
+/** Same, lower case, no trailing slash (Express routes case-insensitively) and repeated slashes collapsed: used for the limits. */
+const norm = (url: string): string => pathnameOf(url).replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1').toLowerCase();
+const pathOf = (url: string): string => pathnameOf(url).replace(/(.)\/+$/, '$1').toLowerCase();
+
+/** A WebSocket handshake from anywhere but this computer may open the event channel and nothing else. */
+export function wsAllowedForDevice(url: string): boolean {
+  return pathnameOf(url) === '/ws';
+}
+
+const PERMISSION_RANK: Record<string, number> = { readonly: 0, ask: 1, edits: 2, full: 3 };
+/** True when `next` is the same as `current` or stricter (readonly < ask < edits < full). */
+export const permissionNotRaised = (current: unknown, next: unknown): boolean =>
+  typeof next === 'string' && next in PERMISSION_RANK && typeof current === 'string' && current in PERMISSION_RANK && PERMISSION_RANK[next]! <= PERMISSION_RANK[current]!;
+
+/** Settings a paired device may not change: they widen what agents may do or start programs. */
+export const DEVICE_LOCKED_SETTINGS = ['defaultPermission', 'defaultProvider', 'routing', 'editor', 'maxConcurrentAgents'] as const;
 
 /** Reachable without a paired device: the pairing page and what it needs. Nothing here reveals anything. */
 function isPublic(method: string, p: string): boolean {
@@ -246,6 +272,10 @@ export function deviceForbidden(method: string, url: string): string | null {
   if (p === '/api/fs' || p.startsWith('/api/fs/')) return 'Die Ordner des Rechners sind von hier aus nicht einsehbar.';
   if (p === '/api/project/file' && write) return 'Projektdateien lassen sich nur am Rechner ändern.';
   if (p === '/api/project/open') return 'Der Editor öffnet sich nur am Rechner.';
+  if (p === '/api/schedules' && write) return 'Zeitpläne lassen sich nur am Rechner ändern.';
+  if (p === '/api/skills' && write) return 'Skills lassen sich nur am Rechner ändern.';
+  if (p === '/api/chats/worktree') return 'Eigene Kopien lassen sich nur am Rechner anlegen oder auflösen.';
+  if (p === '/api/flows/from-template') return 'Flows aus Vorlagen lassen sich nur am Rechner anlegen.';
   return null;
 }
 

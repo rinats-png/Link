@@ -1,0 +1,103 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { ChatFile, VaultEntry } from '@shared/types';
+import { createTessera } from '../server/index';
+import type { ChatRuntime } from '../server/agents/runtime';
+import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
+import { tmpDir } from './helpers';
+
+/** What a scripted turn does: answer text, or hang until stopped, or call `fn` with the sink. */
+export type Script = string | { hang: true } | ((turn: TurnInput, sink: TurnSink) => void);
+
+/** Provider "script": per chat path a script; default answers "ok". Records every input. */
+export class ScriptProvider implements Provider {
+  readonly id = 'script';
+  readonly systemPrompt = true;
+  readonly inputs: TurnInput[] = [];
+  readonly scripts = new Map<string, Script>();
+  async info() {
+    return { id: 'script', name: 'Skript', available: true, models: [] };
+  }
+  run(turn: TurnInput, sink: TurnSink) {
+    this.inputs.push(turn);
+    const s = this.scripts.get(turn.chatPath) ?? 'ok';
+    let stopped = false;
+    queueMicrotask(() => {
+      if (typeof s === 'string') {
+        sink.text(s);
+        sink.done();
+      } else if (typeof s === 'function') s(turn, sink);
+    });
+    return {
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        if (typeof s === 'object') sink.done();
+      },
+    };
+  }
+}
+
+export async function until<T>(fn: () => Promise<T | undefined | false | null> | T | undefined | false | null, ms = 8000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('Zeitüberschreitung');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function startServer(root?: string, opts: { watch?: boolean } = {}) {
+  const dir = root ?? path.join(await tmpDir(), 'Vault');
+  const t = await createTessera({ root: dir, port: 0, dev: true, watch: opts.watch ?? false });
+  const base = `http://127.0.0.1:${await t.listen()}`;
+  const rt = t.ctx.chats as ChatRuntime;
+  const script = new ScriptProvider();
+  rt.registerProvider(script);
+  const bus: { name: string; payload: any }[] = [];
+  for (const name of ['chat.started', 'chat.finished', 'vault.moved'] as const) t.ctx.bus.on(name, (payload) => void bus.push({ name, payload }));
+  const hub: any[] = [];
+  const orig = t.ctx.hub.broadcast.bind(t.ctx.hub);
+  t.ctx.hub.broadcast = (e) => {
+    hub.push(e);
+    orig(e);
+  };
+  const call = async <T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> => {
+    const res = await fetch(base + url, {
+      method,
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {}
+    return { status: res.status, body: parsed as T };
+  };
+  let n = 0;
+  const readChat = async (p: string) => JSON.parse(await fs.readFile(path.join(dir, p), 'utf8')) as ChatFile;
+  const newChat = async (name?: string, provider = 'script', folder = ''): Promise<string> => {
+    const { body } = await call<VaultEntry>('POST', '/api/vault/create', { folder, kind: 'chat', name: name ?? `Chat ${++n}` });
+    await call('PATCH', '/api/chats/meta', { path: body.path, provider, permission: 'edits' });
+    return body.path;
+  };
+  /** Waits until the chat is idle and has `count` finished assistant messages. */
+  const finished = (p: string, count = 1, ms?: number) =>
+    until(async () => {
+      if (rt.isBusy(p)) return undefined;
+      const c = await readChat(p);
+      const done = c.messages.filter((m) => m.role === 'assistant' && m.status && !['working', 'waiting'].includes(m.status));
+      return done.length >= count ? c : undefined;
+    }, ms);
+  const close = async (keep = false) => {
+    await t.close();
+    if (!keep && !root) await fs.rm(path.dirname(dir), { recursive: true, force: true });
+  };
+  return { t, ctx: t.ctx, base, rt, script, bus, hub, call, root: dir, readChat, newChat, finished, close };
+}
+
+export type TestServer = Awaited<ReturnType<typeof startServer>>;

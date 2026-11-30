@@ -2,6 +2,7 @@ import http from 'node:http';
 import os from 'node:os';
 import type { Socket } from 'node:net';
 import type { Express } from 'express';
+import { wsAllowedForDevice } from './access';
 
 /** The computer's own IPv4 addresses in other networks, best guess for "home Wi-Fi" first. */
 export function lanAddresses(): string[] {
@@ -67,8 +68,8 @@ export class LanListeners {
       s.once('close', () => sockets.delete(s));
     });
     server.on('upgrade', (req, socket, head) => {
-      const path = new URL(req.url ?? '/', 'http://x').pathname;
-      if (path !== '/ws' && !path.startsWith('/ws/')) {
+      if (!wsAllowedForDevice(req.url ?? '/')) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }
