@@ -24,6 +24,7 @@ import { appHeaders, guard, guardUpgrades, loginRoute, rawRefusal } from './secu
 import { Health } from './health';
 import { migrateLegacyAppData } from './vault/appdata';
 import { flowStartGate } from './flows/engine';
+import { gitHardened } from './changes/git';
 import { registerHealth } from './health';
 import { findExecutable } from './agents/providers/exec';
 
@@ -47,6 +48,9 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   // Git is not bundled (desktop app): without it there are no per-turn snapshots, diffs or undo.
   if (!findExecutable('git'))
     ctx.health.add('warn', 'Git wurde nicht gefunden. Ohne Git gibt es keine Schattenkopien, keine Diffs und kein Rückgängig für Agenten-Züge. Git installieren (https://git-scm.com) und die App neu starten.', 'git');
+  // An older git ignores GIT_ATTR_SOURCE: filters and diff drivers of a repository would run with the app's own git calls.
+  else if (!(await gitHardened().catch(() => true)))
+    ctx.health.add('warn', 'Die installierte Git-Version ist älter als 2.41. Erst ab dort lassen sich Filter und Diff-Programme eines Repositorys bei den eigenen Git-Aufrufen der App sicher ausschalten. Bitte Git aktualisieren (https://git-scm.com).', 'git-old');
   await ctx.vault.cleanupTrash();
 
   const app = express();

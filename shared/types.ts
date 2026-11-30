@@ -500,6 +500,8 @@ export type CardResponse =
 //   POST   /api/chats/redo                 { path, messageId } → UndoResult
 //   POST   /api/chats/review               { path, messageId, comments: ReviewComment[], note? } → { messageId }   (Zeilenkommentare gehen als eine Nachricht an den Agenten)
 //   POST   /api/chats/worktree             { path, action: 'create' | 'apply' | 'remove' } → ChatFile | WorktreeApplyResult
+//   GET    /api/chats/rules?path=          → { rules: { rule: unknown; text: string }[] }   („Immer erlauben“ dieses Chats; `text` in Worten)
+//   POST   /api/chats/rules/remove         { path, rule? } → dieselbe Liste danach   (`rule` wie gelistet; ohne `rule` alle. Für gekoppelte Geräte gesperrt)
 // Flows
 //   GET    /api/flows/state?canvas=&groupId= → FlowStateInfo
 //   POST   /api/flows/start                zusätzlich { restart?: boolean }; läuft schon ein Lauf: 409 { error, running: true }

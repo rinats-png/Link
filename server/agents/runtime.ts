@@ -27,6 +27,7 @@ import { backupFile, readJson, writeJson } from '../vault/fsutil';
 import { dirnameOf, displayName, isSameOrBelow, joinVault, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
 import { sanitizeName, uniqueName } from '../vault/vault';
+import { AlwaysRules } from './always';
 import { assistantPrompt } from './assistant-prompt';
 import { truncate } from './labels';
 import { decisionLabel } from './permissions';
@@ -215,6 +216,8 @@ export class ChatRuntime implements ChatService {
   private worktrees: WorktreeRegistry;
   /** Rights, KI, id and instructions of every chat: the file only shows them. */
   readonly register: ChatRegister;
+  /** "Immer erlauben" per chat (the same file the Claude adapter writes), for the routes and to follow moves. */
+  readonly rules: AlwaysRules;
   /** Content of chat files already set aside because of broken entries (so a re-read does not copy again). */
   private backedUp = new Map<string, string>();
 
@@ -240,13 +243,16 @@ export class ChatRuntime implements ChatService {
       if (this.closing) return;
       setTimeout(() => void this.resumeQueues().catch((err) => console.error('[agents] resuming queues failed:', err)), RESUME_DELAY_MS).unref();
     });
-    for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir }), new CodexProvider(), new GeminiProvider(), new GrokProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
+    this.rules = new AlwaysRules(ctx.config.appDir);
+    for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir, vaultRoot: ctx.config.root }), new CodexProvider(), new GeminiProvider(), new GrokProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
       this.providers.set(p.id, p);
     }
     ctx.bus.on('vault.moved', ({ from, to }) => this.onMoved(from, to));
     ctx.bus.on('vault.deleted', ({ path: p }) => this.onDeleted(p));
     ctx.bus.on('vault.moved', ({ from, to }) => this.register.moved(from, to));
     ctx.bus.on('vault.deleted', ({ path: p }) => this.register.deleted(p));
+    ctx.bus.on('vault.moved', ({ from, to }) => this.rules.moved(from, to));
+    ctx.bus.on('vault.deleted', ({ path: p }) => this.rules.deleted(p));
     ctx.bus.on('settings.changed', () => this.wakeWaiters());
     ctx.onClose?.(() => this.close());
   }
@@ -619,6 +625,8 @@ export class ChatRuntime implements ChatService {
       addDirs,
       attachments,
       chatPath: run.path,
+      // From the register, not from the chat file: "Immer erlauben" rules are bound to it.
+      chatId: chat.id,
       env: {
         TESSERA_URL: `http://${config.host}:${config.port}`,
         AETHER_TOKEN: grant.token,

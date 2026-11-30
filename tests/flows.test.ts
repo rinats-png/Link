@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { CanvasEdge, CanvasFile, CanvasNode, ChatFile, FlowConfig, FlowLogEntry, ServerEvent, VaultEntry } from '@shared/types';
+import type { CanvasEdge, CanvasFile, CanvasNode, ChatFile, FlowConfig, FlowLogEntry, ServerEvent, VaultEntry, WaitingFlow } from '@shared/types';
 import { createTessera, type Tessera } from '../server/index';
 import type { ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
@@ -320,6 +320,23 @@ describe('flow engine', () => {
     await settled(c, ['done']);
     expect(await waiting(c)).toEqual([]);
     scripts.delete(a3);
+  });
+
+  it('lists what waits in any flow of the vault, named by its frame', async () => {
+    const d = await folder();
+    const a = await chat(d, 'Autor');
+    const n = await note(d, 'Abgenommen');
+    const c = await board(d, { a, n }, [{ fromNode: 'a', toNode: 'n', mode: 'ask-first' }]);
+    const mine = async () => (await call<WaitingFlow[]>('GET', '/api/flows/waiting/all')).body.filter((f) => f.canvas === c);
+    expect(await mine()).toEqual([]);
+    await start(c, 'Schreib was');
+    await settled(c, ['waiting']);
+    expect(await mine()).toEqual([{ canvas: c, groupId: 'g', name: 'Testflow', items: await waiting(c) }]);
+    // A frame that is no flow any more has nothing to show under "Braucht dich".
+    const doc = JSON.parse(await readText(c)) as CanvasFile;
+    for (const node of doc.nodes) if (node.type === 'group') delete node.flow;
+    await t.ctx.vault.writeFile(c, JSON.stringify(doc));
+    expect(await mine()).toEqual([]);
   });
 
   it('holds ask-first answers: send back, keep, drop', async () => {

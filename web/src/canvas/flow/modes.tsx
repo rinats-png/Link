@@ -4,7 +4,7 @@ import type { EffortLevel, FlowTemplate, FlowTemplateRole, PermissionMode, Provi
 import { api } from '../../lib/api';
 import { formatShortcut, registerCommand } from '../../lib/commands';
 import { displayName } from '../../lib/paths';
-import { READINESS_LABEL, readiness } from '../../lib/providers';
+import { nearestEffort, READINESS_LABEL, readiness } from '../../lib/providers';
 import { openSettings, revealInSidebar } from '../../app/shell';
 import { markStep } from '../../store/firstSteps';
 import { useTabs } from '../../store/tabs';
@@ -57,18 +57,10 @@ interface Choice {
 }
 
 const PERMISSIONS = Object.keys(PERMISSION_LABEL) as PermissionMode[];
-const EFFORTS = Object.keys(EFFORT_LABEL) as EffortLevel[];
 
 /** What the server would cast for this role right now. */
 const preset = (r: FlowTemplateRole): Choice => ({ provider: r.provider ?? r.prefer[0] ?? '', model: r.model ?? 'default', effort: r.effort ?? '', permission: r.permission ?? 'edits' });
 const same = (a: Choice, b: Choice) => a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.permission === b.permission;
-
-/** The level `known` has that is nearest to `effort` (the lower one on a tie), as the server maps it; none if the KI knows none. */
-export function nearestEffort(effort: EffortLevel | '', known: EffortLevel[] | undefined): EffortLevel | '' {
-  if (!effort || !known?.length) return '';
-  const at = EFFORTS.indexOf(effort);
-  return [...known].sort((a, b) => Math.abs(EFFORTS.indexOf(a) - at) - Math.abs(EFFORTS.indexOf(b) - at) || EFFORTS.indexOf(a) - EFFORTS.indexOf(b))[0]!;
-}
 
 /** Templates whose roles are cast across several KIs come first; the others follow under their own heading. */
 const isCast = (t: FlowTemplate) => !!t.setup?.some((r) => r.prefer.length > 1);

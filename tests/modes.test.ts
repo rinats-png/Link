@@ -247,6 +247,27 @@ describe('casting roles with a fallback chain', () => {
 
 // ───────────── demo agent as a judge ─────────────
 
+describe('what the dialog of the ways of working knows by itself', () => {
+  it('draws every template with the columns and arrows the server lays out', async () => {
+    const { SHAPES } = await import('../web/src/canvas/flow/sketch');
+    expect(Object.keys(SHAPES).sort()).toEqual(TEMPLATES.map((t) => t.id).sort());
+    for (const t of TEMPLATES) {
+      const items = [...t.chats, ...t.notes];
+      const cols = [...new Set(items.map((i) => i.col))].sort((a, b) => a - b).map((c) => items.filter((i) => i.col === c).map((i) => i.key));
+      const edges = t.edges.map(({ from, to, when, mode }) => ({ from, to, ...(when ? { when } : {}), ...(mode ? { mode } : {}) }));
+      expect(SHAPES[t.id], t.id).toEqual({ cols, edges });
+    }
+  });
+
+  it('adapts the effort to another KI the way the server does', async () => {
+    const { nearestEffort } = await import('../web/src/lib/providers');
+    const levels = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+    for (const known of [undefined, [], ['low', 'medium', 'high'], [...levels], ['medium', 'max']] as const)
+      for (const e of levels) expect(nearestEffort(e, known as never), `${e} of ${known}`).toBe(mapEffort(e, known as never) ?? '');
+    expect(nearestEffort('', ['low', 'high'])).toBe('');
+  });
+});
+
 describe('demo agent asked for a verdict', () => {
   const demo = new DemoProvider({ placeCard: async () => ({ path: '', canvases: [] }) });
   const VERDICT = 'Du bist der Prüfer. Die letzte Zeile ist nur PASS (alles erfüllt) oder FAIL.';

@@ -1,4 +1,4 @@
-import type { ProviderInfo } from '@shared/types';
+import type { EffortLevel, ProviderInfo } from '@shared/types';
 
 /** Whether a KI can answer right now, and what to do if not — the same words everywhere a KI is shown. */
 export type Readiness = 'ready' | 'missing' | 'logged-out';
@@ -35,4 +35,13 @@ export function nextStep(p: ProviderInfo): string {
 export function firstReady(providers: ProviderInfo[], preferred: string): ProviderInfo | undefined {
   const ready = providers.filter((p) => p.available);
   return ready.find((p) => p.id === preferred) ?? ready.find((p) => p.id !== 'demo') ?? ready[0];
+}
+
+const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** The level a KI knows that is nearest to `effort` (the lower one on a tie), as the server maps it; none if it knows none. */
+export function nearestEffort(effort: EffortLevel | '', known: EffortLevel[] | undefined): EffortLevel | '' {
+  if (!effort || !known?.length) return '';
+  const at = EFFORTS.indexOf(effort);
+  return [...known].sort((a, b) => Math.abs(EFFORTS.indexOf(a) - at) - Math.abs(EFFORTS.indexOf(b) - at) || EFFORTS.indexOf(a) - EFFORTS.indexOf(b))[0]!;
 }

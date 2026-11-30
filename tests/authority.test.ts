@@ -277,6 +277,24 @@ describe('F3/K4/K11/K13: a paired device', () => {
     expect((await s.call('POST', '/api/flows/start', { canvas: 'Nutzer.canvas', groupId: 'g', text: 'los' })).status).toBe(200);
   });
 
+  it('sees the "Immer erlauben" rules of a chat but cannot take them back; they follow a rename and the register\'s id', async () => {
+    const p = await s.newChat('Regeln');
+    const id = (await live(s, p)).id;
+    await s.rt.rules.add({ path: p, id }, { tool: 'Bash', command: 'npm test' });
+    expect((await raw(s, 'GET', `/api/chats/rules?path=${encodeURIComponent(p)}`, device)).body.rules).toHaveLength(1);
+    expect((await raw(s, 'POST', '/api/chats/rules/remove', device, { path: p })).status).toBe(403);
+    await s.call('POST', '/api/vault/move', { from: p, to: 'Regeln2.chat' });
+    await until(async () => (await s.rt.rules.list('Regeln2.chat')).length === 1);
+    // the turn gets the id from the register, whatever the file says
+    await fs.writeFile(path.join(s.root, 'Regeln2.chat'), JSON.stringify({ ...(await onDisk(s, 'Regeln2.chat')), id: 'fremd' }));
+    await s.rt.send('Regeln2.chat', 'x');
+    await s.finished('Regeln2.chat');
+    expect(s.script.inputs.at(-1)).toMatchObject({ chatPath: 'Regeln2.chat', chatId: id });
+    expect(s.script.inputs.at(-1)!.env.TESSERA_VAULT).toBe(s.root);
+    const r = await s.call<any>('POST', '/api/chats/rules/remove', { path: 'Regeln2.chat' });
+    expect(r.body.rules).toEqual([]);
+  });
+
   it('does not get the skills of Claude Code on this computer', async () => {
     const dir = path.join(path.dirname(s.root), 'claude-skills');
     await fs.mkdir(path.join(dir, 'geheim'), { recursive: true });

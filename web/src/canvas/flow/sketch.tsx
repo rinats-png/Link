@@ -17,7 +17,7 @@ const gather = (from: string[], to: string): Shape => ({ cols: [from, [to], ['er
 
 /**
  * Columns and arrows of the built-in templates. `GET /api/flows/templates` names the roles but not the arrows;
- * tests/modes-ui.test.ts keeps this in step with server/flows/templates.ts. An unknown template gets no drawing.
+ * tests/modes.test.ts keeps this in step with server/flows/templates.ts. An unknown template gets no drawing.
  */
 export const SHAPES: Record<string, Shape> = {
   'ping-pong': loop('bau', 'pruef'),

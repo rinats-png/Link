@@ -48,6 +48,7 @@ zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit
 | `POST/DELETE /api/schedules`, `PUT/DELETE /api/skills` | Zeitpläne und Skills schicken Agenten Aufträge |
 | `POST /api/chats/worktree`, `POST /api/flows/from-template` | legen Kopien und Abläufe auf dem Rechner an |
 | `POST /api/chats/undo`, `/api/chats/redo` | schreiben Dateien im Arbeitsordner |
+| `POST /api/chats/rules/remove` | „Immer erlauben“ nimmt man am Rechner zurück (ansehen geht: `GET /api/chats/rules`) |
 | Schreiben, Hochladen oder Umbenennen **in eine `.chat`-Datei** (`PUT /api/vault/file`, `POST /api/vault/upload`, `POST /api/vault/move` von etwas anderem) | Chat-Dateien schreibt nur die App (Name klein verglichen, Punkte und Leerzeichen am Ende zählen nicht); einen Chat umbenennen geht |
 | `PATCH /api/chats/meta` mit anderer `provider` | die KI bestimmt, wie Rechte durchgesetzt werden |
 | `PATCH /api/chats/meta`, wenn `permission` erhöht wird | Reihenfolge readonly < ask < edits < full; gleich oder strenger ist erlaubt |

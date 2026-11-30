@@ -4,6 +4,7 @@ import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { PERMISSION_RANK, callerOf } from '../security';
 import { normalizeVaultPath } from '../vault/paths';
+import { alwaysRoutes } from './always';
 import { ChatRuntime, MODEL_RE } from './runtime';
 
 const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
@@ -167,6 +168,9 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
     await chats.removeQueued(requireString(b.path, 'path'), requireString(b.id, 'id'));
     res.json({});
   });
+
+  // "Immer erlauben" of a chat: look at the rules and take them back (taking back is locked for paired devices).
+  r.use(alwaysRoutes(chats.rules));
 
   app.use('/api', r);
 }
