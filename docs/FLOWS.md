@@ -13,10 +13,15 @@ entlang seiner Pfeile weiter: in den nächsten Chat, ans Ende einer Notiz oder i
 - **Runden.** Zwei Chats mit je einem Pfeil hin und zurück wechseln sich ab. Eine Runde = einmal hin und zurück, egal
   in welchem Chat es beginnt. Standard 3, am Pfeil zurück zu sehen („3 Runden“), einstellbar im Pfeil-Menü (1 · 2 · 3 ·
   5 · 10 · ohne Grenze; gespeichert als `tries`). Danach hält der Flow an: „3 Runden zwischen A und B“ · Weiter / Stopp.
-  Ohne Wort hält er vor der nächsten Runde; mit PASS/FAIL erst vor dem Zurückgeben, damit die letzte Nachbesserung noch
-  geprüft wird. Die Obergrenze je Lauf (24 Weitergaben) gilt zusätzlich.
+  Ohne Wort hält er vor der nächsten Runde; trägt genau einer der beiden Pfeile ein Wort (FAIL), erst vor der nächsten
+  Weitergabe über diesen Pfeil, damit die letzte Nachbesserung noch geprüft wird – egal, welcher Chat begonnen hat.
+  Der Eintrag nennt die letzte Position beider Seiten (`positions`) und bei einem Pfeil mit Wort zusätzlich
+  „Annehmen wie es ist“ (`accept`, z. B. `PASS`). Die Obergrenze je Lauf (24 Weitergaben) gilt zusätzlich.
 - **Beenden.** Jeder der beiden kann den Wechsel mit der letzten Zeile `[flow done]` beenden. Beide erfahren im
   verborgenen Kontext, mit wem (Name und KI) sie sich abwechseln und dass ein Agent, kein Mensch, ihre Antwort liest.
+  Ausnahme Prüfschleife (nur der Pfeil zurück trägt ein Wort): Die geprüfte Seite erfährt nichts von `[flow done]`,
+  sondern „Der Wechsel endet, wenn er deine Arbeit abnimmt“ – sonst beendet ein Erbauer den Lauf, bevor geprüft wurde
+  (so geschehen mit `haiku`).
 - **Verschiedene KIs.** „Rollen …“ legt je Chat Auftrag, KI und Modell fest (z. B. A = Claude/Opus, B = Codex). Ist die
   KI eines Partners nicht verfügbar oder nicht angemeldet, wartet ein Eintrag „Fehlgeschlagen“ mit dem, was zu tun ist
   (z. B. „Codex ist nicht angemeldet: im Terminal `codex login` ausführen“), mit Nochmal senden / Überspringen.
@@ -41,8 +46,9 @@ entlang seiner Pfeile weiter: in den nächsten Chat, ans Ende einer Notiz oder i
 Mitglieds führt (oben: `erg`). Chats sind `.chat`, Notizen `.md`, Karten `.html`. Die Canvas wird bei jedem Schritt
 frisch gelesen; Umbauen während eines Laufs ist erlaubt.
 
-**Start-Chats**: Mitglieds-Chats im Rahmen ohne eingehenden Pfeil. Hat jeder Chat einen (Schleife), zählen Pfeile
-mit Wort nicht; sonst startet der Chat ganz links. Ohne Starttext bekommt jeder Start-Chat „Beginne mit deinem
+**Start-Chats**: die in `flow.start` genannten Knoten (Erweiterung, noch nicht im Vertrag; die Vorlage „Richtung und
+Umsetzung“ setzt sie, weil dort der Chat mit dem FAIL-Pfeil beginnt), sonst Mitglieds-Chats im Rahmen ohne eingehenden
+Pfeil. Hat jeder Chat einen (Schleife), zählen Pfeile mit Wort nicht; sonst startet der Chat ganz links. Ohne Starttext bekommt jeder Start-Chat „Beginne mit deinem
 Auftrag.“; mit `oneTaskPerLine` ist jede Zeile eine Aufgabe für den nächsten freien Start-Chat.
 
 Jede Nachricht in einen Flow-Chat trägt unsichtbar mit: den Auftrag (`brief`), die Rolle (`jobs[nodeId]`), wohin
@@ -60,6 +66,16 @@ die Antwort geht, ggf. die Wörter der Pfeile und – wenn Arbeit zum Chat zurü
 `when: "PASS"`: der Pfeil trägt nur, wenn die letzte nichtleere Zeile – ohne Markdown, Satzzeichen und ein
 führendes „Verdict:“/„Urteil:“ – genau dieses Wort ist. `FAIL`, `**Pass**`, `Urteil: FAIL.` zählen,
 „PASS (3 Tests scheitern)“ nicht. Pfeile ohne Wort tragen immer.
+
+**Übergabe mit Fakten.** Hat der Zug des Absenders Dateien geändert (`changes` der Nachricht, aus den Schattenkopien
+in `server/changes/`), hängt die Engine an die Nachricht an einen Chat eine Übersicht an, ohne Modellaufruf: „Änderungen
+in diesem Zug (vom System ermittelt …)“, je Pfad `neu:`/`gelöscht:`/`umbenannt:` mit `(+a −r)`, höchstens 15, dann
+„… und n weitere (insgesamt …)“; ohne Schattenkopie nur die Pfade laut den Schritten. Dazu „Selbst ansehen: `git diff`
+im Arbeitsordner“ – arbeitete der Absender in einer eigenen Kopie, mit deren Pfad, und der Ordner geht als Anhang
+(Ordner) mit, damit der Empfänger dort lesen darf (`tessera-ctl` hat keinen Diff-Befehl). Urteilt der Empfänger (Rechte
+`readonly` oder ausgehende Pfeile mit Wort), kommt der Satz dazu, die Änderungen selbst zu lesen und sich nicht auf die
+Zusammenfassung zu verlassen. Bei `wait-all` steht jede Übersicht unter dem Namen ihres Absenders. Notizen und Karten
+bekommen nur die Antwort.
 
 In eine **Notiz** wird angehängt (`**Absender** · 30.11.2026 14:05`, darunter die Antwort). Eine **Karte** bekommt
 in ihren Kartendaten `inbox: [{ from, text, at, runId }]` (die letzten 50) und ein `vault.changed`.
@@ -88,7 +104,7 @@ bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?
 |---|---|---|---|
 | `ask-first` „Antwort von Prüfer wartet auf dich“ | geht weiter | verwerfen | `sendback` + `text`: zurück an den Absender; seine neue Antwort wartet wieder |
 | `no-route` „… passt zu keinem Pfeil“ | `text` = eines der Wörter aus `options` | bleibt im Chat | |
-| `limit` „Prüfer → Bauer: 3 Versuche“, „3 Runden zwischen A und B“ | Weiter (noch einmal so viele) | Stopp | |
+| `limit` „Prüfer → Bauer: 3 Versuche“, „3 Runden zwischen A und B“ | Weiter (noch einmal so viele) | Stopp | bei Runden: `positions` (je Seite ein Auszug, die letzten 400 Zeichen); mit `accept`: `decision: 'accept'` = Annehmen wie es ist (die gehaltene Antwort geht über die Pfeile mit diesem Wort, z. B. PASS → Ergebnis) |
 | `failed` „Schreiber: Fehler …“ | Nochmal senden (dieselbe Eingabe) | Überspringen | |
 | `incomplete` „Schreiber hat 2 von 3“ | Senden, was da ist | Verwerfen | |
 
@@ -103,16 +119,39 @@ Laufzustand: `<vault>/.tessera/flows/<hash>.json`. Nach einem Neustart: fertige 
 **Zeitplan** (`flow.schedule`: `every` hour|day|week, `at`, `weekday`, `text`, `paused`), jede Minute geprüft. Verpasst (Server aus) → einmal
 nachholen, außer der nächste Termin ist näher als 10 Minuten; läuft der vorige Lauf noch → ausgelassen und protokolliert.
 
-## Vorlagen
-`GET /api/flows/templates`, `POST /api/flows/from-template { canvas, templateId, x, y }` → `{ groupId }` legt Rahmen,
-Chats (in `<Ordner der Canvas>/<Name>/`, Provider = `defaultProvider`, Modelle aus `routing`) und Pfeile an,
-von links nach rechts, ohne Vorhandenes zu überdecken.
+## Vorlagen (Arbeitsweisen)
+`GET /api/flows/templates` → je Vorlage `name`, `purpose` („wofür“), `steps` („so läuft es ab“), `roles` (Kurzform) und
+`setup`: je Chat-Rolle `key`, `name`, `job`, `prefer` (Rückfallkette), die jetzt gewählte Besetzung (`provider`, `model`,
+`effort`, `permission`), `note` (warum nicht die erste KI) und `allowed` (jede KI mit `models` und `efforts`).
+`POST /api/flows/from-template { canvas, templateId, x, y, roles? }` → `{ groupId, roles: RoleOutcome[] }` legt Rahmen,
+Chats (in `<Ordner der Canvas>/<Name>/`) und Pfeile an, von links nach rechts, ohne Vorhandenes zu überdecken.
+`roles: { <key>: { provider?, model?, effort?, permission? } }` überschreibt die Besetzung je Rolle (400 bei unbekannter
+Rolle, KI, Stufe oder Rechten).
 
-| id | Aufbau |
-|---|---|
-| `plan-build-review` | Planer (planner) → Bauer (medium) → Prüfer (heavy); FAIL zurück (3), PASS → Ergebnis |
-| `council` | Berater 1–3 (heavy/medium/light) → `wait-all` Schreiber (heavy) → Ergebnis |
-| `team` | Aufgabe je Zeile an Bauer 1–3 (medium) → Prüfer (heavy) → `ask-first` Abgenommen |
-| `pipeline` | Recherche → Text → Lektorat (medium, medium, light) → Ergebnis |
-| `build-test-loop` | Bauer (medium) ⇄ Tester (light, Rechte `full`); FAIL zurück (3), PASS → Ergebnis |
-| `ping-pong` | Autor (Standard-KI, medium) ⇄ Gegenleser (zweite KI: Codex, sonst Claude, sonst dieselbe KI mit `routing.heavy`; der Demo-Agent bleibt unter sich); FAIL zurück (3 Runden), PASS → Ergebnis |
+**Besetzung** (`castRoles` in `server/flows/templates.ts`): je Rolle die erste bereite KI ihrer Kette (`available` aus
+`GET /api/providers`), bei `apart` nicht die KI der genannten Rollen, solange eine andere bereit ist; sonst eine andere
+bereite echte KI; sonst der Demo-Agent – nie statt einer bereiten echten KI. Ist der Demo-Agent die Standard-KI, bleibt
+alles auf ihm. Modelle: Claude nach `routing` (Stufe der Rolle), andere KIs ihr Standard; landen zwei `apart`-Rollen auf
+derselben KI, bekommt die zweite ein anderes Modell. Aufwand: eine Stufe, die die KI nicht kennt, wird die nächste
+bekannte (Codex: `max` → `high`; Demo: keine). `note`, z. B. „Claude Code statt Codex – Codex ist nicht angemeldet: …“.
+Rollen ohne Kette nehmen die Standard-KI.
+
+| id | Name | Rollen (KI-Kette · Modellstufe · Aufwand · Rechte) | Ablauf |
+|---|---|---|---|
+| `ping-pong` | Bauen und prüfen | Erbauer (Claude→Codex · medium · – · edits) ⇄ Prüfer (Codex→Claude, andere KI · heavy · high · readonly) | FAIL zurück (3 Runden), PASS → Ergebnis |
+| `direction` | Richtung und Umsetzung | Richtungsgeber (Codex→Claude · planner · high · readonly) ⇄ Erbauer (Claude→Codex, andere KI · medium · – · edits) | Start beim Richtungsgeber (`flow.start`): Plan + Kriterien mit FAIL → Erbauer → Abnahme; FAIL zurück (3 Runden), PASS → Ergebnis |
+| `two-drafts` | Zwei Entwürfe, ein Schiedsrichter | Erbauer A (Claude→Codex), Erbauer B (Codex→Claude, andere KI) · medium · edits · eigene Kopie; Schiedsrichter (Claude→Codex · heavy · high · readonly) | beide starten, `wait-all` → Schiedsrichter → Ergebnis |
+| `bug-hunt` | Fehlerjagd | Tester (medium · edits) → Behebender (heavy · high · edits) ⇄ Testlauf (light · full); alle Claude→Codex | FAIL zurück (3), PASS → Ergebnis |
+| `council` | Rat | Berater 1 (Claude · heavy), 2 (Codex→Claude, andere KI · medium), 3 (Claude, andere KI · light), readonly → Zusammenfasser (Claude→Codex · heavy · high · readonly) | `wait-all` → Ergebnis |
+| `frugal` | Sparsam | Erbauer (Claude→Codex · light · low · edits) ⇄ Prüfer (Claude→Codex · heavy · high · readonly) | FAIL zurück (3), PASS → Ergebnis |
+| `expert-review` | Fachprüfung | Sicherheit (Codex→Claude · heavy), Tests, Lesbarkeit (Claude→Codex · medium), alle high · readonly → Zusammenfassung (heavy · high · readonly) | `wait-all` → Ergebnis |
+| `plan-build-review` | Plan → Bau → Prüfung | Planer (planner · readonly) → Bauer (medium · edits) → Prüfer (heavy · high · readonly); Standard-KI | FAIL zurück (3), PASS → Ergebnis |
+| `build-test-loop` | Bauen und testen | Bauer (medium · edits) ⇄ Tester (light · full); Standard-KI | FAIL zurück (3), PASS → Ergebnis |
+| `team` | Team mit Aufgabenliste | Bauer 1–3 (medium · edits) → Prüfer (heavy · readonly); Standard-KI | Aufgabe je Zeile, `ask-first` → Abgenommen |
+| `pipeline` | Recherche → Text → Lektorat | medium, medium, light · readonly; Standard-KI | → Ergebnis |
+
+Jeder Prüfer-Rollentext enthält: er ändert nichts (Rechte `readonly` setzen das bei Claude per `PreToolUse`-Hook und bei
+Codex per `--sandbox read-only` durch) und er urteilt über die Änderungen, nicht über die Begründung des Erbauers.
+**Eigene Kopien** (`two-drafts`): nur wenn der Ordner der Canvas mit einem Arbeitsordner verknüpft ist, der ein
+Git-Repository mit Commit ist; sonst arbeiten beide im selben Ordner und `note` sagt warum. Übernehmen: im Chat „Eigene
+Kopie → übernehmen“ (`POST /api/chats/worktree { action: 'apply' }`).

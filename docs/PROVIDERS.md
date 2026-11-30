@@ -83,7 +83,15 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
 
 ## Bekannte Grenzen
 
+- **Aufwand** (`ProviderInfo.efforts`): claude `low|medium|high|max` (das SDK kennt zusätzlich `xhigh`, der Vertrag nicht),
+  codex `low|medium|high` (`max` → `high`), demo keine. Vorlagen bilden eine unbekannte Stufe auf die nächste bekannte ab.
 - **claude**: nutzt `@anthropic-ai/claude-agent-sdk` mit dem installierten `claude`-CLI (`pathToClaudeCodeExecutable`).
+  Ist das CLI eine `.js`-Datei (npm-Installation, Windows-Shim), startet der SDK sie sonst mit `node` aus dem PATH, den
+  die installierte App nicht hat: der Adapter setzt `executable: process.execPath` (`jsRunner()` in `exec.ts`, wie
+  `launch()` für Codex). Unter Electron kommt `ELECTRON_RUN_AS_NODE=1` in die Umgebung des CLIs und
+  `executableArgs: ['--import', 'data:text/javascript,delete process.env.ELECTRON_RUN_AS_NODE']` nimmt es dort gleich
+  wieder heraus, damit Shells, Git und Editoren des Agenten es nicht erben (geprüft mit Electron 45 unter Linux:
+  Kindprozess ohne die Variable; unter Windows nicht geprüft).
   `total_cost_usd` ist je Sitzung kumuliert, auch über `resume` hinweg; der Adapter merkt sich den letzten Stand je
   Sitzung in `.tessera/claude-session-costs.json` und meldet die Differenz. Token-Zahlen stammen aus `usage` der
   Hauptschleife (ohne Helfer).
