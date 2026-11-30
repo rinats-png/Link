@@ -6,7 +6,7 @@ import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, commandSummary, labelForTool, THINK_LABEL, truncate } from '../labels';
 import { AlwaysRules, describeRule, ruleFor } from '../always';
 import { EDIT_TOOLS, toolDecision, type ToolContext } from '../permissions';
-import { findExecutable, shimTarget } from './exec';
+import { findExecutable, jsRunner, shimTarget } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
@@ -93,7 +93,10 @@ export class ClaudeProvider implements Provider {
     if (!cli) return 'Claude Code CLI nicht gefunden';
     const roots = [turn.cwd, ...(turn.addDirs ?? [])];
     const stderr: string[] = [];
-    const env: Record<string, string | undefined> = { ...process.env, ...turn.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'tessera' };
+    // The SDK starts a `.js` target (npm install, Windows shim) with `node` from PATH, which the installed app does
+    // not have: run it with this process's runtime instead (the SDK spawns `executable` as given).
+    const js = /\.[cm]?js$/i.test(cli) ? jsRunner() : undefined;
+    const env: Record<string, string | undefined> = { ...process.env, ...turn.env, ...js?.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'tessera' };
     // Claude Code refuses --dangerously-skip-permissions as root unless it is told it runs in a sandbox.
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
@@ -157,6 +160,7 @@ export class ClaudeProvider implements Provider {
         settingSources: ['user'],
         includePartialMessages: true,
         pathToClaudeCodeExecutable: cli,
+        ...(js ? { executable: js.file as 'node', executableArgs: js.args } : {}),
         permissionMode,
         allowDangerouslySkipPermissions: permissionMode === 'bypassPermissions' || undefined,
         canUseTool,
