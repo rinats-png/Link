@@ -5,6 +5,7 @@ import { TAB_TYPE, TabBar } from './TabBar';
 import { PathBar } from './PathBar';
 import { StartView } from './StartView';
 import { useShell } from './shell';
+import { useEscapeCancel } from '../ui/motion';
 
 /** Main pane plus optional split column with a draggable divider. Dropping a tab on the right half splits. */
 export function Workspace() {
@@ -52,6 +53,11 @@ export function Workspace() {
 function SplitHandle({ workspace }: { workspace: React.RefObject<HTMLElement | null> }) {
   const [active, setActive] = useState(false);
   const setRatio = useShell((s) => s.setSplitRatio);
+  const startRatio = useRef(0.5);
+  useEscapeCancel(active, () => {
+    setRatio(startRatio.current);
+    setActive(false);
+  });
   const move = (e: PointerEvent) => {
     const r = workspace.current?.getBoundingClientRect();
     if (r) setRatio((e.clientX - r.left) / r.width);
@@ -64,6 +70,7 @@ function SplitHandle({ workspace }: { workspace: React.RefObject<HTMLElement | n
       aria-label="Trenner der geteilten Ansicht"
       onPointerDown={(e) => {
         e.preventDefault();
+        startRatio.current = useShell.getState().splitRatio;
         e.currentTarget.setPointerCapture(e.pointerId);
         setActive(true);
       }}

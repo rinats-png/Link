@@ -222,6 +222,11 @@
   margin-top: var(--s2);
   color: var(--text-2);
 }
+/* Names in titles and texts can be one unbreakable word. */
+.dialog h2,
+.dialog p {
+  overflow-wrap: anywhere;
+}
 .dialog .input {
   margin-top: var(--s3);
 }

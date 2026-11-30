@@ -209,7 +209,7 @@ export function hiddenContextFor(flow: Flow, nodeId: string, extra: ContextExtra
     const limit = p.tries > 0 ? `Ihr habt höchstens ${p.tries} ${p.tries === 1 ? 'Runde' : 'Runden'} (eine Runde = einmal hin und zurück); danach entscheidet der Nutzer, ob es weitergeht.` : 'Eine feste Rundenzahl gibt es nicht; die Obergrenze des Flows gilt trotzdem.';
     parts.push(
       `Du wechselst dich mit ${other} ab: Deine Antwort geht automatisch an diesen Agenten – nicht an einen Menschen –, und seine Antwort kommt zu dir zurück. ${limit} ` +
-        `Wenn die Sache erledigt ist und keine weitere Runde nötig ist, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Wechsel.`,
+        `Antworte einfach auf das, was du bekommst; der Wechsel geht von selbst weiter. Nur wenn die Aufgabe des Flows wirklich abgeschlossen ist und eine weitere Runde nichts mehr verbessern würde, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Wechsel.`,
     );
   }
   if (!pairs.length && inLoop(flow, nodeId)) {

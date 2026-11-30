@@ -11,6 +11,7 @@ import { newMenu } from './entryMenus';
 import { filterTree, firstFile } from './treeUtils';
 import { queryWords } from './fuzzy';
 import { SIDEBAR_DEFAULT, collapseAll, useShell } from './shell';
+import { useEscapeCancel } from '../ui/motion';
 
 /** Folder new entries go into: the selected folder, the folder of the selected file, else the root. */
 function targetFolder(): string {
@@ -105,6 +106,10 @@ function SidebarResizer() {
     e.currentTarget.setPointerCapture(e.pointerId);
     setActive(true);
   };
+  useEscapeCancel(active, () => {
+    setWidth(startW.current);
+    setActive(false);
+  });
   return (
     <div
       className={`sidebar-resizer${active ? ' is-active' : ''}`}

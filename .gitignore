@@ -9,3 +9,6 @@ test-results/
 playwright-report/
 *.log
 .DS_Store
+
+# Download-Cache für den Windows-Build (Electron, NSIS)
+.build-cache/

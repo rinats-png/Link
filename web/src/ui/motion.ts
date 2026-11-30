@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Motion helpers (rules in docs/DESIGN.md, "Bewegung"):
@@ -64,4 +64,21 @@ export function usePresence<T, E extends HTMLElement = HTMLElement>(value: T | n
 export function usePointerEntry(): true | undefined {
   const [pointer] = useState(() => !byKeyboard());
   return pointer || undefined;
+}
+
+/** While a drag is active, Esc cancels it (the handle restores where it started). */
+export function useEscapeCancel(active: boolean, cancel: () => void): void {
+  const fn = useRef(cancel);
+  fn.current = cancel;
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      fn.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [active]);
 }

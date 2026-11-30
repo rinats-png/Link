@@ -16,7 +16,7 @@ import { controllers, isChat, lastAnswer, plain, requestLine, STATUS_LABEL, useS
 import { Compare } from './Compare';
 import './commands';
 import './focus.css';
-import { byKeyboard, prefersReducedMotion, usePointerEntry } from '../ui/motion';
+import { byKeyboard, prefersReducedMotion, useEscapeCancel, usePointerEntry } from '../ui/motion';
 import { flushSync } from 'react-dom';
 
 /** Tessera keeps the path shown big in "Bühne" in an extra field (unknown fields are preserved). */
@@ -643,6 +643,11 @@ function Tiles({ items, sizes, onSizes, render }: { items: string[]; sizes?: num
     if (live) onSizes(flattenSizes(live));
     setLive(null);
   };
+  useEscapeCancel(live !== null, () => {
+    drag.current = null;
+    ref.current?.classList.remove('is-resizing');
+    setLive(null);
+  });
   const even = (kind: 'row' | 'col', r: number) => {
     const g: Grid = { rows: [...grid.rows], cols: grid.cols.map((c) => [...c]) };
     if (kind === 'row') g.rows = g.rows.map(() => 1);

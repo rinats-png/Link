@@ -1,5 +1,12 @@
 /* Shell: sidebar, tabs, split view, command palette, settings. Tokens only (docs/DESIGN.md). */
 
+/* Set inline on .app while the sidebar is dragged. Not inherited: otherwise every move would restyle the whole app. */
+@property --sidebar-w {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 264px;
+}
+
 .app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto;

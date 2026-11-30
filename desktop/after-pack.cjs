@@ -2,9 +2,11 @@
 // would otherwise ship the build host's own build/Release/pty.node (Linux ELF in a Windows package).
 const fs = require('node:fs');
 const path = require('node:path');
+const { Arch } = require('builder-util');
 
 exports.default = async function afterPack(context) {
   const platform = context.electronPlatformName; // win32 · darwin · linux
+  const arch = Arch[context.arch]; // x64 · arm64 · …
   const resources =
     platform === 'darwin'
       ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
@@ -15,6 +17,6 @@ exports.default = async function afterPack(context) {
   if (platform !== 'linux') fs.rmSync(path.join(pty, 'build'), { recursive: true, force: true });
   const prebuilds = path.join(pty, 'prebuilds');
   for (const dir of fs.existsSync(prebuilds) ? fs.readdirSync(prebuilds) : []) {
-    if (!dir.startsWith(`${platform}-`)) fs.rmSync(path.join(prebuilds, dir), { recursive: true, force: true });
+    if (dir !== `${platform}-${arch}`) fs.rmSync(path.join(prebuilds, dir), { recursive: true, force: true });
   }
 };

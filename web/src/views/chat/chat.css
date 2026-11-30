@@ -1067,6 +1067,7 @@
   align-items: center;
   gap: var(--s1);
   height: 24px;
+  min-width: 0; /* narrow tiles: the chips give way, the send button stays reachable */
   max-width: 180px;
   padding: 0 var(--s2);
   border-radius: var(--r-sm);
@@ -1096,6 +1097,7 @@
   color: var(--warn);
 }
 .send {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;

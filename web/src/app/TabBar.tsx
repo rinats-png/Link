@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type DragEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Columns2, PanelLeftOpen, PanelRight, Plus, X } from 'lucide-react';
 import { useDock } from '../dock';
 import type { EntryKind } from '@shared/types';
@@ -65,6 +65,11 @@ const TabItem = memo(function TabItem({ tab, paneId, pane, index, showDir, renam
   const status = useTabStatus(tab.path, kind);
   const { activate, close } = useTabs.getState();
   const isActive = tab.id === pane.activeId;
+  const ref = useRef<HTMLDivElement>(null);
+  // With many tabs the bar scrolls: the active one is always brought into view (instantly; tabs switch by keyboard).
+  useEffect(() => {
+    if (isActive) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [isActive]);
   const name = entry?.name ?? displayName(tab.path);
 
   const menu = (e: React.MouseEvent) => {
@@ -85,6 +90,7 @@ const TabItem = memo(function TabItem({ tab, paneId, pane, index, showDir, renam
 
   return (
     <div
+      ref={ref}
       className={`tab${isActive ? ' is-active' : ''}${missing ? ' is-missing' : ''}${dropBefore ? ' drop-before' : ''}`}
       role="tab"
       aria-selected={isActive}

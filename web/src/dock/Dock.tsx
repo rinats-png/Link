@@ -7,6 +7,7 @@ import { ViewerPanel } from './ViewerPanel';
 import { useScope } from './scope';
 import { DOCK_MAX, DOCK_MIN, useDock, type DockTab } from './store';
 import './dock.css';
+import { useEscapeCancel } from '../ui/motion';
 
 const TABS: { id: DockTab; title: string; icon: typeof Eye }[] = [
   { id: 'files', title: 'Dateien', icon: FolderTree },
@@ -33,6 +34,7 @@ export function Dock() {
   }, [tab]);
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault(); // no text selection while dragging
     drag.current = { x: e.clientX, w: width };
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
@@ -44,6 +46,10 @@ export function Dock() {
     drag.current = null;
     setDragging(false);
   };
+  useEscapeCancel(dragging, () => {
+    if (drag.current) useDock.getState().setWidth(drag.current.w);
+    onUp();
+  });
 
   return (
     <aside className="dock" data-open={open} data-dragging={dragging} style={{ width }} aria-label="Dock" hidden={!open}>
