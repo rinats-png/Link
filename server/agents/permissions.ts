@@ -20,20 +20,30 @@ const GIT_READ = new Set(['status', 'log', 'diff', 'show']);
 const FIND_WRITES = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/;
 /** rg options that start programs (a preprocessor per file, a program that prints the host name). */
 const RG_PROGRAMS = /^--(pre|hostname-bin)(=|$)/;
-/** git: --output writes a file; --ext-diff, --textconv and --show-signature run configured programs, --help a configured viewer. */
-const GIT_RISKY = ['output', 'ext-diff', 'textconv', 'show-signature', 'help'];
+/**
+ * git: --output writes a file; --ext-diff, --textconv and --show-signature run configured programs, --help a configured
+ * viewer, --submodule=diff a git in the submodule with that submodule's config.
+ */
+const GIT_RISKY = ['output', 'ext-diff', 'textconv', 'show-signature', 'help', 'submodule'];
 /** sort: --output writes a file, --compress-program runs one. */
 const SORT_RISKY = ['output', 'compress-program'];
 /** Commands with such options: a pattern that may expand to a file named like an option is not seen through. */
 const OPTION_RISK = new Set(['find', 'rg', 'git', 'sort', 'uniq']);
 /**
  * What an agent's reading git command runs with: the overrides of the server's own calls, no repository taken from
- * a plain folder (`HEAD`, `config` … written beside the files), no program for signatures.
+ * a plain folder (`HEAD`, `config` … written beside the files), no program for signatures, no diff inside submodules.
  */
 const AGENT_GIT = [
   ...SAFE_GIT_CONFIG,
-  ...['safe.bareRepository=explicit', 'gpg.program=/dev/null', 'gpg.openpgp.program=/dev/null', 'gpg.ssh.program=/dev/null', 'gpg.x509.program=/dev/null'].flatMap((c) => ['-c', c]),
+  ...['safe.bareRepository=explicit', 'diff.submodule=short', 'gpg.program=/dev/null', 'gpg.openpgp.program=/dev/null', 'gpg.ssh.program=/dev/null', 'gpg.x509.program=/dev/null'].flatMap((c) => ['-c', c]),
 ].join(' ');
+/**
+ * git subcommands that read the working tree: a clean filter named in the repository's `info/attributes` and config
+ * runs for them, and no switch reaches a filter by a name only the repository knows. `diff --cached`/`--staged`
+ * compares index and commits only.
+ */
+const gitReadsWorktree = (sub: string, args: Word[]) =>
+  sub === 'status' || (sub === 'diff' && (!anyView(args, (a) => a === '--cached' || a === '--staged') || anyView(args, (a) => a === '--no-index')));
 
 /** Where a command runs: paths outside `roots` (working folder + extra folders) are not "clearly reading". */
 export interface PathContext {
@@ -148,9 +158,11 @@ export function parseCommand(command: string): Word[][][] | null {
 /**
  * Sorts a shell command into
  *  - `read`: on the small positive list of clearly reading commands (ls, cat, head, tail, wc, grep, rg, pwd, echo,
- *    find without -delete/-exec, git status|log|diff|show), touching only the working folders and no secrets;
+ *    find without -delete/-exec, git log|show|diff --cached), touching only the working folders and no secrets;
  *  - `sensitive`: on that list, but a word reaches outside (`~`, `$HOME`, an absolute path outside the roots,
- *    a `..` escape, a link) or names a secret (`.env`, keys, `git show HEAD:.env`, a pattern that matches one);
+ *    a `..` escape, a link) or names a secret (`.env`, keys, `git show HEAD:.env`, a pattern that matches one), the
+ *    shell stands in such a folder, or git reads the working tree (`status`, `diff`: a filter of the repository's
+ *    own could run);
  *  - `other`: everything else.
  * Judged are the words the shell forms (parseCommand), in bash's and in PowerShell's reading. A chain of `&&`, `;`
  * and `|` counts when every member does on its own; behind a pipe only reading filters (head, tail, wc, sort, uniq,
@@ -178,8 +190,9 @@ export function isReadOnlyCommand(command: string, ctx?: PathContext): boolean {
 
 /**
  * K2: the command with `git status|log|diff|show` rewritten to run with AGENT_GIT (and without external diff and
- * textconv programs), so a repository's own config starts nothing. Commands that are not on the read list stay as
- * they are: those the user has seen and allowed.
+ * textconv programs), so a repository's own config starts nothing for log, show and `diff --cached`. status and a
+ * diff against the working tree can still run a clean filter: they ask first (classifyPart). Commands that are not on
+ * the read list stay as they are: those the user has seen and allowed.
  */
 export function hardenedCommand(command: string, ctx?: PathContext): string {
   if (classifyCommand(command, ctx) === 'other') return command;
@@ -233,6 +246,9 @@ function classifyPart(words: Word[], piped: boolean, ctx?: PathContext): Command
     if (anyView(args, (a) => a === '-o' || a.includes('%G') || longOption(a, GIT_RISKY))) return 'other';
   }
   if (OPTION_RISK.has(head) && args.some((a) => a.glob && views(a).some((v) => /^[-*?[]/.test(v)))) return 'other';
+  if (head === 'git' && gitReadsWorktree(plain(args[0])!, args.slice(1))) return 'sensitive';
+  // The folder the shell stands in is read without being named (`grep -r ''`, `rg ''`, `ls`).
+  if (ctx && head !== 'pwd' && pathSensitive(ctx.cwd, false, ctx)) return 'sensitive';
   return args.some((a) => wordSensitive(a, head === 'git', ctx)) ? 'sensitive' : 'read';
 }
 
@@ -408,6 +424,8 @@ export interface ToolContext extends PathContext {
   vaultRoot?: string;
   /** The app's data folder (settings, rights, registers): never written below `full` either, except in a root inside it (a chat's own copy). */
   appDir?: string;
+  /** Roots that may be written; the other `roots` are only read (a flow sender's folder). Default: all of `roots`. */
+  writeRoots?: string[];
 }
 
 /** The path a file tool works on (absolute, unresolved), or undefined when it has none. */
@@ -424,7 +442,7 @@ export function toolPath(name: string, input: Record<string, unknown>, cwd: stri
  *  - WebFetch asks in every mode below `full` (the address can carry what the agent has read), WebSearch in
  *    `readonly`/`ask`;
  *  - edits: `readonly` denies, `ask` asks, `edits` passes inside the working folders except protected folders
- *    (PROTECTED_DIRS, `.github/workflows/`) and chat/canvas files, which ask;
+ *    (PROTECTED_DIRS, `.github/workflows/`) and chat/canvas files, which ask; a folder given only to read is denied;
  *  - the vault's own `.tessera/` and the app's data folder are refused in every mode below `full`;
  *  - shell commands: commandDecision; everything else asks (`readonly`: denied).
  * Secret and protected names are looked for in the whole real path, so a root that is itself such a folder counts.
@@ -453,6 +471,7 @@ export async function toolDecision(permission: PermissionMode, name: string, inp
     if (real && ctx.vaultRoot && isInsideDir(path.join(realPath(ctx.vaultRoot), '.tessera'), real)) return 'deny';
     if (real && ctx.appDir && isInsideDir(realPath(ctx.appDir), real) && !inside(real)) return 'deny';
     if (permission === 'readonly') return 'deny';
+    if (real && ctx.writeRoots && inside(real) && !ctx.writeRoots.some((r) => isInsideDir(realPath(r), real))) return 'deny';
     if (permission === 'ask' || !real || !inside(real)) return 'ask';
     return isProtectedPath(real) || isAuthorityFile(real) ? 'ask' : 'allow';
   }

@@ -55,7 +55,7 @@ export function grokPermissionArgs(permission: PermissionMode, platform: NodeJS.
  * Every value is bound to its option (`--model=<m>`), so one that starts with "-" is never an option of its own.
  */
 export function grokArgs(
-  turn: Pick<TurnInput, 'cwd' | 'sessionId' | 'model' | 'effort' | 'permission' | 'addDirs'>,
+  turn: Pick<TurnInput, 'cwd' | 'sessionId' | 'model' | 'effort' | 'permission' | 'addDirs' | 'readDirs'>,
   promptFile: string,
   newSession: string,
   platform: NodeJS.Platform = process.platform,
@@ -67,7 +67,8 @@ export function grokArgs(
   if (turn.sessionId) args.push(`--resume=${turn.sessionId}`);
   else {
     args.push(`--session-id=${newSession}`);
-    for (const d of turn.addDirs ?? []) args.push(`--add-dir=${d}`);
+    // Folders to read only go the same way: the sandbox lets the CLI write nowhere but in the working folder.
+    for (const d of [...(turn.addDirs ?? []), ...(turn.readDirs ?? [])]) args.push(`--add-dir=${d}`);
   }
   return args;
 }
@@ -139,6 +140,11 @@ export class GrokProvider implements Provider {
   readonly id = 'grok';
   readonly systemPrompt = false;
   private cached?: { at: number; info: Promise<ProviderInfo> };
+
+  /** Under the OS sandbox a `--add-dir` folder is readable, not writable (docs/PROVIDERS.md); Windows has none. */
+  readOnlyDirs(): boolean {
+    return process.platform !== 'win32';
+  }
 
   private cli(): string | undefined {
     const own = process.env.TESSERA_GROK_PATH;

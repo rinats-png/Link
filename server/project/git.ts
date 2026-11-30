@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { gitExecutable, gitHardened, SAFE_GIT_CONFIG, SAFE_GIT_ENV } from '../changes/git';
+import { gitExecutable, gitHardened, isolated, SAFE_GIT_CONFIG, SAFE_GIT_ENV } from '../changes/git';
 
 export type GitCode = 'M' | 'U' | 'A' | 'D' | 'R';
 
@@ -16,14 +16,17 @@ export interface GitInfo {
 const TTL_MS = 2000;
 const cache = new Map<string, { at: number; value: Promise<GitInfo | null> }>();
 
-function run(cwd: string, args: string[]): Promise<string | null> {
+/** The process environment without inherited GIT_* variables (a GIT_DIR or GIT_CONFIG_* of the caller must not count). */
+const ownEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+
+function run(cwd: string, args: string[], env: Record<string, string>): Promise<string | null> {
   return new Promise((resolve) => {
     const file = gitExecutable();
     if (!file) return resolve(null);
     execFile(
       file,
       [...SAFE_GIT_CONFIG, '-c', 'core.quotepath=off', ...args],
-      { cwd, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
+      { cwd, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...ownEnv(), ...SAFE_GIT_ENV, ...env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
       (err, stdout) => resolve(err ? null : stdout),
     );
   });
@@ -82,11 +85,12 @@ export function parseStatus(raw: string, prefix: string): GitInfo {
 async function load(workdir: string): Promise<GitInfo | null> {
   // This runs in the user's repository with its config: not with a git too old for the safe attribute source.
   if (!(await gitHardened())) return null;
-  const prefix = await run(workdir, ['rev-parse', '--show-prefix']);
-  if (prefix === null) return null;
-  const raw = await run(workdir, ['status', '--porcelain=v1', '-z', '-b']);
-  if (raw === null) return null;
-  return parseStatus(raw, prefix.trim());
+  // Through the app's own git directory: the repository's config and info/attributes could name a filter that
+  // `status` would start (changes/git.ts, isolated).
+  return isolated(workdir, async (repo) => {
+    const raw = await run(repo.top, ['status', '--porcelain=v1', '-z', '--ignore-submodules=dirty'], repo.env);
+    return raw === null ? null : { ...parseStatus(raw, repo.prefix), branch: repo.branch };
+  }).catch(() => null);
 }
 
 /** Status of the repository around `workdir`, shared between concurrent requests for 2 s. `null` = not a git repo (or no git ≥ 2.41). */

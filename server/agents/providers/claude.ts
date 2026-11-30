@@ -5,7 +5,7 @@ import type { AgentAnswer, AgentQuestion, ChatStep, ProviderInfo } from '@shared
 import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, commandSummary, labelForTool, THINK_LABEL, truncate } from '../labels';
 import { AlwaysRules, chatIdOf, describeRule, ruleFor } from '../always';
-import { EDIT_TOOLS, hardenedCommand, SHELL_TOOLS, toolDecision, type ToolContext } from '../permissions';
+import { EDIT_TOOLS, hardenedCommand, isInsideDir, realPath, SHELL_TOOLS, toolDecision, toolPath, type ToolContext } from '../permissions';
 import { findExecutable, jsRunner, shimTarget } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
@@ -17,6 +17,7 @@ type SDKMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 
 const READONLY_DENIAL = 'Dieser Chat darf nur lesen. Erkläre stattdessen, was du ändern würdest.';
 const APP_DATA_DENIAL = 'Die Daten der App (Einstellungen, Rechte, Register) sind für Agenten gesperrt.';
+const READ_DIR_DENIAL = 'Dieser Ordner gehört einem anderen Agenten und ist dir nur zum Lesen freigegeben.';
 /** Project instructions (CLAUDE.md) the adapter reads itself, at most this many bytes. */
 const INSTRUCTIONS_MAX = 20 * 1024;
 
@@ -59,6 +60,11 @@ export class ClaudeProvider implements Provider {
     return cli && shimTarget(cli);
   }
 
+  /** The gate (toolDecision with `writeRoots`) lets the agent read `readDirs` and denies writing there. */
+  readOnlyDirs(): boolean {
+    return true;
+  }
+
   async info(): Promise<ProviderInfo> {
     const cli = this.cli();
     return {
@@ -93,7 +99,8 @@ export class ClaudeProvider implements Provider {
   private async drive(sdk: Sdk, turn: TurnInput, sink: TurnSink, abort: AbortController): Promise<string | undefined> {
     const cli = this.cli();
     if (!cli) return 'Claude Code CLI nicht gefunden';
-    const roots = [turn.cwd, ...(turn.addDirs ?? [])];
+    const writeRoots = [turn.cwd, ...(turn.addDirs ?? [])];
+    const roots = [...writeRoots, ...(turn.readDirs ?? [])];
     const stderr: string[] = [];
     // The SDK starts a `.js` target (npm install, Windows shim) with `node` from PATH, which the installed app does
     // not have: run it with this process's runtime instead (the SDK spawns `executable` as given).
@@ -103,7 +110,7 @@ export class ClaudeProvider implements Provider {
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
     const vaultRoot = this.vaultRoot ?? turn.env.TESSERA_VAULT ?? path.dirname(this.stateDir);
-    const pctx: ToolContext = { cwd: turn.cwd, roots, vaultRoot, appDir: this.stateDir };
+    const pctx: ToolContext = { cwd: turn.cwd, roots, writeRoots, vaultRoot, appDir: this.stateDir };
     // The shell keeps its folder between commands (the CLI names it with every tool call): relative paths and
     // patterns of a command are judged from there.
     let shellCwd = turn.cwd;
@@ -115,7 +122,14 @@ export class ClaudeProvider implements Provider {
       return command === input.command ? input : { ...input, command };
     };
     const chat = { path: turn.chatPath, id: turn.chatId ?? (await chatIdOf(vaultRoot, turn.chatPath)) };
-    const denial = () => ({ behavior: 'deny' as const, message: turn.permission === 'readonly' ? READONLY_DENIAL : APP_DATA_DENIAL });
+    const inReadDir = (name: string, input: Record<string, unknown>) => {
+      const target = toolPath(name, input, turn.cwd);
+      return !!target && (turn.readDirs ?? []).some((d) => isInsideDir(realPath(d), realPath(target)));
+    };
+    const denial = (name: string, input: Record<string, unknown>) => ({
+      behavior: 'deny' as const,
+      message: turn.permission === 'readonly' ? READONLY_DENIAL : inReadDir(name, input) ? READ_DIR_DENIAL : APP_DATA_DENIAL,
+    });
     const canUseTool = async (
       name: string,
       input: Record<string, unknown>,
@@ -123,7 +137,7 @@ export class ClaudeProvider implements Provider {
     ): Promise<PermissionResult> => {
       if (name === 'AskUserQuestion') return this.question(input, sink);
       const decision = await toolDecision(turn.permission, name, input, ctxFor(name));
-      if (decision === 'deny') return denial();
+      if (decision === 'deny') return denial(name, input);
       if (decision === 'allow' || (await this.rules.matches(chat, name, input, turn.cwd))) return { behavior: 'allow', updatedInput: safe(name, input) };
       const l = labelForTool(name, input, turn.cwd);
       // "Immer" must be what the card says: the rule is fixed before asking and named in the details.
@@ -153,7 +167,7 @@ export class ClaudeProvider implements Provider {
       if (name === 'AskUserQuestion') return {};
       if (typeof hookInput.cwd === 'string' && path.isAbsolute(hookInput.cwd)) shellCwd = hookInput.cwd;
       const decision = await toolDecision(turn.permission, name, input, ctxFor(name));
-      if (decision === 'deny') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial().message } };
+      if (decision === 'deny') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial(name, input).message } };
       if (decision === 'ask' && !(await this.rules.matches(chat, name, input, turn.cwd)))
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Die App fragt den Nutzer' } };
       // Nothing to ask, but the command must not run as written: canUseTool hands the CLI the safe form.

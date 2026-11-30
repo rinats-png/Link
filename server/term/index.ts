@@ -20,7 +20,7 @@ const isInside = (root: string, target: string) => {
 
 /**
  * Where a terminal may start. `folder` = vault folder → nearest linked working folder, else the vault folder.
- * `cwd` = absolute path, only a linked working folder, a worktree below `.tessera/worktrees`, or the vault.
+ * `cwd` = absolute path, only a linked working folder, a chat's own copy below `<appDir>/worktrees`, or the vault.
  */
 export async function resolveTermCwd(ctx: ServerContext, query: URLSearchParams): Promise<string> {
   const cwdParam = query.get('cwd');
@@ -30,20 +30,15 @@ export async function resolveTermCwd(ctx: ServerContext, query: URLSearchParams)
     const real = await fs.promises.realpath(cwdParam).catch(() => null);
     if (!real) throw new HttpError(404, 'Ordner nicht gefunden');
     const realVault = await fs.promises.realpath(ctx.config.root);
-    const worktreeRoots = [path.join(ctx.config.appDir, 'worktrees')];
     let allowed = false;
     for (const link of ctx.projects.list()) {
       const wd = await fs.promises.realpath(link.workdir).catch(() => null);
-      if (!wd) continue;
-      if (real === wd) allowed = true;
-      worktreeRoots.push(path.join(wd, '.tessera', 'worktrees'));
+      if (wd && real === wd) allowed = true;
     }
     if (real === realVault) allowed = true;
     if (!allowed && isInside(realVault, real) && !path.relative(realVault, real).split(path.sep).some((s) => s.startsWith('.'))) allowed = true;
-    for (const root of worktreeRoots) {
-      const rr = await fs.promises.realpath(root).catch(() => null);
-      if (rr && real !== rr && isInside(rr, real)) allowed = true;
-    }
+    const copies = await fs.promises.realpath(path.join(ctx.config.appDir, 'worktrees')).catch(() => null);
+    if (copies && real !== copies && isInside(copies, real)) allowed = true;
     if (!allowed) throw new HttpError(403, 'Dieser Ordner ist nicht freigegeben');
     return real;
   }

@@ -17,6 +17,11 @@ export interface TurnInput {
   systemAppend?: string;
   /** Extra absolute directories the agent may touch. */
   addDirs?: string[];
+  /**
+   * Extra absolute directories the agent may read but not change (a flow sender's folder). Only for providers whose
+   * `readOnlyDirs` says they can keep it so; for the others the runtime leaves them out and says so in the prompt.
+   */
+  readDirs?: string[];
   attachments?: Attachment[];
   /** Extra environment for the agent process (TESSERA_URL, …). */
   env: Record<string, string>;
@@ -54,6 +59,8 @@ export interface Provider {
   readonly id: string;
   /** true: `systemAppend` goes into the CLI's system prompt; false: the runtime prepends it to the prompt. */
   readonly systemPrompt: boolean;
+  /** True when the provider can hand the agent `readDirs` for reading only, in this permission mode. */
+  readOnlyDirs?(permission: PermissionMode): boolean;
   /** `fresh`: check again now (login, CLI) instead of answering from a cache. */
   info(opts?: { fresh?: boolean }): Promise<ProviderInfo>;
   run(turn: TurnInput, sink: TurnSink): TurnHandle;

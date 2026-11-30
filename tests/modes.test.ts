@@ -39,10 +39,14 @@ const counts = new Map<string, number>();
 const inputs: TurnInput[] = [];
 
 class ScriptProvider implements Provider {
-  readonly id = 'script';
+  readonly id: string = 'script';
   readonly systemPrompt = true;
+  /** Like Claude's gate: another agent's folder is given to read only. */
+  readOnlyDirs(): boolean {
+    return true;
+  }
   async info() {
-    return { id: 'script', name: 'Skript', available: true, models: [] };
+    return { id: this.id, name: 'Skript', available: true, models: [] };
   }
   run(turn: TurnInput, sink: TurnSink) {
     inputs.push(turn);
@@ -57,6 +61,12 @@ class ScriptProvider implements Provider {
     }, 5);
     return { stop: () => (clearTimeout(timer), sink.done()) };
   }
+}
+
+/** A provider that cannot keep an extra folder read-only (like Codex and Gemini): it gets none. */
+class BlindProvider extends ScriptProvider {
+  readonly id = 'blind';
+  readonly readOnlyDirs = undefined;
 }
 
 const offlineCodex: Provider = {
@@ -136,6 +146,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${await t.listen()}`;
   const rt = t.ctx.chats as ChatRuntime;
   rt.registerProvider(new ScriptProvider());
+  rt.registerProvider(new BlindProvider());
   rt.registerProvider(offlineCodex);
 });
 
@@ -474,9 +485,26 @@ describe('handoff with facts', () => {
     expect(msg.text).toContain('verlass dich nicht auf die Zusammenfassung');
     expect(msg.attachments?.map((a) => a.path).sort()).toEqual([ca.worktree!.path, cb.worktree!.path].sort());
     const input = await until(() => inputs.findLast((i) => i.chatPath === ref));
-    expect(input.addDirs?.sort()).toEqual([ca.worktree!.path, cb.worktree!.path].sort());
+    // The builders' copies are someone else's work: to read, not to change.
+    expect(input.readDirs?.sort()).toEqual([ca.worktree!.path, cb.worktree!.path].sort());
+    expect(input.addDirs).toEqual([]);
     for (const k of ['A', 'B']) scripts.delete(`${dir}/Erbauer ${k}.chat`);
     await fs.rm(repo, { recursive: true, force: true });
+  });
+  it('a provider that cannot keep a folder read-only gets no sender folder, and is told so', async () => {
+    const d = await folder();
+    const other = await tmpDir('tessera-modes-sender-');
+    const d2 = await folder();
+    await call('PUT', '/api/projects', { folder: d2, workdir: other });
+    const p = await chat(d, 'Blind');
+    await call('PATCH', '/api/chats/meta', { path: p, provider: 'blind' });
+    await t.ctx.chats.send(p, 'Prüfe das', { attachments: [{ path: other, name: 'sender', kind: 'folder' }] });
+    const input = await until(() => inputs.findLast((i) => i.chatPath === p));
+    expect(input.readDirs).toBeUndefined();
+    expect(input.addDirs ?? []).not.toContain(other);
+    expect(input.prompt).toContain(`Der vorherige Agent hat in ${other} gearbeitet; du kannst es nicht direkt öffnen.`);
+    expect(input.prompt).not.toContain(`(folder): ${other}`);
+    await fs.rm(other, { recursive: true, force: true });
   });
 });
 

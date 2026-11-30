@@ -592,10 +592,10 @@ export class ChatRuntime implements ChatService {
         failedStep('Kontext konnte nicht geladen werden', err);
       }
     }
-    const { prompt, systemAppend, addDirs, attachments } = await this.buildPrompt(run, chat, provider, extra);
+    const { prompt, systemAppend, addDirs, readDirs, attachments } = await this.buildPrompt(run, chat, provider, extra);
     // The app data (registers, devices, rights) must never lie inside a folder the agent works in.
     const appReal = await fs.realpath(this.ctx.config.appDir).catch(() => path.resolve(this.ctx.config.appDir));
-    for (const dir of [run.workdir, ...addDirs]) {
+    for (const dir of [run.workdir, ...addDirs, ...readDirs]) {
       const real = await fs.realpath(dir).catch(() => path.resolve(dir));
       if (isInsideDir(real, appReal)) throw new Error(`Der Ordner ${dir} enthält die App-Daten von Aether; darin kann kein Agent arbeiten.`);
     }
@@ -623,6 +623,7 @@ export class ChatRuntime implements ChatService {
       permission: chat.permission ?? 'edits',
       systemAppend,
       addDirs,
+      ...(readDirs.length ? { readDirs } : {}),
       attachments,
       chatPath: run.path,
       // From the register, not from the chat file: "Immer erlauben" rules are bound to it.
@@ -753,15 +754,26 @@ export class ChatRuntime implements ChatService {
     const role = chat.instructions?.trim() ? `## Rolle dieses Chats (Dauer-Anweisungen, gelten immer)\n${chat.instructions.trim()}` : '';
 
     const addDirs = new Set<string>();
+    const readDirs = new Set<string>();
     if (assistantMode && path.resolve(run.workdir) !== path.resolve(config.root)) addDirs.add(config.root);
     const attachments: (Attachment & { abs: string })[] = [];
+    const canRead = provider.readOnlyDirs?.(chat.permission ?? 'edits') ?? false;
     for (const a of run.opts.attachments ?? []) {
       // Vault attachments are resolved like every path from a client (no hidden name, no link out of the vault).
       const abs = a.vault ? await this.ctx.vault.abs(a.path) : path.resolve(a.path);
       const dir = a.kind === 'folder' ? abs : path.dirname(abs);
       if (!a.vault && !(a.kind === 'folder' && (await this.isWorkRoot(abs)))) throw new HttpError(400, `Anhang außerhalb der Vault: ${a.name}`);
       const rel = path.relative(run.workdir, dir);
-      if (rel.startsWith('..') || path.isAbsolute(rel)) addDirs.add(dir);
+      const outside = rel.startsWith('..') || path.isAbsolute(rel);
+      if (!a.vault && outside) {
+        // Another agent's folder (a flow sender's): to read, never to change. A provider that cannot keep it so
+        // does not get it at all.
+        if (!canRead) {
+          hidden.push(`Der vorherige Agent hat in ${abs} gearbeitet; du kannst es nicht direkt öffnen.`);
+          continue;
+        }
+        readDirs.add(dir);
+      } else if (outside) addDirs.add(dir);
       attachments.push({ ...a, abs });
     }
 
@@ -777,6 +789,7 @@ export class ChatRuntime implements ChatService {
       prompt,
       systemAppend,
       addDirs: [...addDirs],
+      readDirs: [...readDirs],
       attachments: attachments.map(({ abs, ...a }) => ({ ...a, path: abs, vault: false })) as Attachment[],
     };
   }

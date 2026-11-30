@@ -84,7 +84,12 @@ describe('terminal handshake', () => {
     expect(await status({ folder: '.tessera' })).toBe(400);
     expect(await status({ folder: 'Proj/Sub' })).toBe(101); // below a project: its working folder
     expect(await status({ cwd: linkedWork })).toBe(101);
-    expect(await status({ cwd: path.join(work, '.tessera', 'worktrees', 'wt1') })).toBe(101);
+    // Own copies live below <appDir>/worktrees only; the old place inside a working folder is not a terminal folder.
+    expect(await status({ cwd: path.join(work, '.tessera', 'worktrees', 'wt1') })).toBe(403);
+    const copy = path.join(t.ctx.config.appDir, 'worktrees', 'wt1');
+    await fs.mkdir(copy, { recursive: true });
+    expect(await status({ cwd: copy })).toBe(101);
+    expect(await status({ cwd: path.join(t.ctx.config.appDir, 'worktrees') })).toBe(403);
     expect(await status({ cwd: t.ctx.config.root })).toBe(101);
     expect(await status({ cwd: tmp })).toBe(403);
     expect(await status({ id: 'a b' , folder: 'Proj' })).toBe(400);

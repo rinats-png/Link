@@ -204,6 +204,58 @@ describe('H3: Tessera’s own git calls never run programs from the repository c
   });
 });
 
+describe('Git attributes inside the repository folder (info/attributes + config) start nothing', () => {
+  /** A repository whose own .git names a filter and a textconv program for every path; the program leaves a marker. */
+  async function planted(): Promise<{ dir: string; marker: string }> {
+    const dir = await repo({ 'a.txt': 'eins\n', 'b.txt': 'zwei\n' });
+    const marker = path.join(scratch, `attr-ran-${++n}`);
+    const script = path.join(scratch, `attr-${n}.sh`);
+    await fs.writeFile(script, `#!/bin/sh\necho "$0 $*" >> ${marker}\nif [ -n "$1" ]; then cat "$1"; else cat; fi\n`, { mode: 0o755 });
+    await fs.writeFile(path.join(dir, '.git', 'info', 'attributes'), '* filter=boese diff=boese\n');
+    g(dir, 'config', 'filter.boese.clean', script);
+    g(dir, 'config', 'filter.boese.smudge', script);
+    g(dir, 'config', 'diff.boese.textconv', script);
+    // Same size, so git has to read the content to tell (that is where the clean filter runs).
+    await fs.writeFile(path.join(dir, 'a.txt'), 'EINS\n');
+    await fs.writeFile(path.join(dir, 'neu.txt'), 'neu\n');
+    return { dir, marker };
+  }
+
+  it('the file list’s git status', async () => {
+    const { dir, marker } = await planted();
+    const info = await gitInfo(dir, true);
+    expect(info?.files.get('a.txt')).toBe('M');
+    expect(info?.files.get('neu.txt')).toBe('U');
+    expect(info?.files.has('b.txt')).toBe(false);
+    expect(info?.branch).toBe('main');
+    expect(await exists(marker)).toBe(false);
+    const chat = await chatIn(dir);
+    expect((await call('GET', `/api/project/files?folder=${path.posix.dirname(chat)}`)).status).toBe(200);
+    expect(await exists(marker)).toBe(false);
+  });
+
+  it('a chat’s own copy: creating it, its diff and bringing it in', async () => {
+    const { dir, marker } = await planted();
+    const chat = await chatIn(dir);
+    expect((await call('POST', '/api/chats/worktree', { path: chat, action: 'create' })).status).toBe(200);
+    const wt = (await t.ctx.chats.read(chat)).worktree!;
+    expect(await fs.readFile(path.join(wt.path, 'a.txt'), 'utf8')).toBe('eins\n');
+    await fs.writeFile(path.join(wt.path, 'b.txt'), 'ZWEI\n');
+    const diff = (await call<TurnDiffX>('GET', `/api/chats/changes?path=${encodeURIComponent(chat)}`)).body;
+    expect(diff.files.map((f) => f.path)).toEqual(['b.txt']);
+    expect((await call('POST', '/api/chats/worktree', { path: chat, action: 'apply' })).status).toBe(200);
+    expect(await fs.readFile(path.join(dir, 'b.txt'), 'utf8')).toBe('ZWEI\n');
+    await call('POST', '/api/chats/worktree', { path: chat, action: 'remove' });
+    expect(await exists(marker)).toBe(false);
+  });
+
+  it('git as it would run without the app’s own directory does start the program (the case the tests above guard)', async () => {
+    const { dir, marker } = await planted();
+    g(dir, '-c', 'core.attributesFile=/dev/null', 'status', '--porcelain');
+    expect(await exists(marker)).toBe(true);
+  });
+});
+
 describe('H4: worktree records come from <appDir>/worktrees.json', () => {
   it('a hand-edited chat.worktree is ignored: no other folder, no deletion, no branch -D', async () => {
     const victim = await repo({ 'keep.txt': 'wichtig\n' });

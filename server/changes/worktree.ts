@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Worktree, WorktreeApplyResult } from '@shared/types';
 import { HttpError } from '../errors';
-import { git, gitText, type GitOptions } from './git';
+import { git, gitText, isolated, type GitOptions } from './git';
 import type { Store } from './checkpoints';
 import { readJson, withLock, writeJson } from '../vault/fsutil';
 
@@ -136,7 +136,10 @@ export async function createWorktree(workdir: string, worktreesDir: string, chat
   const dir = path.join(worktreesDir, `${slug(path.basename(top))}-${short}-${tag}`);
   await fs.mkdir(worktreesDir, { recursive: true });
   try {
-    await run(top, ['worktree', 'add', '-q', '-b', branch, '--', dir, head], { timeout: 300_000 });
+    // The files are written through the app's own git directory: a checkout in the repository would run the smudge
+    // filters its config and info/attributes name (git.ts, isolated).
+    await run(top, ['worktree', 'add', '--no-checkout', '-q', '-b', branch, '--', dir, head], { timeout: 300_000 });
+    await isolated(dir, ({ env }) => run(dir, ['read-tree', '-u', '--reset', 'HEAD'], { env, timeout: 300_000 }));
   } catch (err) {
     throw new HttpError(500, `Die Kopie ließ sich nicht anlegen: ${(err as Error).message}`);
   }
@@ -164,14 +167,19 @@ async function rootOf(wt: Worktree): Promise<string> {
   }
 }
 
-/** Tree of everything in the copy right now (committed + uncommitted, respecting its ignore rules). */
+/**
+ * Tree of everything in the copy right now (committed + uncommitted, respecting its ignore rules). `add` reads the
+ * files through the app's own git directory, so no clean filter of the repository runs (git.ts, isolated).
+ */
 async function currentTree(root: string): Promise<string> {
   const index = path.join(os.tmpdir(), `tessera-wt-${crypto.randomBytes(6).toString('hex')}`);
-  const env = { GIT_INDEX_FILE: index };
   try {
-    await run(root, ['read-tree', 'HEAD'], { env });
-    await run(root, ['add', '-A', '--ignore-errors', '--', '.'], { env, ok: [0, 1], timeout: 300_000 });
-    return await text(root, ['write-tree'], { env });
+    return await isolated(root, async (repo) => {
+      const env = { ...repo.env, GIT_INDEX_FILE: index };
+      await run(root, ['read-tree', 'HEAD'], { env });
+      await run(root, ['add', '-A', '--ignore-errors', '--', '.'], { env, ok: [0, 1], timeout: 300_000 });
+      return await text(root, ['write-tree'], { env });
+    });
   } finally {
     await fs.rm(index, { force: true });
   }

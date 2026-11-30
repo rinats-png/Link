@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -129,9 +130,8 @@ describe('F1: the shell forms its words after removing quotes and backslashes', 
     'rg -n "TODO|FIXME" src',
     "find . -name '*.ts' -type f",
     'find src -name "*.t?"',
-    'git status --short',
     'git log --oneline --stat -3',
-    'git diff --stat HEAD~2 -- src',
+    'git diff --cached --stat HEAD~2 -- src',
     'git show HEAD:src/a.ts',
     'echo "fertig: 3 Dateien in /tmp erwähnt"',
     'echo "exit=$?"',
@@ -147,6 +147,41 @@ describe('F1: the shell forms its words after removing quotes and backslashes', 
     expect(classifyCommand('cat .en?')).toBe('sensitive');
     expect(classifyCommand('cat *.pem')).toBe('sensitive');
     expect(classifyCommand('cat .g*/config')).toBe('sensitive');
+  });
+});
+
+describe('git commands that read the working tree ask: a filter of the repository could run', () => {
+  it.each(['git status', 'git status --short', 'git diff', 'git diff HEAD~1', 'git diff --stat HEAD~2 -- src', 'git diff --no-index a b', 'git diff --cached --no-index a b', 'git diff --cach'])('%j asks (also readonly)', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('sensitive');
+    for (const mode of ['readonly', 'ask', 'edits'] as const) expect(commandDecision(mode, cmd, pctx())).toBe('ask');
+  });
+  it.each(['git diff --cached', 'git diff --staged HEAD -- src', 'git log -p -3', 'git show HEAD', 'git show HEAD:src/a.ts'])('%j stays a plain read', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('read');
+  });
+  it.each(['git log -p --submodule=diff', 'git show --submod=diff HEAD'])('%j is no read (a git inside the submodule)', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('other');
+  });
+
+  it('the hardened reading forms start no filter or textconv program of a planted repository', async () => {
+    const repo = path.join(dir, 'planted');
+    await fs.mkdir(repo);
+    const marker = path.join(dir, 'planted-ran');
+    const script = path.join(dir, 'planted.sh');
+    await fs.writeFile(script, `#!/bin/sh\necho "$0 $*" >> ${marker}\nif [ -n "$1" ]; then cat "$1"; else cat; fi\n`, { mode: 0o755 });
+    const sh = (cmd: string) => execSync(cmd, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@x' } });
+    sh('git init -q && echo eins > a.txt && git add a.txt && git commit -qm init && echo zwei > a.txt && git add a.txt && git commit -qm zwei && echo drei > a.txt && git add a.txt');
+    await fs.writeFile(path.join(repo, '.git', 'info', 'attributes'), '* filter=boese diff=boese\n');
+    sh(`git config filter.boese.clean ${script} && git config filter.boese.smudge ${script} && git config diff.boese.textconv ${script} && git config diff.external ${script}`);
+    await fs.writeFile(path.join(repo, 'a.txt'), 'VIER\n');
+    const here = { cwd: repo, roots: [repo] };
+    for (const cmd of ['git log -p', 'git show HEAD', 'git diff --cached', 'git diff --staged HEAD~1']) {
+      expect(classifyCommand(cmd, here)).toBe('read');
+      sh(hardenedCommand(cmd, here));
+    }
+    await expect(fs.access(marker)).rejects.toThrow();
+    // What the classification is for: the same switches do not keep status from starting the filter.
+    sh(hardenedCommand('git status', here));
+    await expect(fs.access(marker)).resolves.toBeUndefined();
   });
 });
 
@@ -191,7 +226,12 @@ describe('F2/N3/N5: files that carry authority, and protected folders as roots',
     const sshRoot = { cwd: ssh, roots: [ssh], vaultRoot: vault };
     expect(await toolDecision('readonly', 'Read', { file_path: path.join(ssh, 'known_hosts') }, sshRoot)).toBe('ask');
     expect(commandDecision('readonly', 'cat known_hosts', sshRoot)).toBe('ask');
-    expect(commandDecision('readonly', 'ls', sshRoot)).toBe('allow');
+    // The folder the shell stands in is read without being named.
+    for (const cmd of ["grep -r ''", 'rg ""', 'ls', 'find . -type f', 'wc -l -']) expect(commandDecision('readonly', cmd, sshRoot), cmd).toBe('ask');
+    expect(commandDecision('readonly', 'pwd', sshRoot)).toBe('allow');
+    // A shell that went elsewhere (cd, allowed once) does not take the roots with it.
+    expect(commandDecision('readonly', "grep -r ''", { cwd: dir, roots: [work] })).toBe('ask');
+    expect(commandDecision('readonly', "grep -r ''", pctx())).toBe('allow');
   });
 });
 

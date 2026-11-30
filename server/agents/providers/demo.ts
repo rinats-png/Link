@@ -30,6 +30,11 @@ export class DemoProvider implements Provider {
 
   constructor(private deps: DemoDeps) {}
 
+  /** The demo only reads outside its working folder. */
+  readOnlyDirs(): boolean {
+    return true;
+  }
+
   async info(): Promise<ProviderInfo> {
     return {
       id: 'demo',
@@ -146,7 +151,7 @@ export class DemoProvider implements Provider {
 
       const shell = /shell:\s*(.+)$/im.exec(turn.text)?.[1]?.trim();
       if (shell) {
-        const decision = commandDecision(turn.permission, shell, { cwd: turn.cwd, roots: [turn.cwd, ...(turn.addDirs ?? [])] });
+        const decision = commandDecision(turn.permission, shell, { cwd: turn.cwd, roots: [turn.cwd, ...(turn.addDirs ?? []), ...(turn.readDirs ?? [])] });
         let run = decision === 'allow';
         if (decision === 'ask') {
           const a = await sink.ask({ kind: 'permission', tool: 'Bash', summary: `Befehl ausführen: ${commandSummary(shell)}`, detail: shell });
