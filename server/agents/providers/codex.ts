@@ -22,9 +22,9 @@ const MODELS = [
 ];
 
 /**
- * Sandbox flags per Tessera permission (checked against `codex exec --help`, CLI 0.172.0).
+ * Sandbox flags per Aether permission (checked against `codex exec --help`, CLI 0.172.0).
  * `codex exec` never asks: requests to leave the sandbox are refused. `--approve-for-me` would hand those
- * requests to an automatic reviewer instead of the user, so Tessera does not use it.
+ * requests to an automatic reviewer instead of the user, so Aether does not use it.
  */
 export function codexPermissionArgs(permission: PermissionMode): string[] {
   switch (permission) {
@@ -101,7 +101,7 @@ export class CodexProvider implements Provider {
   private cached?: { at: number; info: Promise<ProviderInfo> };
 
   private cli(): string | undefined {
-    const own = process.env.TESSERA_CODEX_PATH;
+    const own = process.env.AETHER_CODEX_PATH;
     if (own) return existsSync(own) ? own : undefined;
     // Windows: npm's `codex.cmd` cannot be started without a shell; start the program it names.
     const found = findExecutable('codex');

@@ -6,7 +6,7 @@ Tokens: `web/src/styles/tokens.css`.
 ## Starten
 ```
 npm run dev        Server :4517 (tsx watch, Vault ./.vault-dev) + Vite :5173 (Proxy /api /ws /vault-raw)
-npm run build      Web nach dist/web       npm start   Server liefert dist/web aus (Vault: TESSERA_VAULT oder ~/Tessera Vault)
+npm run build      Web nach dist/web       npm start   Server liefert dist/web aus (Vault: AETHER_VAULT oder ~/Aether Vault)
 npm run typecheck  tsc Server + Web        npm test    vitest (tests/*.test.ts, temporäre Vaults)
 npm run e2e        tests/e2e/*.e2e.mjs (Node + globales playwright; baut und startet eine eigene Instanz)
 scripts/dev-instance.sh <name> <server-port> <vite-port>   eigene Instanz mit eigener Vault (paralleles Arbeiten)
@@ -15,7 +15,7 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 (`…/auth?token=…`, gilt einmal; danach steht die nächste im Terminal). App-Daten: siehe „App-Daten und Autorität“.
 
 ## Server (`server/`)
-`index.ts` baut mit `createTessera()` App und Kontext und registriert die Module. `ServerContext` (`context.ts`) =
+`index.ts` baut mit `createAether()` App und Kontext und registriert die Module. `ServerContext` (`context.ts`) =
 `{ config, vault, hub, projects, settings, bus, health, auth, chats, onClose, startFlow? }`. Fehler: `throw new HttpError(status, 'Text')` → `{ error }`.
 
 | Modul | Aufgabe | Routen |
@@ -49,7 +49,7 @@ Eingereihte Nachrichten überleben einen Neustart (`<appDir>/chat-queue.json`). 
 `vault.changed`, `vault.moved`, `vault.deleted`, `settings.changed`. Provider und Rechte: `docs/PROVIDERS.md`.
 „Immer erlauben“ je Chat (`<appDir>/permission-rules.json`, an die Register-Kennung des Chats gebunden): ansehen und
 zurücknehmen über `GET /api/chats/rules?path=` → `{ rules: [{ rule, text }] }` und `POST /api/chats/rules/remove { path, rule? }`
-(ohne `rule` alle; für Geräte gesperrt). Kommandozeile für Agenten: `bin/tessera-ctl.mjs help` (braucht `AETHER_TOKEN`,
+(ohne `rule` alle; für Geräte gesperrt). Kommandozeile für Agenten: `bin/aether-ctl.mjs help` (braucht `AETHER_TOKEN`,
 das jeder Agent für seinen Zug bekommt; siehe „Sicherheit“).
 
 ## Web (`web/src/`)
@@ -92,7 +92,7 @@ ineinander liegen (der Start bricht sonst ab); ein Arbeitsordner, der die App-Da
 | `worktrees.json`, `worktrees/` | eigene Kopien; die Ordner darunter sind Arbeitsordner von Agenten, die Dateien daneben nicht | `POST /api/chats/worktree`, Vorlagen |
 | `checkpoints/`, `flows/`, `chat-queue.json`, `activity.json` | Schattenkopien (Git-Ordner, mit denen der Server Git aufruft), Flow-Läufe, eingereihte Nachrichten samt Text und Optionen, „Weiter“-Liste | Laufzeit |
 
-In der Vault bleibt unter `<vault>/.tessera/` (`config.vaultDir`) nur, was Inhalt ist und nichts entscheidet: `trash/`
+In der Vault bleibt unter `<vault>/.aether/` (`config.vaultDir`) nur, was Inhalt ist und nichts entscheidet: `trash/`
 (Papierkorb; gleiches Laufwerk, damit Löschen ein Umbenennen bleibt), `order.json` (Reihenfolge im Baum), `card-data/`
 (Daten der Karten). Diese Dateien werden wie Eingaben gelesen (Pfade normalisiert, kaputtes JSON gesichert).
 
@@ -106,14 +106,16 @@ nicht selbst eingereiht hat, werden nie gesendet. Modell, Aufwand und Sitzungs-I
 **Flows laufen nur bestätigt.** Die Engine handelt (Weitergabe, Zeitplan, Kontext im Prompt, Karten-Senden) nur, solange
 der Flow in der Canvas-Datei der bestätigten Fassung gleicht (`flowDef`, `flows/model.ts`). `vault.writeFile(…, { trusted })`:
 Servercode schreibt im Auftrag des Nutzers (Vorgabe `true`); Routen geben weiter, ob das Fenster schreibt, und was ein Agent
-auslöst (`placeCard`, `tessera-ctl place`) oder ein Gerät schreibt, ist `false` und bestätigt nichts. Ein außerhalb der App
+auslöst (`placeCard`, `aether-ctl place`) oder ein Gerät schreibt, ist `false` und bestätigt nichts. Ein außerhalb der App
 geänderter Flow ruht mit Hinweis, bis der Nutzer ihn im Fenster startet.
 
-**Einmalige Übernahme** eines alten `<vault>/.tessera` (`server/vault/appdata.ts`): übernommen werden Einstellungen ohne
+**Umbenennung des Arbeitsnamens:** Liegt in einer Vault noch `.tessera` und kein `.aether`, benennt der Server den Ordner beim Start einmal um (`renameLegacyVaultDir`, vor allem anderen); existieren beide, bleibt alles, wie es ist, und das Protokoll sagt es.
+
+**Einmalige Übernahme** eines alten `<vault>/.aether` (`server/vault/appdata.ts`, liest nach der Umbenennung den neuen Namen): übernommen werden Einstellungen ohne
 Editor-Befehl und ohne die Vorgabe „Alles erlaubt“ sowie Projekt-Verknüpfungen mit vorhandenem Ordner (im Hinweis
 aufgezählt). Verworfen, weil sie Rechte tragen und ein Agent sie dort hätte schreiben können: Geräte und der Schalter des
 Fernzugriffs, „Immer erlauben“-Regeln, Zeitpläne, Flow-Läufe, die Zuordnung eigener Kopien, Warteschlangen-Optionen,
-Schattenkopien, Skills. Die alten Dateien wandern nach `.tessera/alt-<Datum>/`; ein Hinweis (eine Woche lang bei jedem
+Schattenkopien, Skills. Die alten Dateien wandern nach `.aether/alt-<Datum>/`; ein Hinweis (eine Woche lang bei jedem
 Start) sagt, was fehlt.
 
 ## Sicherheit
@@ -128,7 +130,7 @@ Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
   einmal gültig, leitet auf `/` um; dieselbe Adresse mit `127.0.0.1` geht weiter, dann ohne diese Trennung). Ohne Cookie: 401
   `{ login: true }`, die Oberfläche geht dann auf `/auth`. Wer den Server als Kindprozess mit IPC-Kanal startet
   (E2E-Harness, Hülle), bekommt das Cookie über den Kanal; im selben Prozess: `ctx.auth.windowCookie()`.
-- **Agent**: je Zug ein eigenes Token (`AETHER_TOKEN`, neben `TESSERA_URL`) für `tessera-ctl`. Es erreicht nur
+- **Agent**: je Zug ein eigenes Token (`AETHER_TOKEN`, neben `AETHER_URL`) für `aether-ctl`. Es erreicht nur
   `activity`, `vault/tree`, `vault/file` (nur Canvases), `chats/get|send|stop`, `vault/create` (nur Chats), `chats/meta`
   (nur für eben selbst angelegte Chats: KI, Modell, Rechte), `canvas/place`, `flows/start` — und nichts, was mehr darf als
   der eigene Chat: kein Chat und kein Flow mit höheren Rechten, kein Chat im Rahmen eines Flows, kein Terminal, keine
@@ -141,7 +143,7 @@ Routen fragen `callerOf(req)` (`window` | `device` | `agent` | `ticket`). Der Ha
 Dazu wie bisher: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite an (Host, Origin,
 Sec-Fetch-Site). App-Seiten und `/api` tragen `APP_CSP` (`frame-ancestors 'none'`, Medien nur von der eigenen Adresse, keine
 Plugins, Formulare nur an die eigene Adresse; dieselbe Zeile in `vite.config.ts`), `/vault-raw/*.html` die Karten-CSP ohne
-Netz. Karten senden nie selbst: `tessera.send`/`fill` warten auf einen Klick des Nutzers. Anfragekörper werden nicht
+Netz. Karten senden nie selbst: `aether.send`/`fill` warten auf einen Klick des Nutzers. Anfragekörper werden nicht
 entpackt (`inflate: false`); die offene Kopplungsroute liest höchstens 1 KiB.
 
 ## Konventionen

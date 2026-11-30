@@ -71,7 +71,7 @@
 <script>
 (function () {
   'use strict';
-  // Bridge to Tessera: requests carry a requestId, answers come back with the same id.
+  // Bridge to Aether: requests carry a requestId, answers come back with the same id.
   var DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   var DEFAULTS = ['Bewegung', 'Lesen', 'Wasser trinken', 'Früh schlafen'];
   var LIGHT = { '--bg': '#fbfcfc', '--fg': '#17222a', '--muted': '#3c4c56', '--line': 'rgba(20, 40, 50, 0.1)', '--accent-2': '#2a8069' };
@@ -161,11 +161,11 @@
       if (window.parent === window || event.source !== window.parent) return;
       var msg = event.data;
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'tessera.data.result' && waiting[msg.requestId]) {
+      if (msg.type === 'aether.data.result' && waiting[msg.requestId]) {
         var done = waiting[msg.requestId];
         delete waiting[msg.requestId];
         done(msg);
-      } else if (msg.type === 'tessera.theme') {
+      } else if (msg.type === 'aether.theme') {
         applyTheme(msg);
       }
     } catch (e) {
@@ -176,7 +176,7 @@
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
-      ask({ type: 'tessera.data.set', data: state }).then(function (reply) {
+      ask({ type: 'aether.data.set', data: state }).then(function (reply) {
         setStatus(reply && reply.ok ? 'Gespeichert' : 'Nur in dieser Ansicht');
       });
     }, 250);
@@ -256,7 +256,7 @@
     document.getElementById('week').textContent = weekLabel();
     state = fresh();
     render();
-    ask({ type: 'tessera.data.get' }).then(function (reply) {
+    ask({ type: 'aether.data.get' }).then(function (reply) {
       try {
         if (reply && reply.ok) {
           state = normalize(reply.data);

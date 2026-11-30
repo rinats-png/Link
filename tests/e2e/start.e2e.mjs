@@ -101,7 +101,7 @@ await scenario('start', async ({ app, browser, step }) => {
   await ask.getByRole('textbox').fill('Mein Projekt');
   await ask.getByRole('button', { name: 'Weiter' }).click();
   const link = page.getByRole('dialog', { name: 'Arbeitsordner verknüpfen' });
-  const dir = await tempDir('tessera-start-');
+  const dir = await tempDir('aether-start-');
   const line = link.getByRole('textbox', { name: 'Pfad des Arbeitsordners' });
   await line.fill(dir);
   await line.press('Enter');
@@ -112,7 +112,7 @@ await scenario('start', async ({ app, browser, step }) => {
   await steps.waitFor({ state: 'detached' });
 
   step('Weggeklickt bleibt weg (localStorage)');
-  await page.evaluate(() => localStorage.setItem('tessera.firstSteps', JSON.stringify({ done: [], hidden: false })));
+  await page.evaluate(() => localStorage.setItem('aether.firstSteps', JSON.stringify({ done: [], hidden: false })));
   await page.reload();
   await steps.waitFor();
   await steps.getByRole('button', { name: 'Erste Schritte ausblenden' }).click();

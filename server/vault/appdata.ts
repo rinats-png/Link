@@ -7,20 +7,46 @@ import { exists, renameRetrying, writeJson } from './fsutil';
 
 
 /**
- * One-time takeover of an old `<vault>/.tessera` folder. Until this version everything the app knew lived there,
+ * One-time takeover of an old app-state folder (`<vault>/.aether`, `.tessera` before the rename, see `renameLegacyVaultDir`). Until this version everything the app knew lived there,
  * inside the folder agents write to. Nothing in it can be told apart from something an agent wrote, so only what
  * cannot widen rights is taken over; everything that carries authority is dropped and the user is told.
  *
  *  taken over   settings without `editor` (starts a program) and without a default of "Alles erlaubt";
  *               project links whose working folder still exists (listed in the notice, to be checked)
- *  stays        trash, order, card data — content of the vault, still read from `<vault>/.tessera`
+ *  stays        trash, order, card data — content of the vault, still read from `<vault>/.aether`
  *  dropped      paired devices and the remote switch, "Immer erlauben" rules, schedules, flow runs, own copies,
- *               queued-message options, shadow copies, skills. The files are moved to `.tessera/alt-<date>/`.
+ *               queued-message options, shadow copies, skills. The files are moved to `.aether/alt-<date>/`.
  */
+
+/** Hidden vault folder under the product's working name; renamed to `.aether` once. This is the one place the old name lives on. */
+const LEGACY_DIR_NAME = '.tessera';
+
+/**
+ * A vault that still has `.tessera` (trash, order, card data) and no `.aether` gets it renamed, once and atomically.
+ * If both exist nothing is touched: overwriting could lose either side, so the user is told in the log.
+ * Runs before anything else reads `config.vaultDir`, so the takeover below sees the renamed folder.
+ */
+export async function renameLegacyVaultDir(config: Config): Promise<'renamed' | 'both' | 'none'> {
+  const from = path.join(config.root, LEGACY_DIR_NAME);
+  const isDir = async (p: string) => (await fs.lstat(p).catch(() => null))?.isDirectory() ?? false;
+  if (!(await isDir(from))) return 'none';
+  if (await fs.lstat(config.vaultDir).then(() => true, () => false)) {
+    console.warn(`[aether] ${from} und ${config.vaultDir} existieren beide; nichts wurde umbenannt. Den alten Ordner bei Bedarf von Hand zusammenführen.`);
+    return 'both';
+  }
+  try {
+    await renameRetrying(from, config.vaultDir);
+  } catch (err) {
+    console.error(`[aether] ${from} konnte nicht nach ${config.vaultDir} umbenannt werden:`, err);
+    return 'none';
+  }
+  console.log(`[aether] ${from} wurde nach ${config.vaultDir} umbenannt.`);
+  return 'renamed';
+}
 
 const MARKER = 'migrated.json';
 const NOTICE_DAYS = 7;
-/** What stays in `<vault>/.tessera`. */
+/** What stays in `<vault>/.aether`. */
 export const VAULT_CONTENT = ['trash', 'order.json', 'card-data'];
 
 const KEEP_SETTINGS: (keyof Settings)[] = ['theme', 'accent', 'palette', 'notifications', 'defaultProvider', 'defaultModel', 'routing', 'maxConcurrentAgents'];

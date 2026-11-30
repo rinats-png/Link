@@ -10,7 +10,7 @@ export { readCookie };
  * rules can be tested with a made-up `remoteAddress`. Wiring: ./index.ts.
  */
 
-export const COOKIE = 'tessera_device';
+export const COOKIE = 'aether_device';
 export const MAX_DEVICES = 8;
 export const CODE_TTL_MS = 10 * 60_000;
 export const DEVICE_TTL_MS = 30 * 24 * 3600_000;
@@ -133,7 +133,7 @@ interface RemoteFile {
   devices: DeviceRecord[];
 }
 
-/** `<vault>/.tessera/remote.json`: switched on or off, and the paired devices (hashes only). */
+/** `<vault>/.aether/remote.json`: switched on or off, and the paired devices (hashes only). */
 export class DeviceStore {
   enabled = false;
   private devices: DeviceRecord[] = [];
@@ -262,8 +262,11 @@ export const isChatName = (p: unknown): boolean => typeof p === 'string' && /\.c
 function isPublic(method: string, p: string): boolean {
   if (method === 'POST' && p === '/api/remote/pair') return true;
   if (method !== 'GET' && method !== 'HEAD') return false;
-  return p === '/pair' || p === '/manifest.webmanifest' || p === '/icon.svg';
+  return p === '/pair' || p === '/manifest.webmanifest' || PUBLIC_ICONS.test(p);
 }
+
+/** The app's symbols from `web/public/` (tab icon, home-screen icons): an unpaired phone may load them, nothing else. */
+const PUBLIC_ICONS = /^\/(icon\.svg|favicon\.svg|favicon\.ico|apple-touch-icon\.png|icon-(192|512)\.png|icon-maskable-\d+\.png)$/;
 
 /** What a paired device may not do, however paired it is. See docs/REMOTE.md. */
 export function deviceForbidden(method: string, url: string): string | null {

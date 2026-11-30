@@ -212,7 +212,7 @@ export const MapHud = memo(function MapHud({ onFit, onZoom100, onZoomStep, setVi
   const size = useStore(canvas.store, (s) => s.size);
   const [open, setOpen] = useState(() => {
     try {
-      return localStorage.getItem('tessera.canvas.minimap') !== '0';
+      return localStorage.getItem('aether.canvas.minimap') !== '0';
     } catch {
       return true;
     }
@@ -248,7 +248,7 @@ export const MapHud = memo(function MapHud({ onFit, onZoom100, onZoomStep, setVi
   const toggle = () => {
     setOpen(!open);
     try {
-      localStorage.setItem('tessera.canvas.minimap', open ? '0' : '1');
+      localStorage.setItem('aether.canvas.minimap', open ? '0' : '1');
     } catch {}
   };
 

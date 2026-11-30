@@ -51,7 +51,7 @@ RES="$APP/resources"
 UNPACKED="$RES/app.asar.unpacked"
 check "Aether.exe ist PE32+ x86-64 (GUI)" bash -c "file -b '$APP/Aether.exe' | grep -q 'PE32+ executable (GUI) x86-64'"
 check "app.asar vorhanden" test -f "$RES/app.asar"
-for p in dist/server/index.mjs dist/electron/server-host.mjs dist/web/index.html seed/Willkommen.md bin/tessera-ctl.mjs package.json; do
+for p in dist/server/index.mjs dist/electron/server-host.mjs dist/web/index.html seed/Willkommen.md bin/aether-ctl.mjs package.json; do
   check "$p entpackt vorhanden" test -f "$UNPACKED/$p"
 done
 check "kein Update-Server konfiguriert (app-update.yml fehlt)" test ! -e "$RES/app-update.yml"

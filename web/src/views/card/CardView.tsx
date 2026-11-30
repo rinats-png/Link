@@ -61,7 +61,7 @@ export function CardView({ path, mode, active }: ViewProps) {
     if (!win) return;
     const tokens = readTokens();
     // The effective accent: the colour world's own unless the user picked one.
-    const msg: CardResponse & { tokens: CardTokens } = { type: 'tessera.theme', theme: resolvedTheme(settings), accent: tokens.accent, tokens };
+    const msg: CardResponse & { tokens: CardTokens } = { type: 'aether.theme', theme: resolvedTheme(settings), accent: tokens.accent, tokens };
     win.postMessage(msg, '*');
   }, [settings]);
 
@@ -85,21 +85,21 @@ export function CardView({ path, mode, active }: ViewProps) {
       if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
       const requestId = typeof m.requestId === 'string' ? m.requestId : undefined;
       const answer = (ok: boolean, extra: { data?: unknown; error?: string } = {}) => {
-        if (requestId) reply({ type: 'tessera.data.result', requestId, ok, ...extra });
+        if (requestId) reply({ type: 'aether.data.result', requestId, ok, ...extra });
       };
       try {
-        if (m.type === 'tessera.data.get') {
+        if (m.type === 'aether.data.get') {
           answer(true, { data: (await api.cards.getData(path)).data });
-        } else if (m.type === 'tessera.data.set') {
+        } else if (m.type === 'aether.data.set') {
           await api.cards.setData(path, m.data ?? null);
           answer(true);
-        } else if ((m.type === 'tessera.send' || m.type === 'tessera.fill') && typeof m.text === 'string') {
+        } else if ((m.type === 'aether.send' || m.type === 'aether.fill') && typeof m.text === 'string') {
           // Neither sends by itself: sending is the user's click on the toast (see deliverFromCard).
           const now = Date.now();
           if (now - lastSend.current < SEND_COOLDOWN_MS) return answer(false, { error: 'Zu viele Anfragen' });
           lastSend.current = now;
-          answer(await deliverFromCard(path, m.text.slice(0, 20_000), m.type === 'tessera.send'));
-        } else if (m.type === 'tessera.ready') {
+          answer(await deliverFromCard(path, m.text.slice(0, 20_000), m.type === 'aether.send'));
+        } else if (m.type === 'aether.ready') {
           postTheme();
         }
       } catch (err) {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import type { ChatFile, VaultEntry } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import type { ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import type { TurnDiffX } from '../server/changes';
@@ -37,7 +37,7 @@ class ScriptProvider implements Provider {
   }
 }
 
-let t: Tessera;
+let t: Aether;
 let base: string;
 let root: string;
 let scratch: string;
@@ -108,9 +108,9 @@ const rawGet = (headers: Record<string, string>) =>
 const exists = (p: string) => fs.lstat(p).then(() => true, () => false);
 
 beforeAll(async () => {
-  scratch = await tmpDir('tessera-sec-');
+  scratch = await tmpDir('aether-sec-');
   root = path.join(scratch, 'Vault');
-  t = await createTessera({ root, port: 0, dev: true, watch: false });
+  t = await createAether({ root, port: 0, dev: true, watch: false });
   (t.ctx.chats as ChatRuntime).registerProvider(new ScriptProvider());
   base = `http://127.0.0.1:${await t.listen()}`;
 });
@@ -182,7 +182,7 @@ describe('M4: .git in any letter case', () => {
   });
 });
 
-describe('H3: Tessera’s own git calls never run programs from the repository config', () => {
+describe('H3: Aether’s own git calls never run programs from the repository config', () => {
   it('core.fsmonitor, filters and hooks of a planted .git/config do not run on GET /api/project/files', async () => {
     const dir = await repo({ 'a.txt': 'a\n', '.gitattributes': '* filter=evil\n' });
     const marker = path.join(scratch, 'fsmonitor-ran');
@@ -280,11 +280,11 @@ describe('H4: worktree records come from <appDir>/worktrees.json', () => {
     const victim = await repo({ 'keep.txt': 'x' });
     const wtDir = path.join(t.ctx.config.appDir, 'worktrees');
     await fs.mkdir(wtDir, { recursive: true });
-    expect(await validWorktree({ path: victim, branch: 'tessera/x', repo: victim }, wtDir)).toBeNull();
-    expect(await validWorktree({ path: path.join(wtDir, '..', '..'), branch: 'tessera/x', repo: victim }, wtDir)).toBeNull();
+    expect(await validWorktree({ path: victim, branch: 'aether/x', repo: victim }, wtDir)).toBeNull();
+    expect(await validWorktree({ path: path.join(wtDir, '..', '..'), branch: 'aether/x', repo: victim }, wtDir)).toBeNull();
     await expect(removeWorktree({ path: victim, branch: '--force', repo: victim }, wtDir)).rejects.toThrow();
     // Not a worktree and not below worktreesDir: the fallback rm never runs.
-    await removeWorktree({ path: victim, branch: 'tessera/x', repo: victim }, wtDir).catch(() => {});
+    await removeWorktree({ path: victim, branch: 'aether/x', repo: victim }, wtDir).catch(() => {});
     expect(await exists(path.join(victim, 'keep.txt'))).toBe(true);
   });
 
@@ -294,7 +294,7 @@ describe('H4: worktree records come from <appDir>/worktrees.json', () => {
     expect((await call('POST', '/api/chats/worktree', { path: chat, action: 'create' })).status).toBe(200);
     const id = (await t.ctx.chats.read(chat)).id;
     const rec = JSON.parse(await fs.readFile(path.join(t.ctx.config.appDir, 'worktrees.json'), 'utf8'));
-    expect(rec[id].branch).toMatch(/^tessera\//);
+    expect(rec[id].branch).toMatch(/^aether\//);
     expect(await t.ctx.chats.workdirFor(chat)).toBe(rec[id].path);
     expect((await call('POST', '/api/chats/worktree', { path: chat, action: 'remove' })).status).toBe(200);
     expect(JSON.parse(await fs.readFile(path.join(t.ctx.config.appDir, 'worktrees.json'), 'utf8'))[id]).toBeUndefined();

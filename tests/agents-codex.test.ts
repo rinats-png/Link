@@ -78,12 +78,12 @@ beforeAll(async () => {
   cfgFile = path.join(dir, 'fake.json');
   argvFile = path.join(dir, 'argv.json');
   await fs.writeFile(bin, FAKE, { mode: 0o755 });
-  process.env.TESSERA_CODEX_PATH = bin;
+  process.env.AETHER_CODEX_PATH = bin;
   process.env.FAKE_CODEX = cfgFile;
 });
 
 afterAll(async () => {
-  delete process.env.TESSERA_CODEX_PATH;
+  delete process.env.AETHER_CODEX_PATH;
   delete process.env.FAKE_CODEX;
   await fs.rm(dir, { recursive: true, force: true });
 });
@@ -202,11 +202,11 @@ describe('codex command line (checked against `codex exec --help` 0.172.0)', () 
 
 describe('codex availability', () => {
   it('tells "not found", "not logged in" and "ready" apart; caches, but asks fresh on request', async () => {
-    const saved = process.env.TESSERA_CODEX_PATH;
-    process.env.TESSERA_CODEX_PATH = path.join(dir, 'fehlt');
+    const saved = process.env.AETHER_CODEX_PATH;
+    process.env.AETHER_CODEX_PATH = path.join(dir, 'fehlt');
     const missing = await new CodexProvider().info();
     expect(missing).toMatchObject({ available: false, hint: expect.stringContaining('nicht gefunden') });
-    process.env.TESSERA_CODEX_PATH = saved;
+    process.env.AETHER_CODEX_PATH = saved;
 
     await script({ login: 'out' });
     const p = new CodexProvider();

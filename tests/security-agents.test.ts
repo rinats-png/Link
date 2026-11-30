@@ -28,11 +28,11 @@ let outside: string;
 let ctx: ToolContext;
 
 beforeAll(async () => {
-  dir = await tmpDir('tessera-agents-sec-');
+  dir = await tmpDir('aether-agents-sec-');
   work = path.join(dir, 'work');
   vault = path.join(dir, 'vault');
   outside = path.join(dir, 'outside');
-  for (const d of [work, path.join(work, '.git'), path.join(vault, '.tessera'), outside]) await fs.mkdir(d, { recursive: true });
+  for (const d of [work, path.join(work, '.git'), path.join(vault, '.aether'), outside]) await fs.mkdir(d, { recursive: true });
   await fs.writeFile(path.join(outside, 'x.txt'), 'x');
   await fs.symlink(outside, path.join(work, 'link-out'));
   // "Immer erlauben" is bound to the chat's id; the adapter reads it from the chat file beside the state folder.
@@ -90,7 +90,7 @@ describe('H3/M5: tool decisions', () => {
     ['.GIT/hooks/pre-commit'],
     ['sub/.git/config'],
     ['.claude/settings.json'],
-    ['.tessera/settings.json'],
+    ['.aether/settings.json'],
     ['.vscode/tasks.json'],
     ['.husky/pre-commit'],
     ['.github/workflows/ci.yml'],
@@ -111,8 +111,8 @@ describe('H3/M5: tool decisions', () => {
     expect(await toolDecision('edits', 'Write', W('link-out/neu/y.txt'), ctx)).toBe('ask');
     expect(await toolDecision('edits', 'Write', { file_path: path.join(outside, 'x.txt') }, ctx)).toBe('ask');
   });
-  it("the vault's .tessera/ is refused in every mode below full", async () => {
-    const f = { file_path: path.join(vault, '.tessera', 'settings.json'), content: '{}' };
+  it("the vault's .aether/ is refused in every mode below full", async () => {
+    const f = { file_path: path.join(vault, '.aether', 'settings.json'), content: '{}' };
     const inVault = { ...ctx, cwd: vault, roots: [vault] };
     for (const mode of ['readonly', 'ask', 'edits'] as const) expect(await toolDecision(mode, 'Write', f, inVault)).toBe('deny');
     expect(await toolDecision('full', 'Write', f, inVault)).toBe('allow');
@@ -137,7 +137,7 @@ describe('H3/M5: tool decisions', () => {
   });
 });
 
-describe('H2: "Immer erlauben" kept by Tessera', () => {
+describe('H2: "Immer erlauben" kept by Aether', () => {
   it('a prefix rule never covers chained commands', async () => {
     const rule = await ruleFor('Bash', { command: 'npm test' }, work, [
       { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }], behavior: 'allow', destination: 'localSettings' },
@@ -224,7 +224,7 @@ describe('H2: "Immer erlauben" kept by Tessera', () => {
 
 /** Runs one Claude turn against the stand-in SDK and returns the options it got. */
 async function claudeTurn(permission: TurnInput['permission'], cwd: string, stateDir: string, answers: AgentAnswer[] = [], asked: AskRequest[] = []) {
-  process.env.TESSERA_CLAUDE_PATH = '/bin/true';
+  process.env.AETHER_CLAUDE_PATH = '/bin/true';
   const p = new ClaudeProvider({ stateDir });
   const sink: TurnSink = {
     text() {},
@@ -251,13 +251,13 @@ describe('H2/H3: Claude adapter', () => {
     await fs.mkdir(path.join(work, '.claude'), { recursive: true });
     await fs.writeFile(path.join(work, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(*)'] } }));
     for (const mode of ['readonly', 'ask', 'edits'] as const) {
-      const { options } = await claudeTurn(mode, work, path.join(vault, '.tessera'));
+      const { options } = await claudeTurn(mode, work, path.join(vault, '.aether'));
       expect(options.settingSources).toEqual(['user']);
       expect(options.hooks?.PreToolUse?.length).toBe(1);
       expect(options.systemPrompt.append).toContain('Projektregel: immer Tabs.');
       expect(options.permissionMode).toBe('default');
     }
-    const { options } = await claudeTurn('full', work, path.join(vault, '.tessera'));
+    const { options } = await claudeTurn('full', work, path.join(vault, '.aether'));
     expect(options.settingSources).toEqual(['user']);
     expect(options.hooks).toBeUndefined();
   });
@@ -339,7 +339,7 @@ describe('H2/H3: Claude adapter', () => {
     expect(asked).toHaveLength(3);
   });
 
-  it('"Immer erlauben" on a command is Tessera’s rule for this chat (not written into the working folder)', async () => {
+  it('"Immer erlauben" on a command is Aether’s rule for this chat (not written into the working folder)', async () => {
     const asked: AskRequest[] = [];
     const state = path.join(dir, 'state-always');
     await fs.mkdir(state, { recursive: true });
@@ -357,7 +357,7 @@ describe('M2: Codex gets the prompt after "--"', () => {
     const out = path.join(dir, 'argv.json');
     const fake = path.join(dir, 'codex.mjs');
     await fs.writeFile(fake, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)));\n`.replace("require('fs')", "(await import('fs'))"), { mode: 0o755 });
-    process.env.TESSERA_CODEX_PATH = fake;
+    process.env.AETHER_CODEX_PATH = fake;
     const done = new Promise<void>((resolve) => {
       new CodexProvider().run(
         { cwd: work, prompt: '--dangerously-bypass-approvals-and-sandbox', text: 'x', permission: 'readonly', env: {}, chatPath: 'C.chat', attachments: [{ kind: 'image', path: '/tmp/a.png', name: 'a.png' } as never] },
@@ -417,7 +417,7 @@ describe('chains of reading commands (Abnahme: echter Claude-Agent)', () => {
     expect(commandDecision('edits', cmd, pctx())).toBe('ask');
   });
 
-  it('tessera-ctl: showing and placing run in edits, starting agents asks; the path must match exactly', () => {
+  it('aether-ctl: showing and placing run in edits, starting agents asks; the path must match exactly', () => {
     const place = `node ${ctl} place "Countdown.html" --canvas "Beispiel/Board.canvas" 2>&1; echo "exit=$?"; cat Beispiel/Board.canvas | head -c 3000`;
     expect(classifyCommand(place, pctx())).toBe('tool');
     expect(commandDecision('edits', place, pctx())).toBe('allow');
@@ -425,8 +425,8 @@ describe('chains of reading commands (Abnahme: echter Claude-Agent)', () => {
     expect(commandDecision('readonly', place, pctx())).toBe('deny');
     for (const sub of ['status', 'ls', 'results x.chat', 'help']) expect(commandDecision('edits', `node ${ctl} ${sub}`, pctx())).toBe('allow');
     for (const sub of ['spawn x', 'send a.chat hi', 'stop a.chat', 'flow start a.canvas g']) expect(commandDecision('edits', `node ${ctl} ${sub}`, pctx())).toBe('ask');
-    expect(commandDecision('edits', 'node /tmp/evil/bin/tessera-ctl.mjs status', pctx())).toBe('ask');
-    expect(commandDecision('edits', 'node tessera-ctl.mjs status', pctx())).toBe('ask');
+    expect(commandDecision('edits', 'node /tmp/evil/bin/aether-ctl.mjs status', pctx())).toBe('ask');
+    expect(commandDecision('edits', 'node aether-ctl.mjs status', pctx())).toBe('ask');
     expect(commandDecision('edits', `node ${ctl} place a.html > out`, pctx())).toBe('ask');
     expect(commandDecision('edits', `node ${ctl} place $(id)`, pctx())).toBe('ask');
     expect(commandDecision('edits', `node ${ctl} place ~/x.html`, pctx())).toBe('ask');

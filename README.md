@@ -1,12 +1,12 @@
-# Tessera
+# Aether
 
 Ein ruhiger Arbeitsplatz für mehrere KI-Coding-Agenten. Claude Code, Codex und ein eingebauter Demo-Agent
 arbeiten nebeneinander auf einer endlosen Canvas, und alles, was entsteht — Chats, Notizen, Canvases, Karten —
 liegt als normale Datei in einem Ordner auf deinem Rechner.
 
-Tessera ist ein eigenständiger Nachbau der Idee hinter [Morphy](https://www.appmorphy.com): eigener Code, eigener
+Aether ist ein eigenständiger Nachbau der Idee hinter [Morphy](https://www.appmorphy.com): eigener Code, eigener
 Name, eigenes Design, gebaut nur anhand der öffentlichen Website und Docs. Was das Vorbild kann, wo es Schwächen hat
-und was Tessera anders macht, steht in [`docs/ANALYSE.md`](docs/ANALYSE.md). Wie das Projekt entstanden ist und was
+und was Aether anders macht, steht in [`docs/ANALYSE.md`](docs/ANALYSE.md). Wie das Projekt entstanden ist und was
 wie geprüft wurde, steht in [`docs/BERICHT.md`](docs/BERICHT.md).
 
 ![Board mit Notiz, Karten und zwei Chats](docs/screenshots/01-board.jpg)
@@ -23,7 +23,7 @@ npm start          # http://localhost:4517
 ```
 
 Entwicklung: `npm run dev` (Server auf 4517, Oberfläche auf http://localhost:5173).
-Die Vault liegt unter `~/Tessera Vault` oder dort, wohin `TESSERA_VAULT` zeigt. Beim ersten Start wird sie mit
+Die Vault liegt unter `~/Aether Vault` oder dort, wohin `AETHER_VAULT` zeigt. Beim ersten Start wird sie mit
 einem kleinen Beispiel gefüllt.
 
 ## Die ersten zehn Minuten
@@ -46,7 +46,7 @@ einem kleinen Beispiel gefüllt.
 | Vault | Ein Ordner. `.chat`, `.md`, `.canvas` (JSON Canvas, in Obsidian lesbar), `.html`-Karten, `.focus`, `.url`. Umbenennen im Dateisystem zieht die App nach; Gelöschtes bleibt 3 Tage im Papierkorb. |
 | Canvas | Schwenken, Zoomen, Minimap, Auswahl, Einrasten, Rahmen, Pfeile, Rückgängig, Bilder, Web-Seiten, Canvas in Canvas. |
 | Chats | Jeder Chat ist ein Agent mit eigener KI, eigenem Modell und eigenen Rechten. Schritte gefaltet mit Ein- und Ausgabe, Rückfragen als Karte, Warteschlange, `/`-Befehle, `@`-Verweise, Anhänge, Rollen. Der ganze Verlauf steht in der Datei. |
-| Rechte | Nur lesen · Erst fragen · Änderungen erlaubt · Alles erlaubt. „Immer erlauben“ gilt je Chat. Geschützte Pfade (`.git`, `.claude`, `.tessera`) fragen immer. |
+| Rechte | Nur lesen · Erst fragen · Änderungen erlaubt · Alles erlaubt. „Immer erlauben“ gilt je Chat. Geschützte Pfade (`.git`, `.claude`, `.aether`) fragen immer. |
 | Änderungen | Schattenkopie vor und nach jedem Zug (auch ohne Git-Repo), Diff mit Zeilenkommentaren, Zug oder einzelne Datei rückgängig, eigene Kopie per Git-Worktree. |
 | Flows | Rahmen mit Pfeilen: jede Antwort · ein freier Chat · auf alle warten · erst fragen; Bedingungen (PASS/FAIL), Versuchs- und Kostengrenzen, Zeitplan, Protokoll. Elf Vorlagen, sieben davon als Arbeitsweisen mit besetzten Rollen („Agenten zusammenarbeiten lassen“). |
 | Modell-Routing | Vorlagen besetzen Planer, Bauer und Prüfer mit verschiedenen Modellen; Modell „Automatisch“ wählt je Nachricht eine Stufe (Einstellungen → Modell-Routing). |
@@ -75,7 +75,7 @@ npm test            Unit- und Integrationstests (vitest)
 npm run e2e         Ende-zu-Ende-Tests im Browser (Playwright, Demo-Agent)
 ```
 
-Für Agenten und Skripte: `node bin/tessera-ctl.mjs help` (Chats anlegen, Nachrichten senden, Karten platzieren, Flows starten).
+Für Agenten und Skripte: `node bin/aether-ctl.mjs help` (Chats anlegen, Nachrichten senden, Karten platzieren, Flows starten).
 
 ## Aufbau
 
@@ -105,7 +105,7 @@ Eine frühe Version, in einer langen Sitzung von mehreren KI-Agenten gebaut. Ehr
 - **Nur unter Linux gebaut und getestet.** macOS und Windows sind ungeprüft (Terminal, Pfade, Dateiüberwachung).
 - **Fernzugriff** ist nur im Testbrowser mit Handy-Profil geprüft, nicht mit einem echten Telefon, und unverschlüsselt.
 - **Sicherheit:** Drei Reviews mit Behebung liegen in `docs/reviews/`. Ein Agent mit „Alles erlaubt“ darf wirklich
-  alles; Tessera ist für den eigenen Rechner gedacht, nicht für fremde Nutzer.
+  alles; Aether ist für den eigenen Rechner gedacht, nicht für fremde Nutzer.
 - **Bewusst nicht gebaut:** Plugin-Marktplatz, Spracheingabe, Skins und Wallpaper, Rangliste, Maskottchen.
 
 ## Werkzeuge für Agenten

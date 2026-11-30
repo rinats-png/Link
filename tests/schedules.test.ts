@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatFile, Schedule } from '@shared/types';
 import { loadConfig, prepareVault } from '../server/config';
 import { createContext, type ServerContext } from '../server/context';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { Scheduler } from '../server/schedules';
 import { tmpDir } from './helpers';
 
-process.env.TESSERA_DEMO_SPEED = '50';
+process.env.AETHER_DEMO_SPEED = '50';
 
 const MIN = 60_000;
 const until = async <T>(fn: () => Promise<T | undefined | false> | T | undefined | false, ms = 8000): Promise<T> => {
@@ -22,7 +22,7 @@ const until = async <T>(fn: () => Promise<T | undefined | false> | T | undefined
 };
 
 describe('schedules: routes', () => {
-  let t: Tessera;
+  let t: Aether;
   let base: string;
   let root: string;
   const call = async (method: string, url: string, body?: unknown) => {
@@ -36,7 +36,7 @@ describe('schedules: routes', () => {
 
   beforeEach(async () => {
     root = await tmpDir();
-    t = await createTessera({ root, port: 0, watch: false });
+    t = await createAether({ root, port: 0, watch: false });
     base = `http://127.0.0.1:${await t.listen()}`;
     await call('POST', '/api/vault/create', { folder: '', kind: 'chat', name: 'Ziel' });
   });

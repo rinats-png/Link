@@ -47,7 +47,7 @@ interface DiffState {
   applyResult: { applied: string[]; conflicts: string[] } | null;
 }
 
-const KEY = 'tessera.review.';
+const KEY = 'aether.review.';
 const draftKey = (s: Pick<DiffState, 'chat' | 'messageId' | 'scope'>) => `${KEY}${s.chat}::${s.scope === 'turn' ? s.messageId : 'chat'}`;
 
 function loadDraft(key: string): { comments: DraftComment[]; note: string } {

@@ -1,4 +1,4 @@
-# Tessera — Arbeitsregeln für Agenten
+# Aether — Arbeitsregeln für Agenten
 
 Lies zuerst `PLAN.md` (Architektur, Phasen), `docs/MODULES.md` (Verzeichnisplan, Erweiterungspunkte), `shared/types.ts` (Vertrag)
 und für alles Sichtbare `docs/DESIGN.md` (verbindlicher Design-Leitfaden).
@@ -25,7 +25,7 @@ und für alles Sichtbare `docs/DESIGN.md` (verbindlicher Design-Leitfaden).
 - Pfade im Vault: POSIX, relativ, ohne führenden Slash. Jeder Pfad vom Client wird serverseitig gegen Ausbruch aus der Vault geprüft.
 
 ## Eigenständigkeit
-Tessera ist ein eigener Entwurf. Übernimm weder Namen, Texte, Bilder noch CSS des Vorbilds (Morphy).
+Aether ist ein eigener Entwurf. Übernimm weder Namen, Texte, Bilder noch CSS des Vorbilds (Morphy).
 Die Docs des Vorbilds dienen nur dazu, Verhalten zu verstehen.
 
 ## Befehle

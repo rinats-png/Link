@@ -24,9 +24,9 @@ beforeAll(async () => {
   home = path.join(dir, 'home');
   await fs.mkdir(path.join(home, '.gemini'), { recursive: true });
   fake = await fakeCli(dir, 'gemini');
-  for (const k of [...AUTH_VARS, 'TESSERA_GEMINI_PATH', 'GEMINI_CLI_HOME']) saved[k] = process.env[k];
+  for (const k of [...AUTH_VARS, 'AETHER_GEMINI_PATH', 'GEMINI_CLI_HOME']) saved[k] = process.env[k];
   for (const k of AUTH_VARS) delete process.env[k];
-  process.env.TESSERA_GEMINI_PATH = fake.bin;
+  process.env.AETHER_GEMINI_PATH = fake.bin;
   process.env.GEMINI_CLI_HOME = home;
 });
 
@@ -183,12 +183,12 @@ describe('gemini command line (checked against `gemini --help` 0.71.1)', () => {
 
 describe('gemini availability (no request to a model)', () => {
   it('tells "not installed", "not logged in" and "ready" apart; models from --list-models; no efforts', async () => {
-    process.env.TESSERA_GEMINI_PATH = path.join(dir, 'fehlt');
+    process.env.AETHER_GEMINI_PATH = path.join(dir, 'fehlt');
     const missing = await new GeminiProvider().info();
     expect(missing).toMatchObject({ id: 'gemini', name: 'Gemini', available: false, hint: expect.stringContaining('npm i -g @google/gemini-cli') });
     // The web reads "angemeldet|login" in a hint as "installed, not logged in".
     expect(missing.hint).not.toMatch(/angemeldet|login/i);
-    process.env.TESSERA_GEMINI_PATH = fake.bin;
+    process.env.AETHER_GEMINI_PATH = fake.bin;
 
     await fake.script({ answers: { '--list-models': await fs.readFile(path.join(FIX, 'gemini-models.json'), 'utf8') } });
     const p = new GeminiProvider();

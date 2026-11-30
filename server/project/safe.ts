@@ -6,7 +6,7 @@ import { normalizeVaultPath } from '../vault/paths';
 import { isSecretDir, isSecretName as isSecretFile, isSecretPath } from '../secrets';
 
 /** Folders that are never listed (huge or machine-made). They stay readable by path except `.git`. */
-const HIDDEN_DIRS = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.next', '.nuxt', '.cache', '.gradle', '.tessera']);
+const HIDDEN_DIRS = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.next', '.nuxt', '.cache', '.gradle', '.aether']);
 const HIDDEN_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 export function isHiddenInList(name: string, dir: boolean): boolean {

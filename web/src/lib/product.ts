@@ -1,2 +1,2 @@
-/** The product's name in every visible text. Identifiers, storage keys and file names keep their own (older) name. */
+/** The product's name in every visible text. */
 export const PRODUCT_NAME = 'Aether';

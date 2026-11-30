@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { eventually, scenario, tempDir } from './harness.mjs';
 
-const workdir = await tempDir('tessera-shell-work-');
+const workdir = await tempDir('aether-shell-work-');
 
 await scenario('shell', async ({ app, browser, step }) => {
   const exists = (rel) => app.exists(rel);
@@ -40,7 +40,7 @@ await scenario('shell', async ({ app, browser, step }) => {
     // Records what the sidebar rows put on a drag.
     window.__drag = null;
     document.addEventListener('dragstart', (e) => {
-      window.__drag = { types: [...e.dataTransfer.types], effect: e.dataTransfer.effectAllowed, path: e.dataTransfer.getData('application/x-tessera-path'), paths: e.dataTransfer.getData('application/x-tessera-paths') };
+      window.__drag = { types: [...e.dataTransfer.types], effect: e.dataTransfer.effectAllowed, path: e.dataTransfer.getData('application/x-aether-path'), paths: e.dataTransfer.getData('application/x-aether-paths') };
     });
   });
   let wsRoute;
@@ -150,7 +150,7 @@ await scenario('shell', async ({ app, browser, step }) => {
   assert.equal(await exists('Umbenannt.md'), false);
   await page.locator('.toast', { hasText: 'verschoben' }).getByRole('button', { name: 'Rückgängig' }).waitFor();
 
-  assert.deepEqual(await page.evaluate(() => window.__drag.types.includes('application/x-tessera-path')), true, 'drag carries the path type');
+  assert.deepEqual(await page.evaluate(() => window.__drag.types.includes('application/x-aether-path')), true, 'drag carries the path type');
   assert.equal(await page.evaluate(() => window.__drag.effect), 'copyMove');
   assert.equal(await page.evaluate(() => window.__drag.path), 'Umbenannt.md');
 

@@ -17,7 +17,7 @@ await scenario('focus', { demoSpeed: 4 }, async ({ app, browser, step }) => {
   await page.addInitScript((p) => {
     if (window !== window.top || sessionStorage.getItem('e2e-init')) return;
     sessionStorage.setItem('e2e-init', '1');
-    localStorage.setItem('tessera.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'f', path: p }], activeId: 'f' }, split: null, focused: 'main' }, version: 0 }));
+    localStorage.setItem('aether.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'f', path: p }], activeId: 'f' }, split: null, focused: 'main' }, version: 0 }));
   }, FOCUS);
   await page.goto(app.baseUrl);
   const view = page.locator('.focus-view');

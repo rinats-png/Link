@@ -1,13 +1,13 @@
 # Fernzugriff und Handy-Layout
 
 Vom Sofa aus sehen, was die Agenten tun, Rückfragen beantworten, die nächste Aufgabe schicken. Das Handy spricht direkt mit
-dem Tessera-Server auf dem Rechner, im eigenen Netz. Code: `server/remote/**`, `web/src/remote/**`; Tests:
+dem Aether-Server auf dem Rechner, im eigenen Netz. Code: `server/remote/**`, `web/src/remote/**`; Tests:
 `tests/remote.test.ts`, `tests/e2e/remote.e2e.mjs`.
 
 ## Einschalten
 Einstellungen → **Fernzugriff** (oder Befehl „Fernzugriff …“): Schalter an, QR-Code scannen oder die Adresse eintippen,
 den sechsstelligen Code auf dem Handy eingeben. Das Handy bekommt ein Geräte-Cookie und bleibt gekoppelt.
-Aus ist der Normalzustand: Tessera hört sonst nur auf `127.0.0.1`.
+Aus ist der Normalzustand: Aether hört sonst nur auf `127.0.0.1`.
 
 ## Ehrlich vorweg
 - **Unverschlüsselt (http).** Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
@@ -19,7 +19,7 @@ Aus ist der Normalzustand: Tessera hört sonst nur auf `127.0.0.1`.
   übernehmen, bis du es entkoppelst. Darum nur in Netzen, denen du traust; für fremde Netze ist ein VPN (z. B. Tailscale)
   nötig, nicht eine Portfreigabe.
 - **Von unterwegs:** über ein privates Netz wie Tailscale. Dessen Adresse des Rechners (`100.x.y.z:Port`) im Handy öffnen;
-  Tessera hört auch auf diese Schnittstelle, und die Host-Prüfung lässt die eigenen Schnittstellen-Adressen zu. Nicht
+  Aether hört auch auf diese Schnittstelle, und die Host-Prüfung lässt die eigenen Schnittstellen-Adressen zu. Nicht
   per Portfreigabe ins offene Internet stellen. Namen (MagicDNS) lässt die Host-Prüfung nicht zu, nur IP-Adressen.
 
 ## Regeln (so setzt der Server sie durch)
@@ -29,7 +29,7 @@ die kann jedes Programm und jedes Konto auf dem Rechner stellen. Der eigene Name
 Servern fern (Browser trennen Cookies nicht nach Port). Grenzen: Wer im Browser die Anmelde-Adresse mit `127.0.0.1` statt
 des Namens öffnet (etwa weil Safari `*.localhost` nicht auflöst — ungeprüft), hat das Cookie wieder unter `127.0.0.1`, und
 jeder Server, den dieser Browser unter `127.0.0.1` öffnet, bekommt es; ein Programm, das den Namen kennt und den Browser
-auf ihn mit seinem eigenen Port lenkt, ebenso. Ein Agent mit seinem Token für `tessera-ctl` ist nicht der Rechner. Hinter dem Vite-Entwicklungs-Proxy
+auf ihn mit seinem eigenen Port lenkt, ebenso. Ein Agent mit seinem Token für `aether-ctl` ist nicht der Rechner. Hinter dem Vite-Entwicklungs-Proxy
 zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy über `vite --host` nicht als lokal gilt.
 
 **Ablauf** (`server/remote/access.ts`, `authorize()`):
@@ -37,7 +37,9 @@ zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit
 2. Fernzugriff aus: alles von außen → 403.
 3. Host-Header muss eine eigene Adresse sein (`refusalReason`, schützt gegen DNS-Rebinding) → sonst 403.
 4. Ohne gültiges Geräte-Cookie erreichbar sind nur `GET /pair` (die Kopplungsseite), `POST /api/remote/pair`,
-   `GET /manifest.webmanifest`, `GET /icon.svg`. Alles andere: Seiten leiten auf `/pair` um, `/api`, `/vault-raw` und
+   `GET /manifest.webmanifest` und die Symbole aus `web/public/` (`icon.svg`, `favicon.svg`, `favicon.ico`,
+   `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-*.png`; Tab- und Startbildschirm-Symbole
+   laden auch ungekoppelt). Alles andere: Seiten leiten auf `/pair` um, `/api`, `/vault-raw` und
    WebSockets bekommen 401. Das gilt auch für die ausgelieferte Web-App.
 5. Mit Cookie gelten die **Grenzen für Geräte** (403):
 
@@ -76,7 +78,7 @@ was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur
 - Drosselung: je Absender-Adresse höchstens 5 Fehlversuche in der Minute (danach 429 nur für diese Adresse, der Code bleibt
   gültig, andere Geräte können weiter koppeln) und insgesamt 20 Fehlversuche in der Stunde. Erst die Gesamtgrenze macht den
   Code ungültig (429, neuer Code am Rechner; Fernzugriff aus- und wieder einschalten setzt die Zähler zurück).
-- Erfolg: 32 zufällige Bytes als Cookie `tessera_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage). Gespeichert wird
+- Erfolg: 32 zufällige Bytes als Cookie `aether_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage). Gespeichert wird
   nur der SHA-256-Hash plus Name (grob aus dem User-Agent: iPhone, iPad, Android, Browser), Erstzeitpunkt und „zuletzt
   gesehen“. Der Vergleich läuft in konstanter Zeit.
 - Höchstens 8 Geräte; das am längsten ungenutzte fliegt raus. 30 Tage ungenutzt: das Gerät verfällt.
@@ -108,4 +110,4 @@ fehlen in der Palette.
   auf freiem Grund schwenkt, zwei Finger zoomen). Auf Knoten bleibt das normale Verhalten.
 - Verbindungsabbruch: ruhige Zeile „Keine Verbindung zum Rechner · versucht es erneut“; wird das Gerät dabei entkoppelt,
   öffnet sich die Kopplungsseite.
-- Auf den Startbildschirm legen: `web/public/manifest.webmanifest` und `icon.svg` (vier versetzte Quadrate).
+- Auf den Startbildschirm legen: `web/public/manifest.webmanifest` mit den Symbolen `icon.svg`, `icon-192/512.png` und `icon-maskable-*.png`: zwei sich überlappende Scheiben (Überlappung in Bernstein). Die Kopplungsseite zeigt dasselbe Zeichen als Inline-SVG in den Farben von Nordlicht (Morgen bei heller Systemeinstellung).

@@ -9,13 +9,13 @@ import type { Store } from './checkpoints';
 import { readJson, withLock, writeJson } from '../vault/fsutil';
 
 /**
- * A chat's own copy: `git worktree add` on a branch `tessera/<name>`, kept in <appDir>/worktrees.
- * Per-worktree refs remember where the copy started (`refs/worktree/tessera-fork`) and what was
- * last brought into the user's folder (`refs/worktree/tessera-base`); they vanish with the worktree.
+ * A chat's own copy: `git worktree add` on a branch `aether/<name>`, kept in <appDir>/worktrees.
+ * Per-worktree refs remember where the copy started (`refs/worktree/aether-fork`) and what was
+ * last brought into the user's folder (`refs/worktree/aether-base`); they vanish with the worktree.
  */
 
-const BASE_REF = 'refs/worktree/tessera-base';
-const FORK_REF = 'refs/worktree/tessera-fork';
+const BASE_REF = 'refs/worktree/aether-base';
+const FORK_REF = 'refs/worktree/aether-fork';
 const ZERO = /^0+$/;
 
 const run = (cwd: string, args: string[], opts: GitOptions = {}) => git(args, { cwd, timeout: 60_000, ...opts });
@@ -41,8 +41,8 @@ function isInside(root: string, target: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-/** Branches Tessera creates and is willing to delete. */
-export const BRANCH_RE = /^tessera\/[a-z0-9][a-z0-9-]*$/;
+/** Branches Aether creates and is willing to delete. */
+export const BRANCH_RE = /^aether\/[a-z0-9][a-z0-9-]*$/;
 
 /**
  * The trusted record of every chat's own copy: `<appDir>/worktrees.json` (chat id → path, repo, branch).
@@ -91,8 +91,8 @@ export class WorktreeRegistry {
 }
 
 /**
- * Returns the worktree with real paths when it is one Tessera could have made: the folder lies (after symlinks)
- * strictly below `worktreesDir`, the branch is `tessera/…`, and the folder's repository is `repo`.
+ * Returns the worktree with real paths when it is one Aether could have made: the folder lies (after symlinks)
+ * strictly below `worktreesDir`, the branch is `aether/…`, and the folder's repository is `repo`.
  */
 export async function validWorktree(wt: unknown, worktreesDir: string): Promise<Worktree | null> {
   const w = wt as Partial<Worktree> | null;
@@ -130,9 +130,9 @@ export async function createWorktree(workdir: string, worktreesDir: string, chat
   }
   const short = slug(chatName);
   const tag = rand4();
-  let branch = `tessera/${short}`;
+  let branch = `aether/${short}`;
   const exists = await run(top, ['show-ref', '--verify', '-q', `refs/heads/${branch}`], { ok: [0, 1] });
-  if (exists.code === 0) branch = `tessera/${short}-${tag}`;
+  if (exists.code === 0) branch = `aether/${short}-${tag}`;
   const dir = path.join(worktreesDir, `${slug(path.basename(top))}-${short}-${tag}`);
   await fs.mkdir(worktreesDir, { recursive: true });
   try {
@@ -172,7 +172,7 @@ async function rootOf(wt: Worktree): Promise<string> {
  * files through the app's own git directory, so no clean filter of the repository runs (git.ts, isolated).
  */
 async function currentTree(root: string): Promise<string> {
-  const index = path.join(os.tmpdir(), `tessera-wt-${crypto.randomBytes(6).toString('hex')}`);
+  const index = path.join(os.tmpdir(), `aether-wt-${crypto.randomBytes(6).toString('hex')}`);
   try {
     return await isolated(root, async (repo) => {
       const env = { ...repo.env, GIT_INDEX_FILE: index };
@@ -285,7 +285,7 @@ export async function applyWorktree(wt: Worktree): Promise<WorktreeApplyResult> 
       conflicts.push(e.path);
       continue;
     }
-    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-merge-'));
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-merge-'));
     try {
       const [o, b, t] = ['ours', 'base', 'theirs'].map((n) => path.join(tmp, n));
       await fs.writeFile(o, current);

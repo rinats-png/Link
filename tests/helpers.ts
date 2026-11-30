@@ -7,13 +7,13 @@ import { Bus } from '../server/bus';
 import { appDirFor } from '../server/config';
 import { Vault } from '../server/vault/vault';
 
-export async function tmpDir(prefix = 'tessera-test-'): Promise<string> {
+export async function tmpDir(prefix = 'aether-test-'): Promise<string> {
   return fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
 }
 
 export async function makeVault(): Promise<{ vault: Vault; root: string; bus: Bus; cleanup: () => Promise<void> }> {
   const root = await tmpDir();
-  const appDir = path.join(root, '.tessera');
+  const appDir = path.join(root, '.aether');
   await fs.mkdir(path.join(appDir, 'trash'), { recursive: true });
   const bus = new Bus();
   const vault = new Vault({ root, appDir, bus, settings: () => ({ ...DEFAULT_SETTINGS, defaultModel: 'sonnet' }) });

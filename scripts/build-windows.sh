@@ -8,7 +8,7 @@
 # Output (dist/windows/): Aether-Setup-x64.exe, Aether-Portable-x64.exe, SHA256SUMS.txt, SBOM.json,
 # BUILD-REPORT.json, INSTALLATION.md, build.log. The unpacked app stays in dist/windows-build/ for inspection.
 # A shipped package with a high or critical advisory stops the build (no installer in dist/windows/);
-# TESSERA_BUILD_ALLOW_VULNERABILITIES=1 builds anyway and records that in BUILD-REPORT.json.
+# AETHER_BUILD_ALLOW_VULNERABILITIES=1 builds anyway and records that in BUILD-REPORT.json.
 # Wine edits the exe resources (icon, version info) and produces the uninstaller; see docs/WINDOWS-BUILD.md.
 set -euo pipefail
 

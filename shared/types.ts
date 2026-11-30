@@ -1,5 +1,5 @@
 /**
- * Tessera — gemeinsamer Vertrag zwischen Server und Web-Client.
+ * Aether — gemeinsamer Vertrag zwischen Server und Web-Client.
  * Diese Datei ist die einzige Quelle der Wahrheit für Dateiformate, REST-Antworten und WS-Events.
  * Änderungen hier nur durch die Integrationsinstanz (siehe PLAN.md), nicht nebenbei in Feature-Arbeit.
  *
@@ -190,7 +190,7 @@ export interface ChatFile {
   instructions?: string;
   /** Aufwand/Denktiefe, soweit das Modell Stufen kennt. */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  /** Arbeitet der Chat in einer eigenen Kopie des Repos (Git-Worktree)? Nur Anzeige: maßgeblich ist `.tessera/worktrees.json`. */
+  /** Arbeitet der Chat in einer eigenen Kopie des Repos (Git-Worktree)? Nur Anzeige: maßgeblich ist `.aether/worktrees.json`. */
   worktree?: Worktree;
   /** Offene Rückfragen des Agenten. */
   pending?: AgentRequest[];
@@ -256,7 +256,7 @@ interface CanvasNodeBase {
   height: number;
   /** JSON-Canvas-Farbe: "1".."6" (Palette) oder "#rrggbb". */
   color?: string;
-  /** Textgröße des Inhalts, 0.5 … 2 (Standard 1). Tessera-Erweiterung. */
+  /** Textgröße des Inhalts, 0.5 … 2 (Standard 1). Aether-Erweiterung. */
   zoom?: number;
 }
 
@@ -371,7 +371,7 @@ export interface Settings {
   defaultPermission: PermissionMode;
   /** Wie viele Agenten gleichzeitig arbeiten dürfen (0 = unbegrenzt). */
   maxConcurrentAgents: number;
-  /** Modell-Routing: bei Modell "auto" wählt Tessera je Nachricht eine der drei Stufen. */
+  /** Modell-Routing: bei Modell "auto" wählt Aether je Nachricht eine der drei Stufen. */
   routing: ModelRouting;
   /** Browser-Benachrichtigungen, wenn ein Chat fertig ist oder wartet. */
   notifications: boolean;
@@ -430,17 +430,17 @@ export type ServerEvent =
 
 /** Karte → App. Antworten tragen dieselbe requestId. */
 export type CardRequest =
-  | { type: 'tessera.data.get'; requestId: string }
-  | { type: 'tessera.data.set'; requestId: string; data: unknown }
+  | { type: 'aether.data.get'; requestId: string }
+  | { type: 'aether.data.set'; requestId: string; data: unknown }
   /** Schickt Text an den Assistenten bzw. im Flow entlang der Pfeile der Karte. */
-  | { type: 'tessera.send'; requestId?: string; text: string }
+  | { type: 'aether.send'; requestId?: string; text: string }
   /** Legt Text nur ins Eingabefeld des Assistenten. */
-  | { type: 'tessera.fill'; requestId?: string; text: string };
+  | { type: 'aether.fill'; requestId?: string; text: string };
 
 export type CardResponse =
-  | { type: 'tessera.data.result'; requestId: string; ok: boolean; data?: unknown; error?: string }
+  | { type: 'aether.data.result'; requestId: string; ok: boolean; data?: unknown; error?: string }
   /** `tokens`: die wichtigsten Farb- und Schriftwerte der App (bg, surface, surface2, line, text, text2, accent, accent2, ok, warn, danger, font, fontMono, radius). */
-  | { type: 'tessera.theme'; theme: 'dark' | 'light'; accent: string; tokens?: Record<string, string> };
+  | { type: 'aether.theme'; theme: 'dark' | 'light'; accent: string; tokens?: Record<string, string> };
 
 // ───────────────────────────── REST ─────────────────────────────
 // Alle Routen unter /api, JSON rein und raus. Fehler: HTTP-Status + { error: string }.

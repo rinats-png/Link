@@ -94,13 +94,13 @@ export function ChatView({ path, mode, active }: ViewProps) {
     chat.model === 'auto' ? 'Auto' : (prov?.models.find((m) => m.id === (chat.model || prov.defaultModel))?.label ?? (chat.model || prov?.defaultModel || 'Standard'));
   const name = displayName(path);
 
-  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes('application/x-tessera-path');
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes('application/x-aether-path');
   const onDrop = (e: DragEvent) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     e.stopPropagation();
     setDrag(false);
-    const raw = e.dataTransfer.getData('application/x-tessera-path');
+    const raw = e.dataTransfer.getData('application/x-aether-path');
     if (raw) {
       let paths: string[];
       try {

@@ -11,7 +11,7 @@
 //       <npm-sbom.json> is `npm sbom` over all installed packages (name, version, license, checksum come from it)
 //   node scripts/build-windows-report.mjs audit <npm-audit.json> <SBOM.json> <out.json>
 //       `npm audit --json` over all packages, narrowed to the SBOM. Exit code 3 when a shipped package has a high
-//       or critical advisory or the audit could not run; TESSERA_BUILD_ALLOW_VULNERABILITIES=1 lets the build go on
+//       or critical advisory or the audit could not run; AETHER_BUILD_ALLOW_VULNERABILITIES=1 lets the build go on
 //   node scripts/build-windows-report.mjs report <dist/windows> <version> <start ISO> <seconds> [audit.json]
 //       writes BUILD-REPORT.json: tools with versions, Electron, git commit, timing, audit, files with size and SHA-256
 //   node scripts/build-windows-report.mjs verify <SBOM.json> <unpacked app dir>
@@ -105,7 +105,7 @@ if (mode === 'lock') {
     configFile: path.join(root, 'vite.config.ts'),
     plugins: [
       {
-        name: 'tessera-bundled-packages',
+        name: 'aether-bundled-packages',
         generateBundle(_options, bundle) {
           for (const chunk of Object.values(bundle)) for (const id of chunk.moduleIds ?? []) packages.add(packageDir(id));
         },
@@ -177,7 +177,7 @@ if (mode === 'lock') {
   const [auditFile, sbomFile, out] = args;
   const LEVELS = ['critical', 'high', 'moderate', 'low', 'info'];
   const LABEL = { critical: 'kritisch', high: 'hoch', moderate: 'mittel', low: 'niedrig', info: 'Hinweis' };
-  const allowed = process.env.TESSERA_BUILD_ALLOW_VULNERABILITIES === '1';
+  const allowed = process.env.AETHER_BUILD_ALLOW_VULNERABILITIES === '1';
   const shipped = new Map(readJson(sbomFile).components.map((c) => [prop(c, PATH_PROP), c]));
   let audit = null;
   try {
@@ -218,7 +218,7 @@ if (mode === 'lock') {
   }
   const blocking = result.shipped.counts.critical + result.shipped.counts.high > 0;
   result.status = !usable ? 'unavailable' : blocking ? 'blocked' : 'ok';
-  if (result.status !== 'ok' && allowed) result.overriddenBy = 'TESSERA_BUILD_ALLOW_VULNERABILITIES=1';
+  if (result.status !== 'ok' && allowed) result.overriddenBy = 'AETHER_BUILD_ALLOW_VULNERABILITIES=1';
   fs.writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
 
   const line = (c) => LEVELS.map((l) => `${LABEL[l]} ${c[l]}`).join(' · ');
@@ -234,10 +234,10 @@ if (mode === 'lock') {
       ? 'Ausgelieferte Pakete haben Sicherheitsmeldungen der Stufe hoch oder kritisch (siehe oben).'
       : `npm audit lieferte kein Ergebnis${audit?.error?.summary ? ` (${audit.error.summary})` : ''} — ohne Verbindung zur npm-Registry lässt sich das Paket nicht prüfen.`;
     if (allowed) {
-      console.log(`  WARNUNG, bewusst übergangen (TESSERA_BUILD_ALLOW_VULNERABILITIES=1): ${why}`);
+      console.log(`  WARNUNG, bewusst übergangen (AETHER_BUILD_ALLOW_VULNERABILITIES=1): ${why}`);
     } else {
       const fix = usable ? 'betroffene Pakete aktualisieren (npm update <paket>, Lockfile einchecken) und neu bauen' : 'Netzzugang zur npm-Registry herstellen und neu bauen';
-      console.error(`\nFEHLER: ${why}\n  Beheben: ${fix}.\n  Bewusst übergehen: TESSERA_BUILD_ALLOW_VULNERABILITIES=1 — steht dann in BUILD-REPORT.json.`);
+      console.error(`\nFEHLER: ${why}\n  Beheben: ${fix}.\n  Bewusst übergehen: AETHER_BUILD_ALLOW_VULNERABILITIES=1 — steht dann in BUILD-REPORT.json.`);
       process.exit(3);
     }
   }

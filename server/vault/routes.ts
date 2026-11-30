@@ -34,7 +34,7 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
 
   r.get('/vault/file', async (req, res) => {
     const p = requireString(req.query.path, 'path');
-    // An agent's token (tessera-ctl) reads canvases here, chats through /api/chats/get — not the rest of the vault.
+    // An agent's token (aether-ctl) reads canvases here, chats through /api/chats/get — not the rest of the vault.
     if (callerOf(req)?.kind === 'agent' && !/\.canvas$/i.test(p)) throw new HttpError(403, 'Mit dem Zugang eines Agenten lassen sich hier nur Canvases lesen.');
     res.json(await vault.readFile(p));
   });

@@ -11,7 +11,7 @@ import { eventually, frames, openTab, runCommand, scenario, settle, shot, tempDi
 const BOARD = 'Beispiel/Board.canvas';
 const FOCUS = 'Beispiel/Fokus.focus';
 
-const repo = await tempDir('tessera-journey-repo-');
+const repo = await tempDir('aether-journey-repo-');
 
 await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: true }, async ({ app: app0, browser, step, setApp }) => {
   let app = app0;
@@ -20,7 +20,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   // The tree fills up during the journey; the "Erste Schritte" list would take the empty area the test right-clicks.
   await page.addInitScript(() => {
     try {
-      localStorage.setItem('tessera.firstSteps', JSON.stringify({ done: [], hidden: true }));
+      localStorage.setItem('aether.firstSteps', JSON.stringify({ done: [], hidden: true }));
     } catch {} // sandboxed card frames have no storage
   });
   const snap = (name) => shot(page, `journey-${name}`);

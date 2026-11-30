@@ -27,7 +27,7 @@ const REVIEW_TEXT = 'Prüfe die noch nicht committeten Änderungen in diesem Ord
 const MAX_LINES = 8;
 
 // ── drafts ──────────────────────────────────────────────────────────────
-const draftKey = (p: string) => `tessera.chat.draft:${p}`;
+const draftKey = (p: string) => `aether.chat.draft:${p}`;
 function readDraft(p: string): string {
   try {
     return sessionStorage.getItem(draftKey(p)) ?? '';

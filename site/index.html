@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- type: software · site-kind software
      plan line 1: software (lokale Web-App, Entwicklerwerkzeug)
-     plan line 2: deal: hero centred (deal.mjs, zweite Karte der Hand), palette = Tessera-Tokens aus web/src/styles/tokens.css
+     plan line 2: deal: hero centred (deal.mjs, zweite Karte der Hand), palette = Aether-Tokens aus web/src/styles/tokens.css
        (Vorgabe des Auftraggebers statt start.mjs deal), type = Systemschrift (Vorgabe: keine externen Anfragen), radius soft,
        nav-centre entfällt (nav: einfache Leiste), footer-dark, close-type, rhythm: space + ein Schieferband (surface-pairs), buttons solid,
        mark initial, grounds: keine, effect: keiner, moment: statement-Abschnitt "Stand" ohne Skript (siehe Bericht)
@@ -11,10 +11,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<title>Tessera: Arbeitsplatz für mehrere KI-Coding-Agenten</title>
-<meta name="description" content="Tessera ist eine lokale, quelloffene Web-App: Claude Code, Codex und weitere Agenten arbeiten nebeneinander auf einer Canvas, alles liegt als Datei in deinem Ordner.">
+<title>Aether: Arbeitsplatz für mehrere KI-Coding-Agenten</title>
+<meta name="description" content="Aether ist eine lokale, quelloffene Web-App: Claude Code, Codex und weitere Agenten arbeiten nebeneinander auf einer Canvas, alles liegt als Datei in deinem Ordner.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Tessera: Arbeitsplatz für mehrere KI-Coding-Agenten">
+<meta property="og:title" content="Aether: Arbeitsplatz für mehrere KI-Coding-Agenten">
 <meta property="og:description" content="Mehrere Agenten nebeneinander auf einer endlosen Canvas. Alles liegt als normale Datei in deinem Ordner.">
 <meta property="og:image" content="assets/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -24,7 +24,7 @@
 <meta name="page-type" content="software">
 <script>
   /* Thema vor dem ersten Zeichnen: gespeicherte Wahl, sonst gilt die Systemeinstellung (Standard: dunkel). */
-  try { var t = localStorage.getItem('tessera-site-theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+  try { var t = localStorage.getItem('aether-site-theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
 </script>
 <link rel="stylesheet" href="assets/system.css">
 <link rel="stylesheet" href="assets/ui/cards.css">
@@ -40,7 +40,7 @@
 <header class="nav">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Zum Inhalt</a>
-    <a class="nav__logo" href="#top">Tessera</a>
+    <a class="nav__logo" href="#top">Aether</a>
     <nav class="nav__links" aria-label="Hauptmenü">
       <div class="nav__item"><a class="nav__link" href="#agenten">Agenten</a></div>
       <div class="nav__item"><a class="nav__link" href="#dateien">Dateien</a></div>
@@ -52,7 +52,7 @@
       <button class="theme-toggle" type="button" aria-label="Hell oder dunkel umschalten" aria-pressed="false" data-theme-toggle>
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.2v2M10 15.8v2M2.2 10h2M15.8 10h2M4.5 4.5l1.4 1.4M14.1 14.1l1.4 1.4M4.5 15.5l1.4-1.4M14.1 5.9l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </button>
-      <a class="btn btn--primary" href="#start">Tessera starten</a>
+      <a class="btn btn--primary" href="#start">Aether starten</a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menü">
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -65,8 +65,8 @@
     <div class="wrap"><div class="hero-text">
       <div class="hero__c">
         <h1 id="hero-h">Arbeitsplatz für mehrere KI-Coding-Agenten</h1>
-        <p class="hero__lead">Tessera läuft lokal in deinem Browser, ab Node.js 22. Claude Code, Codex und weitere Agenten arbeiten nebeneinander auf einer Canvas, und alles, was entsteht, liegt als normale Datei in deinem Ordner.</p>
-        <div class="btn-row"><a class="btn btn--primary" href="#start">Tessera starten</a><a class="btn btn--secondary" href="#agenten">Funktionen ansehen</a></div>
+        <p class="hero__lead">Aether läuft lokal in deinem Browser, ab Node.js 22. Claude Code, Codex und weitere Agenten arbeiten nebeneinander auf einer Canvas, und alles, was entsteht, liegt als normale Datei in deinem Ordner.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="#start">Aether starten</a><a class="btn btn--secondary" href="#agenten">Funktionen ansehen</a></div>
       </div>
       <div class="hero__window">
         <picture class="ly-piece hero__shot" data-for="dark">
@@ -94,8 +94,8 @@
           </ul>
         </div>
         <figure class="shot span-7 start-6">
-          <picture data-for="dark"><source srcset="assets/app-canvas-750.webp 750w, assets/app-canvas.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-canvas.png" width="1600" height="960" loading="lazy" alt="Die Tessera-Canvas mit dem Flow aus Planer, Bauer und Prüfer, darunter der Chat Zahlarten, die Notiz Checkout-Umbau und eine Karte Release-Stand. Links die Seitenleiste mit dem Ordner Shop."></picture>
-          <picture data-for="light"><source srcset="assets/app-canvas-hell-750.webp 750w, assets/app-canvas-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-canvas-hell.png" width="1600" height="960" loading="lazy" alt="Die Tessera-Canvas im hellen Thema mit dem Flow aus Planer, Bauer und Prüfer, darunter der Chat Zahlarten, die Notiz Checkout-Umbau und eine Karte Release-Stand."></picture>
+          <picture data-for="dark"><source srcset="assets/app-canvas-750.webp 750w, assets/app-canvas.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-canvas.png" width="1600" height="960" loading="lazy" alt="Die Aether-Canvas mit dem Flow aus Planer, Bauer und Prüfer, darunter der Chat Zahlarten, die Notiz Checkout-Umbau und eine Karte Release-Stand. Links die Seitenleiste mit dem Ordner Shop."></picture>
+          <picture data-for="light"><source srcset="assets/app-canvas-hell-750.webp 750w, assets/app-canvas-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-canvas-hell.png" width="1600" height="960" loading="lazy" alt="Die Aether-Canvas im hellen Thema mit dem Flow aus Planer, Bauer und Prüfer, darunter der Chat Zahlarten, die Notiz Checkout-Umbau und eine Karte Release-Stand."></picture>
         </figure>
       </div>
     </div>
@@ -208,7 +208,7 @@
       <div class="section-head"><h2 id="handy-h">Im Browser und auf dem Handy.</h2></div>
       <div class="grid grid--top">
         <div class="span-5 stack">
-          <p class="t-lead">Tessera besteht aus einem lokalen Server und einer Oberfläche im Browser. Der Server ist der Dienst: Agenten, Zeitpläne und Flows hängen nicht am Fenster.</p>
+          <p class="t-lead">Aether besteht aus einem lokalen Server und einer Oberfläche im Browser. Der Server ist der Dienst: Agenten, Zeitpläne und Flows hängen nicht am Fenster.</p>
           <ul class="points">
             <li><b>Auf dem Laptop oder einem Heimserver.</b> Nichts davon braucht ein Konto bei uns.</li>
             <li><b>Das Handy im selben Netz.</b> Du koppelst es mit einem Code und beantwortest Freigaben von unterwegs. Diese Ansicht ist in Arbeit.</li>
@@ -221,7 +221,7 @@
 
   <section class="section ground-surface" id="start" style="--h: 1" aria-labelledby="start-h">
     <div class="wrap">
-      <div class="section-head"><h2 id="start-h">So startest du Tessera.</h2></div>
+      <div class="section-head"><h2 id="start-h">So startest du Aether.</h2></div>
       <div class="grid grid--top">
         <div class="span-5 stack">
           <p class="t-lead">Du brauchst Node.js 22 oder neuer. Für echte Agenten kommt das Claude-Code-CLI <code>claude</code> dazu, angemeldet mit deinem Konto, optional <code>codex</code>.</p>
@@ -232,11 +232,11 @@
 <span class="c"># dann im Browser öffnen</span>
 http://localhost:4517</code></pre>
           </div>
-          <p class="lead-2">Ohne KI-Konto wählst du beim Chat den Provider „Demo“. Der Vault liegt in <code>~/Tessera Vault</code>, mit <code>TESSERA_VAULT</code> wählst du einen anderen Ordner.</p>
+          <p class="lead-2">Ohne KI-Konto wählst du beim Chat den Provider „Demo“. Der Vault liegt in <code>~/Aether Vault</code>, mit <code>AETHER_VAULT</code> wählst du einen anderen Ordner.</p>
         </div>
         <figure class="shot span-7 start-6">
-          <picture data-for="dark"><source srcset="assets/app-start-750.webp 750w, assets/app-start.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-start.png" width="1600" height="1000" loading="lazy" alt="Tessera beim ersten Start: ein Vault mit den Ordnern Beispiel und Vorlagen, in der Mitte die Knöpfe Neue Canvas, Neuer Chat und Projekt anlegen."></picture>
-          <picture data-for="light"><source srcset="assets/app-start-hell-750.webp 750w, assets/app-start-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-start-hell.png" width="1600" height="1000" loading="lazy" alt="Tessera beim ersten Start im hellen Thema: ein Vault mit den Ordnern Beispiel und Vorlagen, in der Mitte die Knöpfe Neue Canvas, Neuer Chat und Projekt anlegen."></picture>
+          <picture data-for="dark"><source srcset="assets/app-start-750.webp 750w, assets/app-start.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-start.png" width="1600" height="1000" loading="lazy" alt="Aether beim ersten Start: ein Vault mit den Ordnern Beispiel und Vorlagen, in der Mitte die Knöpfe Neue Canvas, Neuer Chat und Projekt anlegen."></picture>
+          <picture data-for="light"><source srcset="assets/app-start-hell-750.webp 750w, assets/app-start-hell.webp 1600w" sizes="(max-width: 639px) 100vw, 737px" type="image/webp"><img src="assets/app-start-hell.png" width="1600" height="1000" loading="lazy" alt="Aether beim ersten Start im hellen Thema: ein Vault mit den Ordnern Beispiel und Vorlagen, in der Mitte die Knöpfe Neue Canvas, Neuer Chat und Projekt anlegen."></picture>
         </figure>
       </div>
     </div>
@@ -244,10 +244,10 @@ http://localhost:4517</code></pre>
 
   <section class="section" id="stand" style="--h: 1" aria-labelledby="stand-h">
     <div class="wrap">
-      <div class="section-head"><h2 id="stand-h">Tessera im frühen Stand.</h2></div>
+      <div class="section-head"><h2 id="stand-h">Aether im frühen Stand.</h2></div>
       <div class="grid grid--top">
         <div class="span-5 stack">
-          <p class="t-lead">Tessera ist ein eigenständiger Nachbau der Idee hinter Morphy. Code, Name, Texte und Design sind eigen, und es gibt keine Bezahlschranke.</p>
+          <p class="t-lead">Aether ist ein eigenständiger Nachbau der Idee hinter Morphy. Code, Name, Texte und Design sind eigen, und es gibt keine Bezahlschranke.</p>
           <p class="lead-2">Die Abbildungen auf dieser Seite sind Bildschirmfotos des Arbeitsstands, aufgenommen in einem Vault mit Demo-Inhalten.</p>
         </div>
         <div class="span-7 start-6 limits">
@@ -271,22 +271,22 @@ http://localhost:4517</code></pre>
   <div class="wrap">
     <div class="closing__cta close--type">
       <div class="section-head">
-        <h2 id="close-h">Tessera starten.</h2>
+        <h2 id="close-h">Aether starten.</h2>
         <p>Drei Befehle, ein Ordner, keine Anmeldung bei uns.</p>
       </div>
-      <a class="btn btn--primary btn--xl" href="#start">Tessera starten</a>
+      <a class="btn btn--primary btn--xl" href="#start">Aether starten</a>
     </div>
     <div class="closing__links">
       <div class="grid">
         <div class="span-4 stack-4">
-          <a class="nav__logo" href="#top">Tessera</a>
+          <a class="nav__logo" href="#top">Aether</a>
           <p class="footer__lede">Lokaler, quelloffener Arbeitsplatz für mehrere KI-Coding-Agenten.</p>
         </div>
         <div class="span-3 start-7 footer__col"><h3>Seite</h3><ul><li><a href="#agenten">Agenten</a></li><li><a href="#flows">Flows</a></li><li><a href="#verbrauch">Verbrauch</a></li><li><a href="#stand">Stand</a></li></ul></div>
         <div class="span-3 start-10 footer__col"><h3>Im Repository</h3><ul><li><a href="../README.md">README</a></li><li><a href="../docs/ANALYSE.md">Analyse</a></li><li><a href="../docs/DESIGN.md">Design-Leitfaden</a></li><li><a href="../docs/FLOWS.md">Flows</a></li></ul></div>
       </div>
       <div class="footer__legal">
-        <span>&copy; 2026 Tessera</span>
+        <span>&copy; 2026 Aether</span>
       </div>
     </div>
   </div>

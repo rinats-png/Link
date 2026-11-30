@@ -24,4 +24,4 @@ export function togglePanel(kind: PanelKind): void {
 }
 
 // Dev/test hook: lets Playwright open a panel without the command palette.
-if (typeof window !== 'undefined') (window as unknown as { __tesseraPanels?: unknown }).__tesseraPanels = { usePanels, openPanel, closePanel };
+if (typeof window !== 'undefined') (window as unknown as { __aetherPanels?: unknown }).__aetherPanels = { usePanels, openPanel, closePanel };

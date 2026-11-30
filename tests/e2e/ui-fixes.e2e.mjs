@@ -49,7 +49,7 @@ await scenario(
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('tessera.debug', '1');
+      localStorage.setItem('aether.debug', '1');
     } catch {} // sandboxed frames have no storage
   });
   const page = await ctx.newPage();
@@ -62,7 +62,7 @@ await scenario(
   });
   // `?open=` starts an isolated window showing that file (tabs in sessionStorage).
   const open = async (p) => {
-    await page.evaluate(() => sessionStorage.removeItem('tessera.tabs'));
+    await page.evaluate(() => sessionStorage.removeItem('aether.tabs'));
     await page.goto(`${app.baseUrl}/?open=${encodeURIComponent(p)}`);
   };
   await page.goto(app.baseUrl);
@@ -71,14 +71,14 @@ await scenario(
   step('Dialogs');
   // ── 1. Dialogs: focus trap, danger starts on "Abbrechen", Enter only confirms where it should, stacking ──
   const dlg = page.locator('.overlay .dialog');
-  let result = page.evaluate(() => window.__tesseraOverlays.confirmDialog({ title: 'Wirklich löschen?', danger: true, confirmLabel: 'Löschen' }));
+  let result = page.evaluate(() => window.__aetherOverlays.confirmDialog({ title: 'Wirklich löschen?', danger: true, confirmLabel: 'Löschen' }));
   await dlg.waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Abbrechen', 'danger dialog starts on Abbrechen');
   await page.keyboard.press('Enter');
   assert.equal(await result, false, 'Enter on Abbrechen cancels');
   await dlg.waitFor({ state: 'detached' });
 
-  result = page.evaluate(() => window.__tesseraOverlays.confirmDialog({ title: 'Weiter?' }));
+  result = page.evaluate(() => window.__aetherOverlays.confirmDialog({ title: 'Weiter?' }));
   await dlg.waitFor();
   for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
   assert.ok(await page.evaluate(() => !!document.activeElement?.closest('.dialog')), 'Tab stays inside the dialog');
@@ -86,9 +86,9 @@ await scenario(
   assert.equal(await result, false);
 
   // A second dialog settles the first one (null) and starts with its own value.
-  const first = page.evaluate(() => window.__tesseraOverlays.promptDialog({ title: 'Erster', value: 'alt' }));
+  const first = page.evaluate(() => window.__aetherOverlays.promptDialog({ title: 'Erster', value: 'alt' }));
   await dlg.waitFor();
-  const second = page.evaluate(() => window.__tesseraOverlays.promptDialog({ title: 'Zweiter', value: 'neu' }));
+  const second = page.evaluate(() => window.__aetherOverlays.promptDialog({ title: 'Zweiter', value: 'neu' }));
   assert.equal(await first, null, 'first dialog resolves null');
   await page.locator('.dialog[aria-label="Zweiter"]').waitFor();
   assert.equal(await page.locator('.dialog input').inputValue(), 'neu');
@@ -201,7 +201,7 @@ await scenario(
   // ── 4. Reveal a message: older ones load, the message is marked ──
   await open('UI/Lang.chat');
   await page.locator('.chat-view.mode-tab .thread-scroll').waitFor();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('tessera:reveal-message', { detail: { path: 'UI/Lang.chat', messageId: 'a2' } })));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('aether:reveal-message', { detail: { path: 'UI/Lang.chat', messageId: 'a2' } })));
   await page.locator('[data-mid="a2"].is-revealed').waitFor({ timeout: 4000 });
   assert.ok(await page.locator('[data-mid="a2"]').isVisible());
 
@@ -212,7 +212,7 @@ await scenario(
   await page.locator('.chat-view textarea').waitFor();
   await page.evaluate((p) => {
     const chat = { version: 1, id: 'ask', provider: 'demo', permission: 'ask', createdAt: 0, updatedAt: 0, messages: [{ id: 'm1', role: 'user', text: 'Hallo' }], pending: [{ id: 'r1', kind: 'permission', tool: 'Bash', summary: 'rm -rf build', at: 0 }] };
-    window.__tesseraChats.applyServerEvent({ type: 'chat.updated', path: p, chat });
+    window.__aetherChats.applyServerEvent({ type: 'chat.updated', path: p, chat });
   }, P);
   const ask = page.getByRole('group', { name: 'Rückfrage' });
   await ask.waitFor();
@@ -234,7 +234,7 @@ await scenario(
   await page.mouse.click(cv.x + cv.width - 150, cv.y + cv.height - 200);
   await page.evaluate(() => {
     const chat = { version: 1, id: 'long', provider: 'demo', permission: 'ask', createdAt: 0, updatedAt: 0, messages: [], pending: [{ id: 'r9', kind: 'permission', tool: 'Bash', summary: 'git push', at: 0 }] };
-    window.__tesseraChats.applyServerEvent({ type: 'chat.updated', path: 'UI/Lang.chat', chat });
+    window.__aetherChats.applyServerEvent({ type: 'chat.updated', path: 'UI/Lang.chat', chat });
   });
   await page.locator('.canvas-node[data-id="chat"] .ask').waitFor();
   await settle(page);
@@ -297,7 +297,7 @@ await scenario(
   await page.keyboard.type('Verbrauch zeigen');
   await page.keyboard.press('Enter');
   await page.locator('[data-panel-host]').waitFor();
-  await page.evaluate(() => void window.__tesseraOverlays.confirmDialog({ title: 'Oben' }));
+  await page.evaluate(() => void window.__aetherOverlays.confirmDialog({ title: 'Oben' }));
   await dlg.waitFor();
   await page.keyboard.press('Escape');
   await dlg.waitFor({ state: 'detached' });

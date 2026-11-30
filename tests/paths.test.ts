@@ -21,7 +21,7 @@ describe('normalizeVaultPath', () => {
     ['/etc/passwd'],
     ['C:/Windows'],
     ['c:\\x'],
-    ['.tessera/settings.json'],
+    ['.aether/settings.json'],
     ['a/.git/config'],
     ['node_modules/x'],
     ['a\0b'],
@@ -51,7 +51,7 @@ describe('resolveInVault', () => {
 
   it('rejects symlinks that point outside the vault', async () => {
     const root = await tmpDir();
-    const outside = await tmpDir('tessera-outside-');
+    const outside = await tmpDir('aether-outside-');
     dirs.push(root, outside);
     await fs.writeFile(path.join(outside, 'secret.txt'), 'x');
     await fs.symlink(outside, path.join(root, 'link'));

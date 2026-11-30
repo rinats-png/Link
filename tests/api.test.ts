@@ -2,12 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CanvasFile, Settings, VaultEntry } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { placeNode, PLACE_GAP } from '../server/cards';
 import { tmpDir } from './helpers';
 import { CARD_CSP } from '../server/security';
 
-let t: Tessera;
+let t: Aether;
 let base: string;
 let root: string;
 
@@ -27,7 +27,7 @@ async function call<T = any>(method: string, url: string, body?: unknown): Promi
 
 beforeAll(async () => {
   root = path.join(await tmpDir(), 'Vault');
-  t = await createTessera({ root, port: 0, dev: true, watch: false });
+  t = await createAether({ root, port: 0, dev: true, watch: false });
   base = `http://127.0.0.1:${await t.listen()}`;
 });
 afterAll(async () => {
@@ -47,7 +47,7 @@ describe('HTTP API', () => {
 
   it('rejects path escapes with 400', async () => {
     expect((await call('GET', '/api/vault/file?path=../../etc/passwd')).status).toBe(400);
-    expect((await call('GET', '/api/vault/file?path=.tessera/settings.json')).status).toBe(400);
+    expect((await call('GET', '/api/vault/file?path=.aether/settings.json')).status).toBe(400);
     expect((await call('PUT', '/api/vault/file', { path: '/tmp/x', content: '' })).status).toBe(400);
     expect((await call('GET', '/vault-raw/..%2F..%2Fetc%2Fpasswd')).status).toBe(400);
   });
@@ -121,7 +121,7 @@ describe('HTTP API', () => {
     const res = await call('GET', '/api/fs/list?path=' + encodeURIComponent(root));
     expect(res.body).toMatchObject({ path: root, parent: path.dirname(root) });
     expect(res.body.dirs).toContain('Demo');
-    expect(res.body.dirs).not.toContain('.tessera');
+    expect(res.body.dirs).not.toContain('.aether');
   });
 
   it('lists providers and answers unknown routes with 404', async () => {

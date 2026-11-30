@@ -3,14 +3,14 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityItem, ChatFile, ServerEvent, VaultEntry } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { RESTART_ERROR, SLOT_WAIT_LABEL, type ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput } from '../server/agents/providers/types';
 import { tmpDir } from './helpers';
 
-process.env.TESSERA_DEMO_SPEED = '50';
+process.env.AETHER_DEMO_SPEED = '50';
 
-let t: Tessera;
+let t: Aether;
 let base: string;
 let root: string;
 let events: ServerEvent[] = [];
@@ -80,7 +80,7 @@ class ProbeProvider implements Provider {
 
 beforeAll(async () => {
   root = path.join(await tmpDir(), 'Vault');
-  t = await createTessera({ root, port: 0, dev: true, watch: false });
+  t = await createAether({ root, port: 0, dev: true, watch: false });
   base = `http://127.0.0.1:${await t.listen()}`;
   (t.ctx.chats as ChatRuntime).registerProvider(new ProbeProvider());
   t.ctx.bus.on('chat.started', (payload) => void bus.push({ name: 'chat.started', payload }));
@@ -97,7 +97,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  process.env.TESSERA_DEMO_SPEED = '50';
+  process.env.AETHER_DEMO_SPEED = '50';
 });
 
 describe('agent runtime (demo provider)', () => {
@@ -165,13 +165,13 @@ describe('agent runtime (demo provider)', () => {
   });
 
   it('stops a turn and keeps the partial answer; the queue goes on', async () => {
-    process.env.TESSERA_DEMO_SPEED = '1';
+    process.env.AETHER_DEMO_SPEED = '1';
     const p = await newChat();
     await call('POST', '/api/chats/send', { path: p, text: 'Erzähl etwas' });
     await call('POST', '/api/chats/send', { path: p, text: 'später' });
     await until(async () => (await t.ctx.chats.read(p)).messages.at(-1)!.text.length > 5);
     expect((await call('POST', '/api/chats/stop', { path: p })).status).toBe(200);
-    process.env.TESSERA_DEMO_SPEED = '50';
+    process.env.AETHER_DEMO_SPEED = '50';
     const chat = await finished(p, 2);
     const m = chat.messages[1];
     expect(m.status).toBe('stopped');
@@ -293,8 +293,8 @@ describe('agent runtime (demo provider)', () => {
     expect(input.prompt).not.toContain('zweiter Punkt');
     expect(input.prompt.endsWith('weiter im Zweig')).toBe(true);
     expect(input.systemAppend).toContain('Du bist der Prüfer.');
-    expect(input.systemAppend).toContain('tessera-ctl');
-    expect(input.env.TESSERA_URL).toBe(base);
+    expect(input.systemAppend).toContain('aether-ctl');
+    expect(input.env.AETHER_URL).toBe(base);
   });
 
   it('switching provider drops the session and carries the history once', async () => {
@@ -377,7 +377,7 @@ describe('agent runtime (demo provider)', () => {
     await call('POST', '/api/chats/send', { path: p, text: 'Bau mir eine karte' });
     await finished(p);
     const html = await fs.readFile(path.join(root, 'Karten/Zähler.html'), 'utf8');
-    expect(html).toContain('tessera.data.get');
+    expect(html).toContain('aether.data.get');
     const canvas = JSON.parse(await fs.readFile(path.join(root, 'Karten/Board.canvas'), 'utf8'));
     expect(canvas.nodes[1]).toMatchObject({ file: 'Karten/Zähler.html', x: 440, y: 0 });
   });
@@ -405,7 +405,7 @@ describe('agent runtime (demo provider)', () => {
 
     // A second instance on the same vault without the activity index rebuilds it from the chat files.
     await fs.rm(path.join(t.ctx.config.appDir, 'activity.json'), { force: true });
-    const t2 = await createTessera({ root, port: 0, dev: true, watch: false });
+    const t2 = await createAether({ root, port: 0, dev: true, watch: false });
     const base2 = `http://127.0.0.1:${await t2.listen()}`;
     try {
       const items = (await (await fetch(base2 + '/api/activity', { headers: { cookie: t2.ctx.auth.windowCookie() } })).json()) as ActivityItem[];

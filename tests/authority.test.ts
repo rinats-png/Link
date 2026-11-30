@@ -17,7 +17,7 @@ import { appDirOf, tmpDir } from './helpers';
  */
 
 const DEVICE_TOKEN = 'dummy-device-token';
-const device = { cookie: `tessera_device=${DEVICE_TOKEN}`, 'x-forwarded-for': '192.168.50.7' };
+const device = { cookie: `aether_device=${DEVICE_TOKEN}`, 'x-forwarded-for': '192.168.50.7' };
 
 /** A server whose remote access is on with one paired dummy device (planted in the app data, where only the app writes). */
 async function serverWithDevice(): Promise<TestServer> {
@@ -68,7 +68,7 @@ describe('K1: app data lies outside the vault', () => {
     try {
       const { appDir, vaultDir, root } = s.ctx.config;
       expect(path.relative(await fs.realpath(root), appDir).startsWith('..')).toBe(true);
-      expect(vaultDir).toBe(path.join(root, '.tessera'));
+      expect(vaultDir).toBe(path.join(root, '.aether'));
       await s.call('PUT', '/api/settings', { theme: 'light' });
       const p = await s.newChat('Eins');
       await s.call('PATCH', '/api/chats/meta', { path: p, permission: 'full' });
@@ -85,6 +85,7 @@ describe('K1: app data lies outside the vault', () => {
   it('takes an old .tessera over once, without what could widen rights', async () => {
     const root = path.join(await tmpDir(), 'Vault');
     const old = path.join(root, '.tessera');
+    const now_ = path.join(root, '.aether');
     const work = path.join(path.dirname(root), 'repo');
     await fs.mkdir(path.join(old, 'trash'), { recursive: true });
     await fs.mkdir(work, { recursive: true });
@@ -111,9 +112,44 @@ describe('K1: app data lies outside the vault', () => {
       expect(notice.text).toMatch(/gekoppelte Geräte/);
       expect(notice.text).toMatch(/Zeitpläne/);
       expect(notice.text).toMatch(/Editor-Befehl/);
-      const left = await fs.readdir(old);
+      // renamed first, then taken over from the new name
+      await expect(fs.stat(old)).rejects.toThrow();
+      const left = await fs.readdir(now_);
       expect(left.filter((n) => !n.startsWith('alt-')).sort()).toEqual(['order.json', 'trash']);
-      expect(await fs.readdir(path.join(old, left.find((n) => n.startsWith('alt-'))!))).toContain('remote.json');
+      expect(await fs.readdir(path.join(now_, left.find((n) => n.startsWith('alt-'))!))).toContain('remote.json');
+    } finally {
+      await closeAll(s);
+    }
+  });
+
+  it('renames a vault\'s .tessera to .aether at start and keeps its content', async () => {
+    const root = path.join(await tmpDir(), 'Vault');
+    await fs.mkdir(path.join(root, '.tessera', 'trash'), { recursive: true });
+    await fs.mkdir(path.join(root, '.tessera', 'card-data'), { recursive: true });
+    await fs.writeFile(path.join(root, '.tessera', 'order.json'), JSON.stringify({ '': ['Notiz.md'] }));
+    await fs.writeFile(path.join(root, '.tessera', 'card-data', 'x.json'), '{}');
+    await fs.writeFile(path.join(root, 'Notiz.md'), 'x');
+    const s = await startServer(root);
+    try {
+      await expect(fs.stat(path.join(root, '.tessera'))).rejects.toThrow();
+      expect((await fs.readdir(path.join(root, '.aether'))).sort()).toEqual(['card-data', 'order.json', 'trash']);
+      expect(await fs.readFile(path.join(root, '.aether', 'card-data', 'x.json'), 'utf8')).toBe('{}');
+    } finally {
+      await closeAll(s);
+    }
+  });
+
+  it('leaves both folders alone when .aether already exists next to .tessera', async () => {
+    const root = path.join(await tmpDir(), 'Vault');
+    await fs.mkdir(path.join(root, '.tessera'), { recursive: true });
+    await fs.mkdir(path.join(root, '.aether'), { recursive: true });
+    await fs.writeFile(path.join(root, '.tessera', 'order.json'), '{"old":true}');
+    await fs.writeFile(path.join(root, '.aether', 'order.json'), '{}');
+    await fs.writeFile(path.join(root, 'Notiz.md'), 'x');
+    const s = await startServer(root);
+    try {
+      expect(await fs.readFile(path.join(root, '.tessera', 'order.json'), 'utf8')).toBe('{"old":true}');
+      expect(await fs.readFile(path.join(root, '.aether', 'order.json'), 'utf8')).toBe('{}');
     } finally {
       await closeAll(s);
     }
@@ -290,7 +326,7 @@ describe('F3/K4/K11/K13: a paired device', () => {
     await s.rt.send('Regeln2.chat', 'x');
     await s.finished('Regeln2.chat');
     expect(s.script.inputs.at(-1)).toMatchObject({ chatPath: 'Regeln2.chat', chatId: id });
-    expect(s.script.inputs.at(-1)!.env.TESSERA_VAULT).toBe(s.root);
+    expect(s.script.inputs.at(-1)!.env.AETHER_VAULT).toBe(s.root);
     const r = await s.call<any>('POST', '/api/chats/rules/remove', { path: 'Regeln2.chat' });
     expect(r.body.rules).toEqual([]);
   });
@@ -299,14 +335,14 @@ describe('F3/K4/K11/K13: a paired device', () => {
     const dir = path.join(path.dirname(s.root), 'claude-skills');
     await fs.mkdir(path.join(dir, 'geheim'), { recursive: true });
     await fs.writeFile(path.join(dir, 'geheim', 'SKILL.md'), '---\nname: geheim\ndescription: x\n---\nintern');
-    process.env.TESSERA_CLAUDE_SKILLS = dir;
+    process.env.AETHER_CLAUDE_SKILLS = dir;
     try {
       expect((await s.call<any[]>('GET', '/api/skills')).body.map((k) => k.name)).toContain('claude:geheim');
       const forDevice = (await raw(s, 'GET', '/api/skills', device)).body as any[];
       expect(forDevice.length).toBeGreaterThan(0);
       expect(forDevice.map((k) => k.name)).not.toContain('claude:geheim');
     } finally {
-      delete process.env.TESSERA_CLAUDE_SKILLS;
+      delete process.env.AETHER_CLAUDE_SKILLS;
     }
   });
 
@@ -545,7 +581,7 @@ describe('N2/N4/N5/K7/K8/K9/N7', () => {
   it('N4: a link inside the vault does not lead into hidden folders', async () => {
     await fs.mkdir(path.join(s.root, '.git'), { recursive: true });
     await fs.writeFile(path.join(s.root, '.git', 'config'), 'geheim');
-    await fs.symlink(path.join(s.root, '.tessera'), path.join(s.root, 'alias'));
+    await fs.symlink(path.join(s.root, '.aether'), path.join(s.root, 'alias'));
     await fs.symlink(path.join(s.root, '.git'), path.join(s.root, 'repo'));
     expect((await s.call('GET', '/api/vault/file?path=repo/config')).status).toBe(403);
     expect((await s.call('PUT', '/api/vault/file', { path: 'alias/order.json', content: '{}' })).status).toBe(403);

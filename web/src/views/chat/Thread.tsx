@@ -57,7 +57,7 @@ const pendingReveal = new Map<string, { id: string; at: number }>();
 const revealListeners = new Set<(path: string) => void>();
 const REVEAL_TTL = 10_000;
 if (typeof window !== 'undefined')
-  window.addEventListener('tessera:reveal-message', (e) => {
+  window.addEventListener('aether:reveal-message', (e) => {
     const d = (e as CustomEvent<{ path?: string; messageId?: string }>).detail;
     if (!d?.path || !d.messageId) return;
     pendingReveal.set(d.path, { id: d.messageId, at: Date.now() });

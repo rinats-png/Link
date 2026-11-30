@@ -1,5 +1,5 @@
 /*
- * Tessera design tokens. Jede Farbe, jeder Abstand und jede Rundung in der App kommt von hier.
+ * Aether design tokens. Jede Farbe, jeder Abstand und jede Rundung in der App kommt von hier.
  * Hell/Dunkel: data-theme="light" | "dark" auf <html>; ohne Attribut gilt die Systemeinstellung.
  * Farben: Die Werte hier sind die Standard-Farbwelten Nordlicht (dunkel) und Morgen (hell), damit vor dem Laden der
  * Einstellungen nichts aufblitzt. Die gewählte Farbwelt setzt web/src/lib/palette.ts als aufgelöste Werte inline auf
@@ -42,6 +42,11 @@
   --accent-ink: #221704; /* Text auf Akzentfläche */
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
   --accent-line: color-mix(in oklab, var(--accent) 55%, transparent);
+
+  /* Zeichen der App (Logo.tsx): feste Markenfarben je Hell/Dunkel, unabhängig von Farbwelt und Akzent */
+  --logo-back: #5fae95;
+  --logo-front: #eef0e6;
+  --logo-overlap: #ecc170;
 
   /* Zustände */
   --ok: #7fdcb6;
@@ -162,6 +167,9 @@
 }
 
 :root[data-theme='light'] {
+  --logo-back: #2a8069;
+  --logo-front: #17222a;
+  --logo-overlap: #b5502f;
   color-scheme: light;
   --bg: #eef3f2;
   --bg-dot: #d3dcdc;
@@ -208,6 +216,9 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
+    --logo-back: #2a8069;
+    --logo-front: #17222a;
+    --logo-overlap: #b5502f;
     color-scheme: light;
     --bg: #eef3f2;
     --bg-dot: #d3dcdc;

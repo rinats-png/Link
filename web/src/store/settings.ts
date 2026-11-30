@@ -28,7 +28,7 @@ export const ACCENTS: { id: string; name: string; dark: string; light: string }[
  * Fields the server may not store yet (older server builds ignore them silently).
  * They are mirrored in localStorage so they survive a reload either way.
  */
-const EXTRA_KEY = 'tessera.settings.extra';
+const EXTRA_KEY = 'aether.settings.extra';
 type Extra = Pick<Settings, 'routing' | 'notifications' | 'editor'>;
 const EXTRA_KEYS: (keyof Extra)[] = ['routing', 'notifications', 'editor'];
 
@@ -61,7 +61,7 @@ const withExtra = (server: Settings): Settings => ({ ...server, ...readExtra() }
 
 const norm = (c: string) => c.trim().toLowerCase();
 
-/** Effective theme ("system" resolved), e.g. for the card bridge's `tessera.theme`. */
+/** Effective theme ("system" resolved), e.g. for the card bridge's `aether.theme`. */
 export function resolvedTheme(s: Pick<Settings, 'theme'>): 'dark' | 'light' {
   if (s.theme !== 'system') return s.theme;
   return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatFile, VaultEntry } from '@shared/types';
-import { createTessera } from '../server/index';
+import { createAether } from '../server/index';
 import type { ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { tmpDir } from './helpers';
@@ -52,7 +52,7 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function startServer(root?: string, opts: { watch?: boolean } = {}) {
   const dir = root ?? path.join(await tmpDir(), 'Vault');
-  const t = await createTessera({ root: dir, port: 0, dev: true, watch: opts.watch ?? false });
+  const t = await createAether({ root: dir, port: 0, dev: true, watch: opts.watch ?? false });
   const base = `http://127.0.0.1:${await t.listen()}`;
   /** The window cookie of this server (`name=value`): tests are the user at the computer unless they say otherwise. */
   const cookie = t.ctx.auth.windowCookie();

@@ -72,7 +72,7 @@ export function inFlowFrame(canvas: CanvasFile, node: { x: number; y: number; wi
 const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const positive = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
 
-/** Card data lives in `<vault>/.tessera/card-data/<sha1(path)>.json` as `{ path, data }` — content of the vault, no authority. */
+/** Card data lives in `<vault>/.aether/card-data/<sha1(path)>.json` as `{ path, data }` — content of the vault, no authority. */
 export function cardDataFile(appDir: string, cardPath: string): string {
   return path.join(appDir, 'card-data', createHash('sha1').update(cardPath).digest('hex') + '.json');
 }
@@ -140,7 +140,7 @@ export function registerCards(app: Express, ctx: ServerContext): void {
     if (!fileRel) throw new HttpError(400, '"file" fehlt');
     const fileStat = await fs.stat(await vault.abs(fileRel)).catch(() => null);
     if (!fileStat) throw new HttpError(404, 'Datei nicht gefunden');
-    // Only the window places on behalf of the user. An agent (tessera-ctl place) or a paired device may put things on a
+    // Only the window places on behalf of the user. An agent (aether-ctl place) or a paired device may put things on a
     // canvas, but a chat lying inside a flow's frame takes part in the flow — that stays a decision made at the computer.
     const trusted = callerOf(req)?.kind === 'window';
     let node: CanvasFileNode | undefined;

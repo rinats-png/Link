@@ -2,12 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Skill } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { parseSkillFile, serializeSkill } from '../server/skills';
 import { tmpDir, write } from './helpers';
 
 describe('skills', () => {
-  let t: Tessera;
+  let t: Aether;
   let base: string;
   let root: string;
   let claudeDir: string;
@@ -22,13 +22,13 @@ describe('skills', () => {
 
   beforeEach(async () => {
     root = await tmpDir();
-    claudeDir = await tmpDir('tessera-claude-');
-    process.env.TESSERA_CLAUDE_SKILLS = claudeDir;
-    t = await createTessera({ root, port: 0, watch: false });
+    claudeDir = await tmpDir('aether-claude-');
+    process.env.AETHER_CLAUDE_SKILLS = claudeDir;
+    t = await createAether({ root, port: 0, watch: false });
     base = `http://127.0.0.1:${await t.listen()}`;
   });
   afterEach(async () => {
-    delete process.env.TESSERA_CLAUDE_SKILLS;
+    delete process.env.AETHER_CLAUDE_SKILLS;
     await t.close();
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(claudeDir, { recursive: true, force: true });
@@ -49,7 +49,7 @@ describe('skills', () => {
     for (const n of ['erklaeren', 'modell-vergleich', 'review']) await call('DELETE', `/api/skills?name=${n}`);
     expect((await call('GET', '/api/skills')).body).toEqual([]);
     await t.close();
-    t = await createTessera({ root, port: 0, watch: false });
+    t = await createAether({ root, port: 0, watch: false });
     base = `http://127.0.0.1:${await t.listen()}`;
     expect((await call('GET', '/api/skills')).body).toEqual([]);
   });
@@ -92,7 +92,7 @@ describe('skills', () => {
   });
 
   it('a missing Claude skills folder is no error', async () => {
-    process.env.TESSERA_CLAUDE_SKILLS = path.join(claudeDir, 'gibt-es-nicht');
+    process.env.AETHER_CLAUDE_SKILLS = path.join(claudeDir, 'gibt-es-nicht');
     expect((await call('GET', '/api/skills')).status).toBe(200);
   });
 });

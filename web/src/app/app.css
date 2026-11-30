@@ -59,6 +59,10 @@
   padding: 0 var(--s2) 0 var(--s4);
   flex: none;
 }
+.sidebar-head .logo {
+  flex: none;
+  margin-right: var(--s1);
+}
 .sidebar-title {
   flex: 1;
   overflow: hidden;
@@ -794,6 +798,15 @@
   place-content: center;
   justify-items: center;
   gap: var(--s4);
+}
+.start-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 .start-view h1 {
   color: var(--text);

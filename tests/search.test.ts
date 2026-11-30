@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatFile, SearchHit } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { isSecretName, isSkippedDir, search } from '../server/search';
 import { tmpDir, write } from './helpers';
 
@@ -13,15 +13,15 @@ const chatFile = (texts: string[]): string =>
   } satisfies ChatFile);
 
 describe('full-text search', () => {
-  let t: Tessera;
+  let t: Aether;
   let root: string;
   let work: string;
   const find = (q: string, limit?: number): Promise<SearchHit[]> => search(t.ctx, q, limit);
 
   beforeEach(async () => {
     root = await tmpDir();
-    work = await tmpDir('tessera-work-');
-    t = await createTessera({ root, port: 0, watch: false });
+    work = await tmpDir('aether-work-');
+    t = await createAether({ root, port: 0, watch: false });
     await write(root, 'Plan/Chat.chat', chatFile([
       'Wir bauen den Wurmloch-Generator',
       'Der Generator läuft', 'noch ein Generator', 'viertes Generator-Ding', 'fünftes Generator-Wort',
@@ -103,7 +103,7 @@ describe('full-text search', () => {
     await write(work, '.pgpass', MARK);
     await write(work, '.htpasswd', MARK);
     await write(work, 'secrets.yml', MARK);
-    for (const d of ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.git', 'node_modules', '.next', '.venv', 'venv', 'target', 'dist', 'build', '__pycache__', '.tessera'])
+    for (const d of ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.git', 'node_modules', '.next', '.venv', 'venv', 'target', 'dist', 'build', '__pycache__', '.aether'])
       await write(work, `${d}/x.txt`, MARK);
     await write(root, 'secrets.md', MARK);
     expect(await find(MARK)).toEqual([]);

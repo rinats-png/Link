@@ -253,7 +253,7 @@ interface Clip {
   at: number;
 }
 let clip: Clip | null = null;
-export const CLIP_MARKER = 'tessera-canvas-clip:';
+export const CLIP_MARKER = 'aether-canvas-clip:';
 
 export function copySelection(store: CanvasStore): string | null {
   const doc = store.state.doc;

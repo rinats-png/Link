@@ -10,7 +10,7 @@ import { classifyCommand, CTL_PATH } from '../server/agents/permissions';
 import { assistantPrompt } from '../server/agents/assistant-prompt';
 import { APP_ROOT } from '../server/config';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tessera-win-'));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aether-win-'));
 
 describe('shimTarget (npm .cmd shims on Windows)', () => {
   it('returns the program an npm shim starts: a .js file or a native .exe', () => {
@@ -94,34 +94,34 @@ describe('renameRetrying (Windows: replacing a file another process holds open)'
   });
 });
 
-describe('tessera-ctl in the desktop app (TESSERA_CTL_COMMAND)', () => {
+describe('aether-ctl in the desktop app (AETHER_CTL_COMMAND)', () => {
   afterEach(() => {
-    delete process.env.TESSERA_CTL_COMMAND;
+    delete process.env.AETHER_CTL_COMMAND;
   });
 
-  it('CTL_PATH follows the app root (the bundled server sets TESSERA_APP_ROOT)', () => {
-    expect(CTL_PATH).toBe(path.join(APP_ROOT, 'bin', 'tessera-ctl.mjs'));
+  it('CTL_PATH follows the app root (the bundled server sets AETHER_APP_ROOT)', () => {
+    expect(CTL_PATH).toBe(path.join(APP_ROOT, 'bin', 'aether-ctl.mjs'));
     expect(fs.existsSync(CTL_PATH)).toBe(true);
   });
 
   it('the wrapper counts like `node <ctl>`: showing/placing is a tool, starting agents is not', () => {
-    const wrapper = 'C:/Users/ana/AppData/Roaming/Aether/bin/tessera-ctl.cmd';
+    const wrapper = 'C:/Users/ana/AppData/Roaming/Aether/bin/aether-ctl.cmd';
     expect(classifyCommand(`${wrapper} status`)).toBe('other');
-    process.env.TESSERA_CTL_COMMAND = wrapper;
+    process.env.AETHER_CTL_COMMAND = wrapper;
     expect(classifyCommand(`${wrapper} status`)).toBe('tool');
     expect(classifyCommand(`"${wrapper}" place Karte.html`)).toBe('tool');
     expect(classifyCommand(`${wrapper} spawn --provider demo`)).toBe('other');
     expect(classifyCommand(`${wrapper} place ~/geheim.html`)).toBe('sensitive');
-    expect(classifyCommand('C:/elsewhere/tessera-ctl.cmd status')).toBe('other');
+    expect(classifyCommand('C:/elsewhere/aether-ctl.cmd status')).toBe('other');
     expect(classifyCommand(`node ${CTL_PATH} status`)).toBe('tool');
   });
 
   it('the assistant prompt names the wrapper instead of `node <path>`', () => {
     const o = { vaultRoot: '/v', chatPath: 'a.chat', ctlPath: CTL_PATH, url: 'http://127.0.0.1:1' };
     expect(assistantPrompt(o)).toContain(`node ${CTL_PATH} place`);
-    process.env.TESSERA_CTL_COMMAND = '/home/ana/.config/Aether/bin/tessera-ctl';
+    process.env.AETHER_CTL_COMMAND = '/home/ana/.config/Aether/bin/aether-ctl';
     const p = assistantPrompt(o);
-    expect(p).toContain('/home/ana/.config/Aether/bin/tessera-ctl place');
+    expect(p).toContain('/home/ana/.config/Aether/bin/aether-ctl place');
     expect(p).not.toContain(`node ${CTL_PATH}`);
   });
 });

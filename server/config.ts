@@ -13,7 +13,7 @@ export interface Config {
    * copies. Lies in the user's app-data folder, outside the vault and outside every folder an agent works in.
    */
   appDir: string;
-  /** `<vault>/.tessera` — what belongs to the vault's content and carries no authority: trash, order, card data. */
+  /** `<vault>/.aether` — what belongs to the vault's content and carries no authority: trash, order, card data. */
   vaultDir: string;
   port: number;
   host: string;
@@ -25,9 +25,9 @@ export interface Config {
   webDist: string;
 }
 
-export const APP_DIR_NAME = '.tessera';
-// TESSERA_APP_ROOT: set by the bundled server (dist/server/index.mjs) and the desktop app, where this file's own path says nothing.
-export const APP_ROOT = path.resolve(process.env.TESSERA_APP_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+export const APP_DIR_NAME = '.aether';
+// AETHER_APP_ROOT: set by the bundled server (dist/server/index.mjs) and the desktop app, where this file's own path says nothing.
+export const APP_ROOT = path.resolve(process.env.AETHER_APP_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 
 export interface ConfigOverrides {
   root?: string;
@@ -69,9 +69,9 @@ export const LOOPBACK_HOST = '127.0.0.1';
 
 export async function loadConfig(over: ConfigOverrides = {}): Promise<Config> {
   const env = process.env;
-  const dev = over.dev ?? env.TESSERA_DEV === '1';
+  const dev = over.dev ?? env.AETHER_DEV === '1';
   const root = path.resolve(
-    over.root ?? env.TESSERA_VAULT ?? (dev ? path.join(APP_ROOT, '.vault-dev') : path.join(os.homedir(), 'Tessera Vault')),
+    over.root ?? env.AETHER_VAULT ?? (dev ? path.join(APP_ROOT, '.vault-dev') : path.join(os.homedir(), 'Aether Vault')),
   );
   const pkg = JSON.parse(await fs.readFile(path.join(APP_ROOT, 'package.json'), 'utf8')) as { version: string };
   // The key is the resolved path, so a vault reached through a link shares its app data.

@@ -25,10 +25,10 @@ diesen Namen) → Fenster auf `http://aether-<Zufall>.localhost:<port>/` (Chromi
 *Im Hintergrund weiterlaufen lassen* (Fenster zu, Server läuft, Tray-Symbol mit „Öffnen“/„Beenden“), *Beenden*
 (Server wird per IPC-Nachricht sauber geschlossen — Windows kennt kein SIGTERM), *Abbrechen*. Ohne laufende Agenten beendet sich die App.
 
-**Agenten und `tessera-ctl`:** Die Hülle legt in den App-Daten (`bin/tessera-ctl.cmd` bzw. `bin/tessera-ctl`) einen
-Wrapper an, der `bin/tessera-ctl.mjs` mit Electrons Node startet, und gibt seinen Pfad als `TESSERA_CTL_COMMAND` an den
+**Agenten und `aether-ctl`:** Die Hülle legt in den App-Daten (`bin/aether-ctl.cmd` bzw. `bin/aether-ctl`) einen
+Wrapper an, der `bin/aether-ctl.mjs` mit Electrons Node startet, und gibt seinen Pfad als `AETHER_CTL_COMMAND` an den
 Server. Der Assistenten-Prompt nennt dann diesen Aufruf statt `node …`, und die Rechteprüfung behandelt ihn wie `node <ctl>`.
-`tessera-ctl` meldet sich mit `AETHER_TOKEN` an, das jeder Agent für seinen Zug bekommt: nur die ctl-Routen, an seinen Chat
+`aether-ctl` meldet sich mit `AETHER_TOKEN` an, das jeder Agent für seinen Zug bekommt: nur die ctl-Routen, an seinen Chat
 gebunden, nie mehr Rechte als dieser Chat (`docs/MODULES.md`, „Sicherheit“). Das Fenster-Cookie bekommt kein Agent: es
 steht in keiner Umgebungsvariable und in keiner Datei.
 
@@ -43,9 +43,11 @@ steht in keiner Umgebungsvariable und in keiner Datei.
   beide `aether-<Zufall>.localhost:<port>`. Warum ein eigener Name: Cookies trennen nicht nach Port. Unter `127.0.0.1` ginge
   das Fenster-Cookie an jeden Server auf `127.0.0.1`, den die Web-Ansicht einbettet (ein Entwicklungsserver auf Port 3000
   bekäme das Geheimnis). Unter dem eigenen Namen bekommt es nur, wer genau diesen Namen auf seinem Port ausliefert und das
-  Fenster dorthin bringt — dafür muss er den Namen kennen (Zufall in den App-Daten). Restrisiko: eine Web-Datei, die genau
-  `http://aether-<Zufall>.localhost:<anderer Port>` einbettet, schickt das Cookie dorthin (gleicher Name, gleiche Site);
-  die Web-Ansicht lehnt diesen Namen noch nicht ab (`web/src/lib/urls.ts`, `embeddable`).
+  Fenster dorthin bringt — dafür muss er den Namen kennen (Zufall in den App-Daten). Eine Web-Datei, die genau
+  `http://aether-<Zufall>.localhost:<anderer Port>` einbettet, würde das Cookie dorthin schicken (gleicher Name, gleiche
+  Site); die Web-Ansicht lehnt diesen Namen deshalb auf jedem Port ab, ebenso jeden Loopback-Namen auf dem Port der App
+  (`web/src/lib/urls.ts`, `embeddable`; getestet in `tests/security-web.test.ts`). Im Entwicklungsbetrieb (Vite auf 5173)
+  kennt die Seite den Port des Servers (4517) nicht; dort gilt nur der Namensschutz.
 - Eigene Anfragen der Hülle (`/api/activity`, Ticket für Vault-Dateien) und die Statusdatei nutzen `http://127.0.0.1:<port>`:
   Node löst `*.localhost` nicht auf jedem System auf.
 - Der Server antwortet lokal nur, wer das Geheimnis seines Starts zeigt. Die Hülle bekommt es als einzige über den
@@ -54,7 +56,7 @@ steht in keiner Umgebungsvariable und in keiner Datei.
 - Vault-Dateien, die im Browser des Nutzers öffnen (`/vault-raw`), bekommen dort kein Cookie: die Hülle fragt den Server
   nach der Adresse mit Ticket (`?ticket=1` → Umleitung auf `/vault-raw/~<Ticket>/…`, gültig für den Ordner der Datei) und
   übergibt diese.
-- Fuses: `runAsNode` bleibt **bewusst an** (Server-Kindprozess und `tessera-ctl` brauchen es; wer die exe mit
+- Fuses: `runAsNode` bleibt **bewusst an** (Server-Kindprozess und `aether-ctl` brauchen es; wer die exe mit
   `ELECTRON_RUN_AS_NODE=1` startet, bekommt also ein Node — das kann er als angemeldeter Nutzer ohnehin);
   aus: `NODE_OPTIONS`, `--inspect`-Argumente; an: `onlyLoadAppFromAsar`, Cookie-Verschlüsselung.
   Aus bleibt die eingebettete asar-Integritätsprüfung: sie deckt nur `app.asar` ab, und fast alles liegt absichtlich daneben.
@@ -93,8 +95,8 @@ scripts/build-windows.sh  Windows-Installer und portable exe nach dist/windows/ 
 | App-Daten (Fenster, Wrapper, Statusdatei; je Vault `vaults/<Hash>/` mit Einstellungen, Rechte-Register, Geräten, Zeitplänen, Schattenkopien) | `%APPDATA%\Aether` | `~/Library/Application Support/Aether` | `~/.config/Aether` |
 | Server-Protokoll | `%APPDATA%\Aether\logs\server.log` | `~/Library/Logs/Aether/server.log` | `~/.config/Aether/logs/server.log` |
 
-`TESSERA_VAULT` überschreibt den Vault-Ort, `AETHER_DATA_DIR` den App-Daten-Ordner (er darf nicht in der Vault liegen);
-`TESSERA_DESKTOP_STATUS` den Pfad der Statusdatei (`desktop-status.json`
+`AETHER_VAULT` überschreibt den Vault-Ort, `AETHER_DATA_DIR` den App-Daten-Ordner (er darf nicht in der Vault liegen);
+`AETHER_DESKTOP_STATUS` den Pfad der Statusdatei (`desktop-status.json`
 mit `pid`, `serverPid`, `port`, `url`, `vault`, `version`), die Skripte und Tests zum Finden des Ports lesen.
 
 ## Voraussetzungen beim Nutzer

@@ -23,7 +23,7 @@ export interface TurnInput {
    */
   readDirs?: string[];
   attachments?: Attachment[];
-  /** Extra environment for the agent process (TESSERA_URL, …). */
+  /** Extra environment for the agent process (AETHER_URL, …). */
   env: Record<string, string>;
   /** Vault path of the chat this turn belongs to. */
   chatPath: string;

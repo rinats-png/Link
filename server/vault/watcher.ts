@@ -8,7 +8,7 @@ export const WATCH_DEBOUNCE_MS = 120;
 
 /**
  * Watches the vault and broadcasts debounced, bundled `vault.changed` events (to the browsers and,
- * if given, on the internal bus); errors (e.g. the inotify limit) go to `onError`. Hidden entries (`.tessera`, `.git`, dotfiles, node_modules) are ignored.
+ * if given, on the internal bus); errors (e.g. the inotify limit) go to `onError`. Hidden entries (`.aether`, `.git`, dotfiles, node_modules) are ignored.
  */
 export function watchVault(root: string, hub: Pick<Hub, 'broadcast'>, bus?: Pick<Bus, 'emit'>, onError?: (err: Error) => void): FSWatcher {
   const pending = new Set<string>();

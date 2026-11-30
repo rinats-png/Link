@@ -12,7 +12,7 @@
   btn.addEventListener('click', function () {
     var next = current() === 'light' ? 'dark' : 'light';
     root.setAttribute('data-theme', next);
-    try { localStorage.setItem('tessera-site-theme', next); } catch (e) {}
+    try { localStorage.setItem('aether-site-theme', next); } catch (e) {}
     sync();
   });
   sync();

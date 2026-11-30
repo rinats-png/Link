@@ -9,7 +9,7 @@ const APP_CSP = "frame-ancestors 'none'; media-src 'self' blob:; object-src 'non
 
 /** Same page headers as the server (server/security.ts appHeaders); /vault-raw keeps the server's own. */
 const appHeaders: Plugin = {
-  name: 'tessera-app-headers',
+  name: 'aether-app-headers',
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
       const p = (req.url ?? '/').split('?')[0]!;

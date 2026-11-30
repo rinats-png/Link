@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChatFile, TurnChanges, VaultEntry, WorktreeApplyResult } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import type { ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { Checkpoints } from '../server/changes/checkpoints';
@@ -36,7 +36,7 @@ class ScriptProvider implements Provider {
   }
 }
 
-let t: Tessera;
+let t: Aether;
 let base: string;
 let root: string;
 const temp: string[] = [];
@@ -45,7 +45,7 @@ const g = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
 
 async function repo(files: Record<string, string | Buffer>, commit = true): Promise<string> {
-  const dir = await tmpDir('tessera-repo-');
+  const dir = await tmpDir('aether-repo-');
   temp.push(dir);
   g(dir, 'init', '-q');
   for (const [rel, content] of Object.entries(files)) {
@@ -120,8 +120,8 @@ const exists = (dir: string, rel: string) =>
 const byPath = (c: TurnChanges | undefined) => Object.fromEntries((c?.files ?? []).map((f) => [f.path, f]));
 
 beforeAll(async () => {
-  root = await tmpDir('tessera-vault-');
-  t = await createTessera({ root, port: 0, watch: false });
+  root = await tmpDir('aether-vault-');
+  t = await createAether({ root, port: 0, watch: false });
   (t.ctx.chats as ChatRuntime).registerProvider(new ScriptProvider());
   base = `http://127.0.0.1:${await t.listen()}`;
 });
@@ -260,7 +260,7 @@ describe('Schattenkopien je Zug', () => {
   });
 
   it('funktioniert in Ordnern ohne Git', async () => {
-    const dir = await tmpDir('tessera-plain-');
+    const dir = await tmpDir('aether-plain-');
     temp.push(dir);
     await fs.writeFile(path.join(dir, 'notiz.txt'), 'vorher\n');
     await fs.mkdir(path.join(dir, 'node_modules/pkg'), { recursive: true });
@@ -438,7 +438,7 @@ describe('Eigene Kopie (Worktree)', () => {
     const c = await call<ChatFile>('POST', '/api/chats/worktree', { path: chat, action: 'create' });
     expect(c.status).toBe(200);
     const wt = c.body.worktree!;
-    expect(wt.branch).toBe('tessera/agent');
+    expect(wt.branch).toBe('aether/agent');
     expect(wt.repo).toBe(dir);
     expect(wt.path.startsWith(path.join(t.ctx.config.appDir, 'worktrees'))).toBe(true);
     expect(c.body.sessionId).toBeUndefined();
@@ -476,7 +476,7 @@ describe('Eigene Kopie (Worktree)', () => {
     expect(r.body.worktree).toBeUndefined();
     expect(r.body.keptBranch).toBeUndefined();
     expect(await exists(wt.path, '')).toBe(false);
-    expect(g(dir, 'branch', '--list', 'tessera/*').trim()).toBe('');
+    expect(g(dir, 'branch', '--list', 'aether/*').trim()).toBe('');
   });
 
   it('apply mit Konflikt setzt Markierungen und meldet ihn; Zweig mit Commits bleibt', async () => {
@@ -508,7 +508,7 @@ describe('Eigene Kopie (Worktree)', () => {
   });
 
   it('verlangt ein Repository mit Commit', async () => {
-    const plain = await tmpDir('tessera-nogit-');
+    const plain = await tmpDir('aether-nogit-');
     temp.push(plain);
     const chat = await chatIn(plain);
     const r = await call<{ error: string }>('POST', '/api/chats/worktree', { path: chat, action: 'create' });
@@ -524,7 +524,7 @@ describe('Eigene Kopie (Worktree)', () => {
 
 describe('Aufräumen', () => {
   it('entfernt alte Schattenkopien und hält die Größe ein', async () => {
-    const store = await tmpDir('tessera-cp-');
+    const store = await tmpDir('aether-cp-');
     const dir = await repo({ 'a.txt': 'a\n' });
     temp.push(store);
     const cp = new Checkpoints(store);

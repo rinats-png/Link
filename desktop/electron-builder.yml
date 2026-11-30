@@ -10,7 +10,7 @@ directories:
 afterPack: desktop/after-pack.cjs
 
 # Only the main process (and package.json) live in app.asar. Everything the server child, the agents and Windows
-# itself read as plain files is unpacked next to it: the bundled server, the web client, seed/, bin/tessera-ctl.mjs
+# itself read as plain files is unpacked next to it: the bundled server, the web client, seed/, bin/aether-ctl.mjs
 # (run by agents through Electron's Node), the icons and the two runtime dependencies (node-pty is native).
 asar: true
 asarUnpack:
@@ -37,7 +37,7 @@ files:
   - dist/web/**
   - dist/icons/**
   - seed/**
-  - bin/tessera-ctl.mjs
+  - bin/aether-ctl.mjs
   # Production dependencies are added by electron-builder: only the Agent SDK and node-pty (+ node-addon-api).
   # The SDK's bundled Claude binaries (≈ 380 MB each) are not needed: the app starts the user's own `claude`.
   - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
@@ -50,7 +50,7 @@ files:
 
 # Electron fuses (binary switches, cannot be changed at run time).
 electronFuses:
-  # Must stay on: the server runs in a child process with ELECTRON_RUN_AS_NODE, and agents run tessera-ctl that way.
+  # Must stay on: the server runs in a child process with ELECTRON_RUN_AS_NODE, and agents run aether-ctl that way.
   runAsNode: true
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false

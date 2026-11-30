@@ -179,7 +179,7 @@ const stamp = (t: number) => {
 
 /**
  * Passes answers along the arrows of flow frames. The canvas file is read fresh for every step;
- * run state (runs, waiting items, log) lives in `.tessera/flows/<key>.json`.
+ * run state (runs, waiting items, log) lives in `.aether/flows/<key>.json`.
  * Every mutation runs in one serialized chain, so events never interleave.
  */
 export class FlowEngine {

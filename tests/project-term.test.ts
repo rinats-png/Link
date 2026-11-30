@@ -3,11 +3,11 @@ import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { SessionRegistry } from '../server/term/sessions';
 import { tmpDir } from './helpers';
 
-let t: Tessera;
+let t: Aether;
 let port: number;
 let tmp: string;
 let work: string;
@@ -52,9 +52,9 @@ async function status(qs: Record<string, string>, headers: Record<string, string
 beforeAll(async () => {
   tmp = await tmpDir();
   work = path.join(tmp, 'work');
-  await fs.mkdir(path.join(work, '.tessera', 'worktrees', 'wt1'), { recursive: true });
+  await fs.mkdir(path.join(work, '.aether', 'worktrees', 'wt1'), { recursive: true });
   linkedWork = work;
-  t = await createTessera({ root: path.join(tmp, 'Vault'), port: 0, dev: true, watch: false });
+  t = await createAether({ root: path.join(tmp, 'Vault'), port: 0, dev: true, watch: false });
   port = await t.listen();
   const base = `http://127.0.0.1:${port}`;
   await fetch(base + '/api/vault/create', { method: 'POST', headers: { cookie: t.ctx.auth.windowCookie(), 'content-type': 'application/json' }, body: JSON.stringify({ folder: '', kind: 'folder', name: 'Proj' }) });
@@ -81,11 +81,11 @@ describe('terminal handshake', () => {
     expect(await status({ cwd: 'relative' })).toBe(400);
     expect(await status({})).toBe(400);
     expect(await status({ folder: '../..' })).toBe(400);
-    expect(await status({ folder: '.tessera' })).toBe(400);
+    expect(await status({ folder: '.aether' })).toBe(400);
     expect(await status({ folder: 'Proj/Sub' })).toBe(101); // below a project: its working folder
     expect(await status({ cwd: linkedWork })).toBe(101);
     // Own copies live below <appDir>/worktrees only; the old place inside a working folder is not a terminal folder.
-    expect(await status({ cwd: path.join(work, '.tessera', 'worktrees', 'wt1') })).toBe(403);
+    expect(await status({ cwd: path.join(work, '.aether', 'worktrees', 'wt1') })).toBe(403);
     const copy = path.join(t.ctx.config.appDir, 'worktrees', 'wt1');
     await fs.mkdir(copy, { recursive: true });
     expect(await status({ cwd: copy })).toBe(101);
@@ -115,14 +115,14 @@ describe('terminal sessions', () => {
     const id = 'sess-echo-1';
     const a = open({ folder: 'Proj', id });
     await a.ready;
-    a.send('echo tessera-$((40+2))\n');
-    await a.until(() => /tessera-42\r?\n/.test(a.out.text));
+    a.send('echo aether-$((40+2))\n');
+    await a.until(() => /aether-42\r?\n/.test(a.out.text));
     a.ws.close();
     await new Promise((r) => setTimeout(r, 100));
 
     const b = open({ folder: 'Proj', id });
     await b.ready;
-    await b.until(() => /tessera-42\r?\n/.test(b.out.text));
+    await b.until(() => /aether-42\r?\n/.test(b.out.text));
     // still the same shell: a variable survives
     b.send('X=kept; echo $X\n');
     await b.until(() => /kept\r?\n/.test(b.out.text));
@@ -137,7 +137,7 @@ describe('terminal sessions', () => {
     await c.ready;
     c.send('echo "[$X]"\n');
     await c.until(() => /\[\]\r?\n/.test(c.out.text));
-    expect(c.out.text).not.toContain('tessera-42');
+    expect(c.out.text).not.toContain('aether-42');
     c.ws.send(JSON.stringify({ close: true }));
   });
 
@@ -183,7 +183,7 @@ describe('terminal sessions', () => {
   });
 
   it('falls back to a plain shell without node-pty', async () => {
-    process.env.TESSERA_TERM_NOPTY = '1';
+    process.env.AETHER_TERM_NOPTY = '1';
     try {
       const a = open({ folder: 'Proj', id: 'sess-simple-1' });
       await a.ready;
@@ -192,7 +192,7 @@ describe('terminal sessions', () => {
       await a.until(() => /plain-ok\r?\n/.test(a.out.text.replace('echo plain-ok', '')));
       a.ws.send(JSON.stringify({ close: true }));
     } finally {
-      delete process.env.TESSERA_TERM_NOPTY;
+      delete process.env.AETHER_TERM_NOPTY;
     }
   });
 });
@@ -211,7 +211,7 @@ describe('cleanup', () => {
   });
 
   it('leaves no shell behind when the server closes', async () => {
-    const other = await createTessera({ root: path.join(tmp, 'Vault2'), port: 0, dev: true, watch: false });
+    const other = await createAether({ root: path.join(tmp, 'Vault2'), port: 0, dev: true, watch: false });
     const p = await other.listen();
     const ws = new WebSocket(`ws://127.0.0.1:${p}/ws/term?cwd=${encodeURIComponent(other.ctx.config.root)}&id=zombie-test`, { headers: { cookie: other.ctx.auth.windowCookie() } });
     const pids: number[] = [];

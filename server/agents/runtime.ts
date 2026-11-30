@@ -52,9 +52,9 @@ const DEFAULT_TURN_IDLE_MS = 15 * 60_000;
 /** While a step is open (e.g. a long shell command without output) the idle limit is this many times longer. */
 const OPEN_STEP_FACTOR = 4;
 
-/** Idle limit of a turn: TESSERA_TURN_IDLE_MS (tests use small values), else 15 minutes. */
+/** Idle limit of a turn: AETHER_TURN_IDLE_MS (tests use small values), else 15 minutes. */
 function turnIdleMs(): number {
-  const v = Number(process.env.TESSERA_TURN_IDLE_MS);
+  const v = Number(process.env.AETHER_TURN_IDLE_MS);
   return Number.isFinite(v) && v > 0 ? v : DEFAULT_TURN_IDLE_MS;
 }
 
@@ -610,7 +610,7 @@ export class ChatRuntime implements ChatService {
     if (run.stopped) return undefined;
 
     const { config } = this.ctx;
-    // The agent's own, narrow access for tessera-ctl: only for this turn, measured against this chat's rights.
+    // The agent's own, narrow access for aether-ctl: only for this turn, measured against this chat's rights.
     const grant = this.ctx.auth.grantAgent({ chat: () => run.path, permission: () => this.live.get(run.path)?.permission ?? 'readonly' });
     run.revoke = grant.revoke;
     const input: TurnInput = {
@@ -629,11 +629,11 @@ export class ChatRuntime implements ChatService {
       // From the register, not from the chat file: "Immer erlauben" rules are bound to it.
       chatId: chat.id,
       env: {
-        TESSERA_URL: `http://${config.host}:${config.port}`,
+        AETHER_URL: `http://${config.host}:${config.port}`,
         AETHER_TOKEN: grant.token,
-        TESSERA_CHAT: run.path,
-        TESSERA_VAULT: config.root,
-        TESSERA_CTL: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
+        AETHER_CHAT: run.path,
+        AETHER_VAULT: config.root,
+        AETHER_CTL: path.join(config.appRoot, 'bin', 'aether-ctl.mjs'),
       },
     };
     await fs.mkdir(run.workdir, { recursive: true }).catch(() => {});
@@ -746,7 +746,7 @@ export class ChatRuntime implements ChatService {
         assistantPrompt({
           vaultRoot: config.root,
           chatPath: run.path,
-          ctlPath: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
+          ctlPath: path.join(config.appRoot, 'bin', 'aether-ctl.mjs'),
           url: `http://127.0.0.1:${config.port}`,
         }),
       );

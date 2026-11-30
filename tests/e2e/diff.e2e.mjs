@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { eventually, scenario, tempDir } from './harness.mjs';
 
-const repo = await tempDir('tessera-e2e-repo-');
+const repo = await tempDir('aether-e2e-repo-');
 
 await scenario('diff', { demoSpeed: 6 }, async ({ app, browser, step }) => {
   step('Projekt mit Git-Repo, Demo-Zug legt eine Datei an');

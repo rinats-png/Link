@@ -100,7 +100,7 @@ function buildWeb() {
 const asText = (content) => (typeof content === 'string' || Buffer.isBuffer(content) ? content : JSON.stringify(content, null, 2));
 
 /**
- * Starts an isolated Tessera server.
+ * Starts an isolated Aether server.
  * @param {{ demoSpeed?: number, port?: number, env?: Record<string,string>, seed?: Record<string, unknown> | ((app: object) => Promise<void>), vault?: string }} [opts]
  *   seed: files to put into the vault after the start (path → text | JSON value), or a function that does it.
  *   vault: reuse this vault directory (restart); the caller owns it.
@@ -112,12 +112,12 @@ export async function startApp(opts = {}) {
     return makeApp({ baseUrl: process.env.E2E_BASE_URL, cookie: process.env.E2E_COOKIE ?? '', vault, stop: async () => {}, restart: async () => { throw new Error('restart needs an own server'); } }, opts);
   }
   buildWeb();
-  const tmp = opts.vault ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-e2e-'));
+  const tmp = opts.vault ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'aether-e2e-'));
   const vault = opts.vault ?? path.join(tmp, 'Vault');
   const port = opts.port ?? (await freePort());
   // App data next to the vault's parent, never in the user's own app-data folder; a restart on the same vault finds it again.
   const dataDir = path.join(path.dirname(vault), 'data');
-  const env = { ...process.env, TESSERA_VAULT: vault, AETHER_DATA_DIR: dataDir, PORT: String(port), TESSERA_DEV: '', TESSERA_DEMO_SPEED: String(opts.demoSpeed ?? 4), ...opts.env };
+  const env = { ...process.env, AETHER_VAULT: vault, AETHER_DATA_DIR: dataDir, PORT: String(port), AETHER_DEV: '', AETHER_DEMO_SPEED: String(opts.demoSpeed ?? 4), ...opts.env };
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   children.add(child);
   let exited = false;

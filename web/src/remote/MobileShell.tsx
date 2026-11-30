@@ -51,11 +51,11 @@ export function MobileShell() {
   const pane = useTabs((s) => (s.focused === 'split' && s.split ? s.split : s.main));
   const tab = activeTab(pane);
 
-  // The phone's back button/gesture closes the open file instead of leaving Tessera.
+  // The phone's back button/gesture closes the open file instead of leaving Aether.
   const pushed = useRef(false);
   useEffect(() => {
     if (tab && !pushed.current) {
-      history.pushState({ tessera: 'open' }, '');
+      history.pushState({ aether: 'open' }, '');
       pushed.current = true;
     }
     if (!tab) pushed.current = false;
@@ -98,7 +98,7 @@ function OpenFile({ id, path, pushed }: { id: string; path: string; pushed: Reac
   }, [kind, path]);
 
   const back = () => {
-    if (pushed.current && history.state?.tessera === 'open') history.back();
+    if (pushed.current && history.state?.aether === 'open') history.back();
     else useTabs.getState().close(id);
   };
 

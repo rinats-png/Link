@@ -92,7 +92,7 @@ function flatten(tree: Tree, dir: string, depth: number, out: Row[]): void {
 }
 
 function dragFile(e: DragEvent, scope: Scope, entry: ProjectFileEntry) {
-  e.dataTransfer.setData('application/x-tessera-project-file', JSON.stringify({ folder: scope.folder, path: entry.path }));
+  e.dataTransfer.setData('application/x-aether-project-file', JSON.stringify({ folder: scope.folder, path: entry.path }));
   if (scope.link) e.dataTransfer.setData('text/plain', absolutePath(scope.link.workdir, entry.path));
   e.dataTransfer.effectAllowed = 'copyLink';
 }

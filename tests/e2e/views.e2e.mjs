@@ -91,9 +91,9 @@ await scenario('views', async ({ app, browser, step }) => {
 <p id="out">leer</p><button id="set">setzen</button>
 <script>
 function ask(m){return new Promise(r=>{const requestId=Math.random().toString(36).slice(2);addEventListener('message',function a(e){if(e.data?.requestId!==requestId)return;removeEventListener('message',a);r(e.data)});parent.postMessage({...m,requestId},'*')})}
-document.getElementById('set').onclick=()=>ask({type:'tessera.data.set',data:{wert:42}}).then(r=>document.title='gesetzt '+r.ok);
-ask({type:'tessera.data.get'}).then(r=>{document.getElementById('out').textContent='daten:'+JSON.stringify(r.data)});
-addEventListener('message',e=>{if(e.data?.type==='tessera.theme')document.body.dataset.theme=e.data.theme+':'+Object.keys(e.data.tokens||{}).length});
+document.getElementById('set').onclick=()=>ask({type:'aether.data.set',data:{wert:42}}).then(r=>document.title='gesetzt '+r.ok);
+ask({type:'aether.data.get'}).then(r=>{document.getElementById('out').textContent='daten:'+JSON.stringify(r.data)});
+addEventListener('message',e=>{if(e.data?.type==='aether.theme')document.body.dataset.theme=e.data.theme+':'+Object.keys(e.data.tokens||{}).length});
 ${probe}
 </script></body></html>`;
   await write(card, cardHtml(''));
@@ -112,7 +112,7 @@ ${probe}
   await page.locator('.card-title').getByText(/Test-Karte|gesetzt/).waitFor();
   // Source view.
   await page.getByRole('button', { name: 'Quelltext' }).click();
-  await page.locator('.card-source').getByText('tessera.data.get').waitFor();
+  await page.locator('.card-source').getByText('aether.data.get').waitFor();
   await page.getByRole('button', { name: 'Quelltext' }).click();
 
   // Live reload when the file changes.
@@ -125,7 +125,7 @@ ${probe}
   const probeCard = `Views-Probe-${stamp}.html`;
   const probe = `
 const res = {};
-const note = (k, v) => { res[k] = v; ask({type:'tessera.data.set', data: res}); };
+const note = (k, v) => { res[k] = v; ask({type:'aether.data.set', data: res}); };
 async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name, 'blocked:' + (e && e.name)); } }
 (async () => {
   await t('parentDocument', () => parent.document.title);

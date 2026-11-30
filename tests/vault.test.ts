@@ -68,7 +68,7 @@ describe('create', () => {
 });
 
 describe('tree', () => {
-  it('hides dotfiles, .tessera and node_modules; folders first, then A–Z', async () => {
+  it('hides dotfiles, .aether and node_modules; folders first, then A–Z', async () => {
     await write(root, 'b.md', '');
     await write(root, 'A.md', '');
     await write(root, '.hidden', '');
@@ -175,7 +175,7 @@ describe('trash', () => {
     const { trashId: keep } = await vault.remove('new.md');
     const removed = await vault.cleanupTrash(TRASH_MAX_AGE_MS, Date.now() + TRASH_MAX_AGE_MS - 1000);
     expect(removed).toBe(0);
-    const meta = path.join(root, '.tessera/trash', (await vault.listTrash()).find((t) => t.path === 'old.md')!.trashId + '.json');
+    const meta = path.join(root, '.aether/trash', (await vault.listTrash()).find((t) => t.path === 'old.md')!.trashId + '.json');
     const m = JSON.parse(await fs.readFile(meta, 'utf8'));
     await fs.writeFile(meta, JSON.stringify({ ...m, deletedAt: Date.now() - TRASH_MAX_AGE_MS - 1 }));
     expect(await vault.cleanupTrash()).toBe(1);

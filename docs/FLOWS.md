@@ -70,9 +70,10 @@ führendes „Verdict:“/„Urteil:“ – genau dieses Wort ist. `FAIL`, `**Pa
 **Übergabe mit Fakten.** Hat der Zug des Absenders Dateien geändert (`changes` der Nachricht, aus den Schattenkopien
 in `server/changes/`), hängt die Engine an die Nachricht an einen Chat eine Übersicht an, ohne Modellaufruf: „Änderungen
 in diesem Zug (vom System ermittelt …)“, je Pfad `neu:`/`gelöscht:`/`umbenannt:` mit `(+a −r)`, höchstens 15, dann
-„… und n weitere (insgesamt …)“; ohne Schattenkopie nur die Pfade laut den Schritten. Dazu „Selbst ansehen: `git diff`
-im Arbeitsordner“ – arbeitete der Absender in einer eigenen Kopie, mit deren Pfad, und der Ordner geht als Anhang
-(Ordner) mit, damit der Empfänger dort lesen darf (`tessera-ctl` hat keinen Diff-Befehl). Urteilt der Empfänger (Rechte
+„… und n weitere (insgesamt …)“; ohne Schattenkopie nur die Pfade laut den Schritten. Dazu „Selbst ansehen: die oben genannten Dateien direkt lesen“ – arbeitete der Absender in einer eigenen Kopie, mit
+deren Pfad, und der Ordner geht als Anhang (Ordner) mit, damit der Empfänger dort lesen darf (`aether-ctl` hat keinen
+Diff-Befehl). Der Satz nennt auch, was in einem Git-Repository ohne Rückfrage läuft (`git diff --cached`, `git show`) und was
+fragt (`git diff` gegen den Arbeitsbaum, `git status`; `docs/PROVIDERS.md`). Urteilt der Empfänger (Rechte
 `readonly` oder ausgehende Pfeile mit Wort), kommt der Satz dazu, die Änderungen selbst zu lesen und sich nicht auf die
 Zusammenfassung zu verlassen. Bei `wait-all` steht jede Übersicht unter dem Namen ihres Absenders. Notizen und Karten
 bekommen nur die Antwort.
@@ -80,9 +81,9 @@ bekommen nur die Antwort.
 In eine **Notiz** wird angehängt (`**Absender** · 30.11.2026 14:05`, darunter die Antwort). Eine **Karte** bekommt
 in ihren Kartendaten `inbox: [{ from, text, at, runId }]` (die letzten 50) und ein `vault.changed`.
 
-**Karten als Absender.** Hat eine Karte in einem Flow ausgehende Pfeile, geht ihr `tessera.send` entlang dieser Pfeile
+**Karten als Absender.** Hat eine Karte in einem Flow ausgehende Pfeile, geht ihr `aether.send` entlang dieser Pfeile
 wie die Antwort eines Chats (im laufenden Lauf, sonst in einem neuen) — aber nie von selbst: Die Oberfläche zeigt
-„<Karte> will an den Flow <Name> senden · Senden“, erst der Klick sendet. Ohne solche Pfeile füllt `tessera.send` wie
+„<Karte> will an den Flow <Name> senden · Senden“, erst der Klick sendet. Ohne solche Pfeile füllt `aether.send` wie
 bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?path=<karte>` →
 `[{ canvas, groupId, nodeId, flow }]`, `POST /api/flows/emit { canvas, groupId, nodeId, text }` → `{ runId }`.
 
@@ -117,7 +118,7 @@ unterwegs ist; `restart: true` stoppt ihn vorher) · `stop` (stoppt die Züge de
 `pause { paused }` (Antworten sammeln sich und gehen beim Fortsetzen weiter) · `GET log` (neueste zuerst, 200) ·
 `GET state` → `{ runId, state, paused, running }`. Ereignisse: `flow.state`, `flow.hop` (je Pfeil), `flow.waiting`.
 
-Laufzustand: `<vault>/.tessera/flows/<hash>.json`. Nach einem Neustart: fertige Antworten gehen weiter, abgebrochene Züge werden `failed` („beim Neustart unterbrochen“).
+Laufzustand: `<vault>/.aether/flows/<hash>.json`. Nach einem Neustart: fertige Antworten gehen weiter, abgebrochene Züge werden `failed` („beim Neustart unterbrochen“).
 
 **Zeitplan** (`flow.schedule`: `every` hour|day|week, `at`, `weekday`, `text`, `paused`), jede Minute geprüft. Verpasst (Server aus) → einmal
 nachholen, außer der nächste Termin ist näher als 10 Minuten; läuft der vorige Lauf noch → ausgelassen und protokolliert.

@@ -1,4 +1,4 @@
-// Aether desktop shell (user-visible name; identifiers in code still say Tessera until the rename): starts the server
+// Aether desktop shell: starts the server
 // (dist/electron/server-host.mjs), on a free port on 127.0.0.1, and shows its page in a window.
 import { app, BrowserWindow, dialog, Menu, nativeImage, screen, session, shell, Tray, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -23,7 +23,7 @@ if (app.isPackaged && DEBUG_SWITCHES.some((s) => app.commandLine.hasSwitch(s))) 
  */
 const APP_ROOT = app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked');
 const ICONS = path.join(APP_ROOT, 'dist', 'icons');
-const STATUS_FILE = process.env.TESSERA_DESKTOP_STATUS || path.join(app.getPath('userData'), 'desktop-status.json');
+const STATUS_FILE = process.env.AETHER_DESKTOP_STATUS || path.join(app.getPath('userData'), 'desktop-status.json');
 const LOG_FILE = path.join(app.getPath('logs'), 'server.log');
 const STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
 const BACKGROUND = '#0b1415';
@@ -112,19 +112,19 @@ function fail(err: unknown): void {
 // ───────────────────────────── Server ─────────────────────────────
 
 function startServer(): Promise<Server> {
-  const vault = process.env.TESSERA_VAULT || path.join(app.getPath('documents'), 'Aether Vault');
+  const vault = process.env.AETHER_VAULT || path.join(app.getPath('documents'), 'Aether Vault');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1',
-    TESSERA_APP_ROOT: APP_ROOT,
-    TESSERA_VAULT: vault,
-    TESSERA_CTL_COMMAND: writeCtlWrapper(),
+    AETHER_APP_ROOT: APP_ROOT,
+    AETHER_VAULT: vault,
+    AETHER_CTL_COMMAND: writeCtlWrapper(),
     // Registers, settings and devices live in the app's own data folder, outside the vault and every working folder.
     AETHER_DATA_DIR: app.getPath('userData'),
     // Port 0: the system picks a free one, so a server started from the repository (4517) keeps running.
     PORT: '0',
   };
-  delete env.TESSERA_DEV;
+  delete env.AETHER_DEV;
 
   fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
   if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 5 * 1024 * 1024) fs.rmSync(LOG_FILE);
@@ -207,7 +207,7 @@ async function stopServer(): Promise<void> {
 }
 
 /**
- * Agents run `tessera-ctl`, but a packaged app brings no `node` onto the user's PATH. This wrapper runs it with
+ * Agents run `aether-ctl`, but a packaged app brings no `node` onto the user's PATH. This wrapper runs it with
  * Electron's Node (ELECTRON_RUN_AS_NODE). Returns its path (forward slashes on Windows: Git Bash and PowerShell
  * both take them, a backslash would be eaten by bash), which the server puts into the assistant prompt.
  */
@@ -215,14 +215,14 @@ function writeCtlWrapper(): string {
   const dir = path.join(app.getPath('userData'), 'bin');
   fs.mkdirSync(dir, { recursive: true });
   const exe = process.execPath;
-  const ctl = path.join(APP_ROOT, 'bin', 'tessera-ctl.mjs');
+  const ctl = path.join(APP_ROOT, 'bin', 'aether-ctl.mjs');
   if (process.platform === 'win32') {
-    const file = path.join(dir, 'tessera-ctl.cmd');
+    const file = path.join(dir, 'aether-ctl.cmd');
     const q = (p: string) => `"${p.replace(/%/g, '%%')}"`;
     fs.writeFileSync(file, ['@echo off', 'setlocal', 'set ELECTRON_RUN_AS_NODE=1', `${q(exe)} ${q(ctl)} %*`, 'exit /b %ERRORLEVEL%', ''].join('\r\n'));
     return file.replace(/\\/g, '/');
   }
-  const file = path.join(dir, 'tessera-ctl');
+  const file = path.join(dir, 'aether-ctl');
   const q = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
   fs.writeFileSync(file, ['#!/bin/sh', `ELECTRON_RUN_AS_NODE=1 exec ${q(exe)} ${q(ctl)} "$@"`, ''].join('\n'), { mode: 0o755 });
   fs.chmodSync(file, 0o755);

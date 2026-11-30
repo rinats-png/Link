@@ -11,7 +11,7 @@ export function isHiddenName(name: string): boolean {
 
 /**
  * Normalizes a client-supplied vault path to POSIX, relative, without leading/trailing slash.
- * Rejects absolute paths, `..`, NUL bytes and hidden segments (`.tessera`, `.git`, dotfiles).
+ * Rejects absolute paths, `..`, NUL bytes and hidden segments (`.aether`, `.git`, dotfiles).
  * The vault root is "".
  */
 export function normalizeVaultPath(input: unknown): string {
@@ -50,7 +50,7 @@ export async function resolveInVault(root: string, vaultPath: string): Promise<s
     try {
       const real = await fs.realpath(probe);
       if (!isInside(realRoot, real)) throw new HttpError(403, 'Pfad zeigt aus der Vault heraus');
-      // The name was checked above; what counts is where it leads (a link or a short name may end in `.tessera` or `.git`).
+      // The name was checked above; what counts is where it leads (a link or a short name may end in `.aether` or `.git`).
       if (path.relative(realRoot, real).split(path.sep).some((seg) => seg && isHiddenName(seg))) throw new HttpError(403, 'Versteckter Pfad nicht erlaubt');
       return abs;
     } catch (err) {

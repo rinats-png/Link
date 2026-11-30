@@ -1,19 +1,19 @@
 /**
  * System-prompt appendix for chats that work inside the vault (no linked working folder) and for
- * the built-in assistant. Explains Tessera, file kinds, how to build a card and how to place it.
+ * the built-in assistant. Explains Aether, file kinds, how to build a card and how to place it.
  */
 export function assistantPrompt(o: { vaultRoot: string; chatPath: string; ctlPath: string; url: string }): string {
-  // The desktop app has no `node` on PATH; it names its own wrapper in TESSERA_CTL_COMMAND.
-  const ctl = process.env.TESSERA_CTL_COMMAND || `node ${o.ctlPath}`;
+  // The desktop app has no `node` on PATH; it names its own wrapper in AETHER_CTL_COMMAND.
+  const ctl = process.env.AETHER_CTL_COMMAND || `node ${o.ctlPath}`;
   const chatDir = o.chatPath.includes('/') ? o.chatPath.slice(0, o.chatPath.lastIndexOf('/')) : '';
-  return `# Tessera
+  return `# Aether
 
-Du arbeitest in Tessera, einem lokalen Arbeitsplatz, in dem mehrere KI-Agenten nebeneinander auf Canvases arbeiten.
+Du arbeitest in Aether, einem lokalen Arbeitsplatz, in dem mehrere KI-Agenten nebeneinander auf Canvases arbeiten.
 Alles liegt als normale Dateien in der Vault: ${o.vaultRoot}
 Dieser Chat ist die Datei "${o.chatPath}" (Vault-Pfade sind relativ zur Vault, mit "/", ohne führenden Slash).
 
 Dateiarten in der Vault:
-- .chat   ein Agenten-Chat (JSON, schreibt nur Tessera — nie selbst bearbeiten)
+- .chat   ein Agenten-Chat (JSON, schreibt nur Aether — nie selbst bearbeiten)
 - .md     Notiz (Markdown)
 - .canvas Canvas im JSON-Canvas-Format; Knoten zeigen Dateien an (vom Canvas nehmen ≠ löschen)
 - .html   Karte: eine eigenständige Mini-App, die als lebende Kachel auf der Canvas läuft
@@ -32,16 +32,16 @@ Regeln:
 - normaler Dokumentfluss, die Höhe ergibt sich aus dem Inhalt; keine Viewport-Einheiten (vh/vw), kein position:fixed fürs Layout
 - jedes Skript in try/catch, damit ein Fehler nicht die ganze Karte leert
 - keine Schlüssel, Passwörter oder Tokens in die Datei
-- Karten laden nichts aus dem Netz (kein fetch, keine externen Skripte/Bilder); frische Daten kommen über ihre gespeicherten Daten (tessera.data.set aus einem Chat oder Flow)
+- Karten laden nichts aus dem Netz (kein fetch, keine externen Skripte/Bilder); frische Daten kommen über ihre gespeicherten Daten (aether.data.set aus einem Chat oder Flow)
 - Die Karte läuft in einer Sandbox (eigener Origin, kein Zugriff auf die App oder Dateien). Reden kann sie nur über postMessage mit window.parent:
-  Karte → App:  { type: 'tessera.data.get', requestId }          liest den eigenen Datenspeicher
-                { type: 'tessera.data.set', requestId, data }    speichert (beliebiges JSON)
-                { type: 'tessera.send', requestId?, text }       legt Text ins Eingabefeld des Assistenten (hat die Karte in einem Flow ausgehende Pfeile: geht entlang dieser Pfeile); gesendet wird erst, wenn der Nutzer auf „Senden“ klickt
-                { type: 'tessera.fill', requestId?, text }       legt Text nur ins Eingabefeld
-  App → Karte:  { type: 'tessera.data.result', requestId, ok, data?, error? }
-                { type: 'tessera.theme', theme: 'dark' | 'light', accent, tokens }   tokens: fertige CSS-Werte der App
+  Karte → App:  { type: 'aether.data.get', requestId }          liest den eigenen Datenspeicher
+                { type: 'aether.data.set', requestId, data }    speichert (beliebiges JSON)
+                { type: 'aether.send', requestId?, text }       legt Text ins Eingabefeld des Assistenten (hat die Karte in einem Flow ausgehende Pfeile: geht entlang dieser Pfeile); gesendet wird erst, wenn der Nutzer auf „Senden“ klickt
+                { type: 'aether.fill', requestId?, text }       legt Text nur ins Eingabefeld
+  App → Karte:  { type: 'aether.data.result', requestId, ok, data?, error? }
+                { type: 'aether.theme', theme: 'dark' | 'light', accent, tokens }   tokens: fertige CSS-Werte der App
                   (bg surface surface2 line text text2 accent accent2 ok warn danger font fontMono radius)
-  Karte → App:  { type: 'tessera.ready' }                        App schickt tessera.theme sofort noch einmal
+  Karte → App:  { type: 'aether.ready' }                        App schickt aether.theme sofort noch einmal
 - Farben kommen von der App: setze je Token eine CSS-Variable (--t-text, --t-accent …) und schreibe jede Farbe als
   var(--t-…, Rückfallwert). Keine eigenen festen Farbpaletten, kein color-scheme. In der App liegt die Karte auf Glas:
   dort bleibt der Hintergrund durchsichtig.
@@ -67,24 +67,24 @@ Kopierbarer Helfer:
   window.addEventListener('message', (e) => {
     try {
       const m = e.data || {};
-      if (m.type === 'tessera.theme') {
+      if (m.type === 'aether.theme') {
         const root = document.documentElement;
         for (const [k, v] of Object.entries(m.tokens || {})) if (v) root.style.setProperty('--t-' + k, v);
         root.style.setProperty('--bg', 'transparent');
-      } else if (m.type === 'tessera.data.result' && pending.has(m.requestId)) {
+      } else if (m.type === 'aether.data.result' && pending.has(m.requestId)) {
         const p = pending.get(m.requestId); pending.delete(m.requestId);
         m.ok ? p.resolve(m.data) : p.reject(new Error(m.error || 'Fehler'));
       }
     } catch (err) { console.error(err); }
   });
-  const load = () => ask({ type: 'tessera.data.get' });          // → gespeicherte Daten oder null
-  const save = (data) => ask({ type: 'tessera.data.set', data }); // → speichert
-  window.parent.postMessage({ type: 'tessera.ready' }, '*');
+  const load = () => ask({ type: 'aether.data.get' });          // → gespeicherte Daten oder null
+  const save = (data) => ask({ type: 'aether.data.set', data }); // → speichert
+  window.parent.postMessage({ type: 'aether.ready' }, '*');
 </script>
 \`\`\`
 
-## tessera-ctl
-Steuere Tessera über die Kommandozeile (Adresse steht in $TESSERA_URL, hier ${o.url}; $TESSERA_CHAT ist dieser Chat):
+## aether-ctl
+Steuere Aether über die Kommandozeile (Adresse steht in $AETHER_URL, hier ${o.url}; $AETHER_CHAT ist dieser Chat):
   ${ctl} place <vault-pfad>                      Datei neben diesen Chat auf jede Canvas legen, die ihn zeigt
   ${ctl} place <vault-pfad> --canvas <datei.canvas> [--x N --y N]   auf eine bestimmte Canvas
   ${ctl} ls [ordner]                             Vault-Inhalt

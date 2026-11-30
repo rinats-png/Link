@@ -15,7 +15,7 @@ beforeAll(async () => {
   dir = await tmpDir('gate-');
   work = path.join(dir, 'work');
   vault = path.join(dir, 'vault');
-  for (const d of [path.join(work, 'src'), path.join(work, '.git'), path.join(work, 'sub'), path.join(vault, '.tessera')]) await fs.mkdir(d, { recursive: true });
+  for (const d of [path.join(work, 'src'), path.join(work, '.git'), path.join(work, 'sub'), path.join(vault, '.aether')]) await fs.mkdir(d, { recursive: true });
   await fs.writeFile(path.join(work, '.env'), 'DUMMY=1\n');
   await fs.writeFile(path.join(work, '.git', 'config'), '[core]\n');
   await fs.writeFile(path.join(work, 'src', 'a.ts'), 'export {};\n');

@@ -47,7 +47,7 @@ export function registerShellHandlers(): void {
     if (target) revealOnCanvas(target, path);
     else useTabs.getState().open(path);
     revealInSidebar(path);
-    if (messageId) window.dispatchEvent(new CustomEvent('tessera:reveal-message', { detail: { path, messageId } }));
+    if (messageId) window.dispatchEvent(new CustomEvent('aether:reveal-message', { detail: { path, messageId } }));
   });
   onRequest('open-settings', ({ section }) => openSettings((section as SettingsSection | undefined) ?? 'look'));
   onRequest('link-folder', ({ folder }) => {

@@ -15,7 +15,7 @@ import { newMenu } from './entryMenus';
 import { revealInSidebar, useShell } from './shell';
 import { PATHS_TYPE, PATH_TYPE } from './SidebarTree';
 
-export const TAB_TYPE = 'application/x-tessera-tab';
+export const TAB_TYPE = 'application/x-aether-tab';
 
 type TabStatus = 'working' | 'waiting' | null;
 

@@ -36,7 +36,7 @@ type OrderMap = Record<string, string[]>;
 
 export interface VaultOptions {
   root: string;
-  /** `<vault>/.tessera`: trash and order. Content of the vault, no authority (see docs/MODULES.md). */
+  /** `<vault>/.aether`: trash and order. Content of the vault, no authority (see docs/MODULES.md). */
   appDir: string;
   bus?: Bus;
   /** Current settings, used for default chat contents. */

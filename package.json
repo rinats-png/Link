@@ -1,5 +1,5 @@
 {
-  "name": "tessera",
+  "name": "aether",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
   "main": "dist/electron/main.cjs",
   "scripts": {
     "dev": "concurrently -k -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "TESSERA_DEV=1 tsx watch --clear-screen=false --exclude './.vault-dev/**' server/index.ts",
+    "dev:server": "AETHER_DEV=1 tsx watch --clear-screen=false --exclude './.vault-dev/**' server/index.ts",
     "dev:web": "vite --config vite.config.ts",
     "build": "vite build --config vite.config.ts",
     "start": "tsx server/index.ts",

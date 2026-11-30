@@ -20,12 +20,12 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
     })();
   },
 }));
-process.env.TESSERA_CLAUDE_PATH = '/bin/true';
+process.env.AETHER_CLAUDE_PATH = '/bin/true';
 // Whatever is installed on this machine: here Gemini and Grok are "not installed".
-process.env.TESSERA_GEMINI_PATH = '/nicht/da/gemini';
-process.env.TESSERA_GROK_PATH = '/nicht/da/grok';
-process.env.TESSERA_DEMO_SPEED = '50';
-const { createTessera } = await import('../server/index');
+process.env.AETHER_GEMINI_PATH = '/nicht/da/gemini';
+process.env.AETHER_GROK_PATH = '/nicht/da/grok';
+process.env.AETHER_DEMO_SPEED = '50';
+const { createAether } = await import('../server/index');
 const { castRoles, mapEffort, TEMPLATES } = await import('../server/flows/templates');
 const { codexArgs, CODEX_LOGIN_HINT } = await import('../server/agents/providers/codex');
 const { DemoProvider } = await import('../server/agents/providers/demo');
@@ -80,7 +80,7 @@ const offlineCodex: Provider = {
 
 // ───────────── server ─────────────
 
-let t: Awaited<ReturnType<typeof createTessera>>;
+let t: Awaited<ReturnType<typeof createAether>>;
 let base: string;
 let root: string;
 
@@ -144,7 +144,7 @@ const settled = (c: string, states = ['done', 'waiting']) =>
 
 beforeAll(async () => {
   root = path.join(await tmpDir(), 'Vault');
-  t = await createTessera({ root, port: 0, dev: true, watch: false });
+  t = await createAether({ root, port: 0, dev: true, watch: false });
   base = `http://127.0.0.1:${await t.listen()}`;
   const rt = t.ctx.chats as ChatRuntime;
   rt.registerProvider(new ScriptProvider());
@@ -425,7 +425,7 @@ describe('working modes over REST', () => {
 describe('handoff with facts', () => {
   it('a turn that changed files hands over a machine-made overview; a reviewer is told to read for itself', async () => {
     const d = await folder();
-    const work = await tmpDir('tessera-modes-work-');
+    const work = await tmpDir('aether-modes-work-');
     await call('PUT', '/api/projects', { folder: d, workdir: work });
     const a = await chat(d, 'A');
     const b = await chat(d, 'B', 'readonly');
@@ -441,7 +441,7 @@ describe('handoff with facts', () => {
     expect(first.text).toContain('Änderungen in diesem Zug (vom System ermittelt, nicht vom Agenten berichtet):');
     expect(first.text).toContain('- neu: f00.txt (+2 −0)');
     expect(first.text).toContain('- … und 3 weitere (insgesamt +36 −0)');
-    expect(first.text).toContain('Selbst ansehen: `git diff` im Arbeitsordner (bei einem Git-Repository)');
+    expect(first.text).toContain('Selbst ansehen: die oben genannten Dateien direkt lesen. In einem Git-Repository zeigen `git diff --cached`');
     expect(first.text).not.toContain(work);
     expect(first.text).toContain('verlass dich nicht auf die Zusammenfassung');
 
@@ -455,7 +455,7 @@ describe('handoff with facts', () => {
   });
   it('two drafts: each builder gets its own copy; the referee gets both overviews and may read both copies', async () => {
     const d = await folder();
-    const repo = await tmpDir('tessera-modes-repo-');
+    const repo = await tmpDir('aether-modes-repo-');
     const { execFileSync } = await import('node:child_process');
     const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: repo });
     git('init', '-q');
@@ -482,7 +482,7 @@ describe('handoff with facts', () => {
     expect(msg.text).toContain('## Erbauer A');
     expect(msg.text).toContain('- neu: A.txt (+1 −0)');
     expect(msg.text).toContain('- neu: B.txt (+1 −0)');
-    expect(msg.text).toContain(`im Arbeitsordner des Absenders (${ca.worktree!.path})`);
+    expect(msg.text).toContain(`im Arbeitsordner des Absenders: ${ca.worktree!.path}`);
     expect(msg.text).toContain('verlass dich nicht auf die Zusammenfassung');
     expect(msg.attachments?.map((a) => a.path).sort()).toEqual([ca.worktree!.path, cb.worktree!.path].sort());
     const input = await until(() => inputs.findLast((i) => i.chatPath === ref));
@@ -494,7 +494,7 @@ describe('handoff with facts', () => {
   });
   it('a provider that cannot keep a folder read-only gets no sender folder, and is told so', async () => {
     const d = await folder();
-    const other = await tmpDir('tessera-modes-sender-');
+    const other = await tmpDir('aether-modes-sender-');
     const d2 = await folder();
     await call('PUT', '/api/projects', { folder: d2, workdir: other });
     const rt = t.ctx.chats as ChatRuntime;
@@ -573,11 +573,11 @@ describe('round limit between two roles', () => {
 describe('Claude adapter with a .js CLI', () => {
   it('runs it with this process\'s runtime instead of `node` from PATH', async () => {
     const { ClaudeProvider } = await import('../server/agents/providers/claude');
-    const dir = await tmpDir('tessera-modes-cli-');
+    const dir = await tmpDir('aether-modes-cli-');
     const cli = path.join(dir, 'cli.js');
     await fs.writeFile(cli, '');
-    const saved = process.env.TESSERA_CLAUDE_PATH;
-    process.env.TESSERA_CLAUDE_PATH = cli;
+    const saved = process.env.AETHER_CLAUDE_PATH;
+    process.env.AETHER_CLAUDE_PATH = cli;
     try {
       const before = queries.length;
       const done = new Promise<void>((resolve) => {
@@ -591,7 +591,7 @@ describe('Claude adapter with a .js CLI', () => {
       expect(options.executableArgs).toEqual([]);
       expect(options.env.ELECTRON_RUN_AS_NODE).toBeUndefined();
     } finally {
-      process.env.TESSERA_CLAUDE_PATH = saved;
+      process.env.AETHER_CLAUDE_PATH = saved;
       await fs.rm(dir, { recursive: true, force: true });
     }
   });

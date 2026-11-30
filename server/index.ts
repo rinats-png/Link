@@ -22,13 +22,13 @@ import { registerVaultRoutes } from './vault/routes';
 import { watchVault } from './vault/watcher';
 import { appHeaders, guard, guardUpgrades, loginRoute, rawRefusal, windowHostFor } from './security';
 import { Health } from './health';
-import { migrateLegacyAppData } from './vault/appdata';
+import { migrateLegacyAppData, renameLegacyVaultDir } from './vault/appdata';
 import { flowStartGate } from './flows/engine';
 import { gitHardened } from './changes/git';
 import { registerHealth } from './health';
 import { findExecutable } from './agents/providers/exec';
 
-export interface Tessera {
+export interface Aether {
   app: express.Express;
   server: http.Server;
   ctx: ServerContext;
@@ -39,8 +39,9 @@ export interface Tessera {
   close(): Promise<void>;
 }
 
-export async function createTessera(over: ConfigOverrides & { watch?: boolean } = {}): Promise<Tessera> {
+export async function createAether(over: ConfigOverrides & { watch?: boolean } = {}): Promise<Aether> {
   const config = await loadConfig(over);
+  await renameLegacyVaultDir(config);
   await prepareVault(config);
   const health = new Health();
   await migrateLegacyAppData(config, health);
@@ -64,7 +65,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
     if (reason) res.status(403).json({ error: `Abgelehnt: ${reason}` });
     else next();
   });
-  // No compressed bodies: browsers and tessera-ctl send none, and unpacking is a way around the size limits.
+  // No compressed bodies: browsers and aether-ctl send none, and unpacking is a way around the size limits.
   app.use(express.json({ limit: '25mb', inflate: false }));
   /** Sign-in address for a browser on this computer; each token works once, then the next one is printed. */
   const printLogin = () => {
@@ -132,7 +133,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
         server.once('error', reject);
         server.listen(config.port, config.host, () => {
           const addr = server.address();
-          // Agents get the real address in TESSERA_URL (port 0 in tests).
+          // Agents get the real address in AETHER_URL (port 0 in tests).
           if (typeof addr === 'object' && addr) config.port = addr.port;
           resolve(config.port);
         });
@@ -150,9 +151,9 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   // A stray rejection or exception is logged; the server (and the agents working overnight) keeps running.
-  process.on('unhandledRejection', (reason) => console.error('[tessera] unhandled rejection:', reason));
-  process.on('uncaughtException', (err) => console.error('[tessera] uncaught exception:', err));
-  const t = await createTessera();
+  process.on('unhandledRejection', (reason) => console.error('[aether] unhandled rejection:', reason));
+  process.on('uncaughtException', (err) => console.error('[aether] uncaught exception:', err));
+  const t = await createAether();
   const port = await t.listen();
   const { config } = t.ctx;
   console.log(`[aether] Server auf Port ${port}  Vault: ${config.root}  App-Daten: ${config.appDir}${config.dev ? '  (dev, Oberfläche über Vite)' : ''}`);

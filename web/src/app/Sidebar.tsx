@@ -13,6 +13,7 @@ import { queryWords } from './fuzzy';
 import { SIDEBAR_DEFAULT, collapseAll, useShell } from './shell';
 import { useEscapeCancel } from '../ui/motion';
 import { PRODUCT_NAME } from '../lib/product';
+import { Logo } from './Logo';
 
 /** Folder new entries go into: the selected folder, the folder of the selected file, else the root. */
 function targetFolder(): string {
@@ -39,6 +40,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar" aria-label="Vault">
       <header className="sidebar-head">
+        <Logo size={16} />
         <span className="sidebar-title" title={info?.root}>
           {info?.name ?? PRODUCT_NAME}
         </span>

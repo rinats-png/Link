@@ -81,7 +81,7 @@ const OTHER: ProviderId[] = ['codex', 'gemini', 'grok', 'claude'];
 
 /** The two rules every reviewer gets: it changes nothing, and it judges the changes, not the builder's account of them. */
 const JUDGE =
-  'Du änderst nichts selbst. Lies die Änderungen selbst (`git diff` im Arbeitsordner, die betroffenen Dateien) und urteile über den Code, nicht über die Begründung des Erbauers – seine Zusammenfassung kann unvollständig oder falsch sein.';
+  'Du änderst nichts selbst. Lies die Änderungen selbst (die betroffenen Dateien direkt; `git diff --cached` oder `git show` laufen ohne Rückfrage, `git diff` und `git status` fragen nach) und urteile über den Code, nicht über die Begründung des Erbauers – seine Zusammenfassung kann unvollständig oder falsch sein.';
 const VERDICT = 'Die letzte Zeile ist nur PASS (alles erfüllt) oder FAIL.';
 const result = (col: number): NoteSpec => ({ key: 'erg', name: 'Ergebnis', col });
 
@@ -373,7 +373,7 @@ export const TEMPLATES: TemplateSpec[] = [
     name: 'Fachprüfung',
     purpose: 'Für eine gründliche Durchsicht vorhandener Änderungen, bevor sie übernommen werden.',
     steps: 'Drei Prüfer lesen dieselben Änderungen parallel – Sicherheit, Tests, Lesbarkeit –; die Zusammenfassung wartet auf alle und liefert eine nach Schwere geordnete Liste.',
-    brief: 'Eine Durchsicht der genannten Änderungen (ohne Angabe: die nicht übernommenen Änderungen im Arbeitsordner, `git diff`).',
+    brief: 'Eine Durchsicht der genannten Änderungen (ohne Angabe: die nicht übernommenen Änderungen im Arbeitsordner).',
     chats: [
       expert('sich', 'Sicherheit', 'Sicherheit (Eingaben, Rechte, Geheimnisse, Pfade, Befehle)', 'heavy', OTHER),
       expert('tests', 'Tests', 'Tests (fehlende Fälle, Randfälle, ob die Tests das Verhalten wirklich prüfen)', 'medium', ['claude', 'codex']),

@@ -45,7 +45,7 @@ export class ClaudeProvider implements Provider {
   private stateDir: string;
   private vaultRoot?: string;
 
-  /** `vaultRoot`: without it the turn's TESSERA_VAULT names the vault (the state folder no longer lies inside it). */
+  /** `vaultRoot`: without it the turn's AETHER_VAULT names the vault (the state folder no longer lies inside it). */
   constructor(opts: { stateDir: string; vaultRoot?: string }) {
     // total_cost_usd is cumulative per session (also across resumes); we keep the last total per session.
     this.costFile = path.join(opts.stateDir, 'claude-session-costs.json');
@@ -55,7 +55,7 @@ export class ClaudeProvider implements Provider {
   }
 
   private cli(): string | undefined {
-    const cli = process.env.TESSERA_CLAUDE_PATH || findExecutable('claude');
+    const cli = process.env.AETHER_CLAUDE_PATH || findExecutable('claude');
     // Windows: the SDK spawns this path without a shell, so `claude.cmd` must become the program it starts.
     return cli && shimTarget(cli);
   }
@@ -105,11 +105,11 @@ export class ClaudeProvider implements Provider {
     // The SDK starts a `.js` target (npm install, Windows shim) with `node` from PATH, which the installed app does
     // not have: run it with this process's runtime instead (the SDK spawns `executable` as given).
     const js = /\.[cm]?js$/i.test(cli) ? jsRunner() : undefined;
-    const env: Record<string, string | undefined> = { ...process.env, ...turn.env, ...js?.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'tessera' };
+    const env: Record<string, string | undefined> = { ...process.env, ...turn.env, ...js?.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'aether' };
     // Claude Code refuses --dangerously-skip-permissions as root unless it is told it runs in a sandbox.
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
-    const vaultRoot = this.vaultRoot ?? turn.env.TESSERA_VAULT ?? path.dirname(this.stateDir);
+    const vaultRoot = this.vaultRoot ?? turn.env.AETHER_VAULT ?? path.dirname(this.stateDir);
     const pctx: ToolContext = { cwd: turn.cwd, roots, writeRoots, vaultRoot, appDir: this.stateDir };
     // The shell keeps its folder between commands (the CLI names it with every tool call): relative paths and
     // patterns of a command are judged from there.

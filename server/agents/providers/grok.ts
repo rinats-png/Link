@@ -147,7 +147,7 @@ export class GrokProvider implements Provider {
   }
 
   private cli(): string | undefined {
-    const own = process.env.TESSERA_GROK_PATH;
+    const own = process.env.AETHER_GROK_PATH;
     if (own) return fs.existsSync(own) ? own : undefined;
     // Both installers (script and npm) put the program here; npm's `grok.cmd` cannot be started without a shell.
     const home = path.join(process.env.GROK_HOME || path.join(os.homedir(), '.grok'), 'bin', process.platform === 'win32' ? 'grok.exe' : 'grok');

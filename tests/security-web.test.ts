@@ -37,6 +37,22 @@ describe('K1: only http(s) addresses from file content', () => {
     expect(embeddable('https://example.com/', here)).toBe(true);
     expect(embeddable('http://localhost:3000/', here)).toBe(true);
   });
+
+  it('never frames the window host name, on any port, nor the own server under a loopback name', () => {
+    const win = { origin: 'http://aether-0123456789abcdef.localhost:4517', hostname: 'aether-0123456789abcdef.localhost', port: '4517' };
+    expect(embeddable('http://aether-0123456789abcdef.localhost:4517/', win)).toBe(false);
+    expect(embeddable('http://aether-0123456789abcdef.localhost:3000/', win)).toBe(false);
+    expect(embeddable('http://aether-0123456789abcdef.localhost.:3000/', win)).toBe(false);
+    expect(embeddable('http://AETHER-0123456789ABCDEF.localhost:3000/', win)).toBe(false);
+    expect(embeddable('http://aether-0123456789abcdef.localhost:4517/vault-raw/Karte.html', win)).toBe(true);
+    expect(embeddable('http://127.0.0.1:4517/', win)).toBe(false);
+    expect(embeddable('http://localhost:4517/api/vault/tree', win)).toBe(false);
+    expect(embeddable('http://127.0.0.1:3000/', win)).toBe(true);
+    // another browser (a different window name) must not embed this one's name either
+    expect(embeddable('http://aether-0123456789abcdef.localhost:3000/', here)).toBe(false);
+    // only the generated shape counts: other *.localhost names stay usable
+    expect(embeddable('http://shop.localhost:3000/', win)).toBe(true);
+  });
 });
 
 describe('M6: outside images in Markdown load only on click', () => {

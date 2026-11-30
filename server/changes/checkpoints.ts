@@ -49,10 +49,10 @@ const DEFAULT_EXCLUDES = [
   'coverage/',
   '.gradle/',
   '.DS_Store',
-  '.tessera/',
+  '.aether/',
 ];
 
-/** Inside the vault, Tessera's own files change on the side (chats, canvases). */
+/** Inside the vault, Aether's own files change on the side (chats, canvases). */
 const VAULT_EXCLUDES = ['*.chat', '*.canvas', '*.focus'];
 
 /** No line-ending conversion, no clean/smudge filters (Git LFS etc.), whatever the project's .gitattributes say. */
@@ -226,7 +226,7 @@ export class Checkpoints {
       }
       await fs.mkdir(path.join(dir, 'meta'), { recursive: true });
     }
-    await fs.writeFile(path.join(dir, 'tessera.json'), JSON.stringify({ workdir: real }) + '\n');
+    await fs.writeFile(path.join(dir, 'aether.json'), JSON.stringify({ workdir: real }) + '\n');
     return store;
   }
 
@@ -415,8 +415,8 @@ export class Checkpoints {
   // ───────────── metadata and refs ─────────────
 
   async save(store: Store, meta: CheckpointMeta): Promise<void> {
-    await this.g(store, ['update-ref', `refs/tessera/${meta.id}/before`, meta.before]);
-    await this.g(store, ['update-ref', `refs/tessera/${meta.id}/after`, meta.after]);
+    await this.g(store, ['update-ref', `refs/aether/${meta.id}/before`, meta.before]);
+    await this.g(store, ['update-ref', `refs/aether/${meta.id}/after`, meta.after]);
     await fs.mkdir(path.join(store.dir, 'meta'), { recursive: true });
     await writeFileAtomic(path.join(store.dir, 'meta', `${meta.id}.json`), JSON.stringify(meta) + '\n');
   }
@@ -552,7 +552,7 @@ export class Checkpoints {
   private async drop(key: string, ids: string[]): Promise<void> {
     const dir = path.join(this.root, key);
     for (const id of ids) {
-      for (const side of ['before', 'after']) await git(['--git-dir', dir, 'update-ref', '-d', `refs/tessera/${id}/${side}`], { ok: [0, 1] }).catch(() => {});
+      for (const side of ['before', 'after']) await git(['--git-dir', dir, 'update-ref', '-d', `refs/aether/${id}/${side}`], { ok: [0, 1] }).catch(() => {});
       await fs.rm(path.join(dir, 'meta', `${id}.json`), { force: true });
     }
   }
@@ -565,7 +565,7 @@ export class Checkpoints {
       if (!/^[0-9a-f]{16}$/.test(key)) continue;
       const dir = path.join(this.root, key);
       await this.lock(key, async () => {
-        const info = await fs.readFile(path.join(dir, 'tessera.json'), 'utf8').then(JSON.parse).catch(() => null);
+        const info = await fs.readFile(path.join(dir, 'aether.json'), 'utf8').then(JSON.parse).catch(() => null);
         if (info?.workdir && !(await fs.stat(info.workdir).catch(() => null))) {
           await fs.rm(dir, { recursive: true, force: true });
           return;

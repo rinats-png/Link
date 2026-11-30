@@ -12,7 +12,7 @@
 set -euo pipefail
 NAME="${1:?name}"; SPORT="${2:?server port}"; VPORT="${3:?vite port}"; MODE="${4:-}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SCRATCH="${TESSERA_SCRATCH:-${TMPDIR:-/tmp}/tessera-dev}"
+SCRATCH="${AETHER_SCRATCH:-${TMPDIR:-/tmp}/aether-dev}"
 VAULT="$SCRATCH/vault-$NAME"
 DATA="$SCRATCH/data-$NAME"
 mkdir -p "$SCRATCH"
@@ -32,7 +32,7 @@ fi
 cleanup() { kill 0 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
-( cd "$SERVER_DIR" && TESSERA_DEV=1 TESSERA_VAULT="$VAULT" AETHER_DATA_DIR="$DATA" PORT="$SPORT" VITE_PORT="$VPORT" exec node --import tsx server/index.ts ) &
+( cd "$SERVER_DIR" && AETHER_DEV=1 AETHER_VAULT="$VAULT" AETHER_DATA_DIR="$DATA" PORT="$SPORT" VITE_PORT="$VPORT" exec node --import tsx server/index.ts ) &
 ( cd "$ROOT" && PORT="$SPORT" VITE_PORT="$VPORT" exec npx vite --config vite.config.ts --logLevel warn --bypass-lock ) &
 echo "Instanz '$NAME': Oberfläche auf Port $VPORT, Server :$SPORT, Vault $VAULT — zum Öffnen die Adresse nehmen, die der Server gleich ausgibt."
 wait

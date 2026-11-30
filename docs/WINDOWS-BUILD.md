@@ -83,7 +83,7 @@ Audit, das nicht laufen konnte (keine Verbindung zur npm-Registry). Abhilfe: das
 einchecken. Wer bewusst trotzdem bauen will (etwa weil die Meldung den benutzten Teil nicht betrifft):
 
 ```bash
-TESSERA_BUILD_ALLOW_VULNERABILITIES=1 scripts/build-windows.sh
+AETHER_BUILD_ALLOW_VULNERABILITIES=1 scripts/build-windows.sh
 ```
 
 Der Lauf zeigt dann eine Warnung, und `BUILD-REPORT.json` hält unter `audit.overriddenBy` fest, dass übergangen wurde.
@@ -96,7 +96,7 @@ darin, und react-dom und dompurify stecken in genau dieser Version im Web-Bünde
 ## Was im Installer steckt
 
 - Electron 45.5.0 (Chromium + Node 24) als `Aether.exe`; davon kommen gut 95 % der Größe. Die App selbst (Server-Bündel,
-  Oberfläche, Seed, `tessera-ctl`, Agent-SDK, node-pty) ist etwa 11 MB groß. Installer ≈ 116 MB, installiert ≈ 320 MB.
+  Oberfläche, Seed, `aether-ctl`, Agent-SDK, node-pty) ist etwa 11 MB groß. Installer ≈ 116 MB, installiert ≈ 320 MB.
   Chromium-Sprachdateien nur Deutsch und Englisch.
 - **node-pty**: die installierte Version 1.1.0 bringt N-API-Prebuilds für `win32-x64` mit (`pty.node`, `conpty.node`,
   `conpty_console_list.node`, `conpty.dll`, `OpenConsole.exe`, `winpty-agent.exe`): PE32+ x86-64, unabhängig von der
@@ -164,7 +164,7 @@ ohne den Schalter malt Chromium unter Wine unzuverlässig, auch das nackte Testp
 | aktualisiert | ja (Wine 9): 0.1.0 → 0.1.1 → 0.1.2 still über die alte Installation, gleicher Ordner, neue Version in Registry und Paket; Vault-Datei und App-Daten unverändert; gelöschte Desktop-Verknüpfung bleibt gelöscht |
 | deinstalliert | ja (Wine 9): Programmordner, Registry-Eintrag, Verknüpfungen weg; `Dokumente\Aether Vault` und `%APPDATA%\Aether` bleiben |
 | gestartet | ja (Wine 11): Server-Kindprozess antwortet (`/api/vault`, `/api/vault/tree`, `/vault-raw`, Provider-Liste mit „nicht installiert“-Hinweisen, Git-Hinweis), Seed in `Dokumente\Aether Vault`, das Fenster zeigt die Oberfläche, WebSocket-Aktualisierung live |
-| funktional | ja (Wine 11): Demo-Agent per `tessera-ctl.cmd` (Wrapper über `ELECTRON_RUN_AS_NODE`, Ausgabe über Pipes), Schließen mit wartendem Agenten → nativer Dialog „1 Agent arbeitet noch.“, „Im Hintergrund weiterlaufen lassen“ (Fenster zu, Server läuft), zweiter Start holt das Fenster zurück, „Beenden“ beendet Server und alle Prozesse und löscht die Statusdatei |
+| funktional | ja (Wine 11): Demo-Agent per `aether-ctl.cmd` (Wrapper über `ELECTRON_RUN_AS_NODE`, Ausgabe über Pipes), Schließen mit wartendem Agenten → nativer Dialog „1 Agent arbeitet noch.“, „Im Hintergrund weiterlaufen lassen“ (Fenster zu, Server läuft), zweiter Start holt das Fenster zurück, „Beenden“ beendet Server und alle Prozesse und löscht die Statusdatei |
 | nicht prüfbar unter Wine | Terminal (ConPTY liefert unter Wine keine Daten), Tray-Symbol (kein Infobereich unter Xvfb), GPU-Darstellung, SmartScreen, Installation „für alle Benutzer“ mit UAC, echte Agenten (Claude Code/Codex), Windows-Pfade mit Leerzeichen im Benutzernamen |
 
 Unter Wine 9.0 zusätzlich nicht prüfbar: das Fenster (s. o.) und Nodes `fetch` (Socket-Fehler `connect UNKNOWN`; unter Wine 11 behoben).

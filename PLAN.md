@@ -1,4 +1,4 @@
-# Tessera — Plan
+# Aether — Plan
 
 Ein eigenständiger Nachbau des Konzepts hinter Morphy (appmorphy.com): ein ruhiger Arbeitsplatz, in dem
 mehrere KI-Agenten nebeneinander auf Canvases arbeiten und alles, was entsteht, als normale Dateien in
@@ -6,7 +6,7 @@ einem eigenen Ordner liegt.
 
 **Was das ist und was nicht.** Grundlage sind ausschließlich die öffentliche Website und die öffentlichen
 Docs (Funktionsbeschreibungen). Code, Name, Texte, Bilder und Design des Originals werden nicht übernommen,
-und die App-Binaries werden nicht dekompiliert. Tessera hat einen eigenen Namen, eigenes Design, eigenen Code.
+und die App-Binaries werden nicht dekompiliert. Aether hat einen eigenen Namen, eigenes Design, eigenen Code.
 Es gibt keine Bezahlschranke: alles, was im Original „Pro“ ist und hier gebaut wird, ist einfach da.
 
 ## 1. Was erkannt wurde (Recon)
@@ -25,7 +25,7 @@ Das Original ist eine Desktop-App (Windows/Mac/Linux). Die tragenden Ideen:
 | 8 | Drumherum | Tabs, geteilte Ansicht, Befehlspalette (Strg+K), Hell/Dunkel, Suche, Papierkorb (3 Tage), Notizen. |
 
 Bewusst **nicht** in dieser Version: Plugin-Marktplatz, Spracheingabe, Rangliste, Skins/Wallpaper, Maskottchen.
-Das vollständige Inventar, die Schwächen des Vorbilds und was Tessera besser macht: `docs/ANALYSE.md`.
+Das vollständige Inventar, die Schwächen des Vorbilds und was Aether besser macht: `docs/ANALYSE.md`.
 
 ## 2. Architektur
 
@@ -40,7 +40,7 @@ server/              Node 22 + TypeScript (tsx), express + ws + chokidar
   agents/            Runner, Provider-Adapter (claude, codex, demo), Chat-Persistenz, Warteschlange
   flows/             Flow-Engine: Antworten entlang der Pfeile weiterreichen
   term/              Terminal je Projekt (node-pty, Fallback ohne PTY)
-bin/tessera-ctl.mjs  Kommandozeile für Agenten: Karte platzieren, Chat anlegen, Nachricht senden
+bin/aether-ctl.mjs  Kommandozeile für Agenten: Karte platzieren, Chat anlegen, Nachricht senden
 web/                 Vite + React + TypeScript, zustand, reines CSS mit Tokens
   src/lib/           api.ts (REST), ws.ts (Events)
   src/store/         vault, tabs, chats, settings
@@ -53,8 +53,8 @@ tests/               vitest (Server-Logik) + Playwright (Oberfläche, Ende-zu-En
 ```
 
 Laufzeit: Server auf Port **4517** (liefert im Produktivmodus auch das gebaute Web aus), Vite-Dev auf 5173
-mit Proxy für `/api`, `/ws`, `/vault-raw`. Vault: `TESSERA_VAULT` oder `~/Tessera Vault`; im Dev-Modus
-`./.vault-dev`, beim ersten Start aus `seed/` befüllt. App-eigene Daten liegen versteckt in `<vault>/.tessera/`
+mit Proxy für `/api`, `/ws`, `/vault-raw`. Vault: `AETHER_VAULT` oder `~/Aether Vault`; im Dev-Modus
+`./.vault-dev`, beim ersten Start aus `seed/` befüllt. App-eigene Daten liegen versteckt in `<vault>/.aether/`
 (Projekt-Verknüpfungen, Reihenfolge, Kartendaten, Papierkorb, Einstellungen).
 
 **View-Registry.** `web/src/views/registry.ts` bildet `EntryKind → React-Komponente` ab
@@ -67,10 +67,10 @@ Vault-Ordner des Chats) und übersetzt dessen Ereignisstrom in `chat.delta` / `c
 Der Claude-Adapter nutzt `claude -p --output-format stream-json --verbose --include-partial-messages`
 und setzt Folgezüge mit `--resume <sessionId>` fort; der Demo-Adapter simuliert einen Agenten ohne Konto
 (für Tests und zum Ausprobieren). Agenten bekommen per angehängtem System-Prompt erklärt, wie sie mit
-`tessera-ctl` Karten platzieren.
+`aether-ctl` Karten platzieren.
 
 **Karten.** `<iframe sandbox="allow-scripts allow-forms" src="/vault-raw/…">` → eigener, undurchsichtiger
-Origin, kein Zugriff auf App, Dateien oder Schlüssel. Kommunikation nur über die `tessera.*`-Nachrichten
+Origin, kein Zugriff auf App, Dateien oder Schlüssel. Kommunikation nur über die `aether.*`-Nachrichten
 aus `shared/types.ts`. Dateiänderung → Karte lädt neu.
 
 **Flows.** Ein Rahmen (`group`) mit `flow` in der `.canvas`-Datei. Knoten, deren Mittelpunkt im Rahmen
@@ -102,7 +102,7 @@ Papierkorb, Reihenfolge, Watcher, WS, Projekte, Einstellungen), Web-Shell mit St
 View-Registry. 42 Tests. ✔
 
 **Phase 2 — Kern (parallel).**
-- Opus: Agenten-Laufzeit (`server/agents`): Chat-Dienst, Provider-Adapter Claude/Codex/Demo, Rückfragen, Warteschlange, Modell-Routing, Assistent, `tessera-ctl`.
+- Opus: Agenten-Laufzeit (`server/agents`): Chat-Dienst, Provider-Adapter Claude/Codex/Demo, Rückfragen, Warteschlange, Modell-Routing, Assistent, `aether-ctl`.
 - Opus: Canvas-Engine (`web/src/canvas`): Viewport, Elemente, Auswahl, Einrasten, Rahmen, Pfeile, Minimap, Rückgängig, „An alle senden“, Fokus anlegen.
 - Sonnet: Chat-Oberfläche (`web/src/views/chat`): Verlauf, gefaltete Schritte, Rückfrage-Karten, Modell-/Rechte-Menü, Slash- und @-Menü, Anhänge.
 - Sonnet: Inhalts-Views: Notiz (Live-Markdown), Karte (Sandbox + Brücke), Bild, Web-Seite.

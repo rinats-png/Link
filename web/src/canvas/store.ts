@@ -7,7 +7,7 @@ import { readCanvas, shareStructure, writeCanvas, type ParsedCanvas, type Reject
 
 /**
  * One store per open .canvas file. The file is the truth: the store parses it, renders from it and
- * writes every change back (debounced). Changes from outside (agents, tessera-ctl, another tab) replace
+ * writes every change back (debounced). Changes from outside (agents, aether-ctl, another tab) replace
  * the document as soon as they arrive; while something is dragged, the dragged rects live in `overrides`
  * and are committed onto whatever the document is by then.
  */
@@ -188,7 +188,7 @@ export class CanvasStore {
     // Entries the board cannot show stay aside and are written back as they were.
     this.rejected = parsed.rejected;
     if (parsed.rejected.nodes.length || parsed.rejected.edges.length)
-      console.warn(`[tessera] ${this.path}: ${parsed.rejected.nodes.length} Elemente und ${parsed.rejected.edges.length} Pfeile übersprungen`);
+      console.warn(`[aether] ${this.path}: ${parsed.rejected.nodes.length} Elemente und ${parsed.rejected.edges.length} Pfeile übersprungen`);
     this.setDoc(parsed.doc);
   }
 

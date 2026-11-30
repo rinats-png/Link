@@ -7,7 +7,7 @@ import type { FocusFile } from '@shared/types';
  * that keeps each tile closest to a pleasant aspect ratio (≈ 0.9 wide per 1 high). Earlier rows take the
  * extra item (5 → 3+2, 7 → 4+3).
  *
- * `FocusFile.sizes` format (Tessera): `[h_1 … h_R, w_1_1 … w_1_n1, w_2_1 … w_R_nR]` — first the relative
+ * `FocusFile.sizes` format (Aether): `[h_1 … h_R, w_1_1 … w_1_n1, w_2_1 … w_R_nR]` — first the relative
  * heights of the R rows, then for each row the relative widths of its tiles, in item order. Sums don't
  * matter (normalised). If the length does not match the current item/row count, all tiles are equal.
  */

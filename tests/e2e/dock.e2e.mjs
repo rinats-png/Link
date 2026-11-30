@@ -11,7 +11,7 @@ const termText = (page) => page.evaluate(() => document.querySelector('.dock-ter
 const waitTerm = (page, re, ms = 8000) => eventually(async () => re.test(await termText(page)), ms, `terminal ${re}`);
 const repoRe = (repo, tail = '') => new RegExp(repo.replace(/[/\\.]/g, (c) => '\\' + c) + tail, 'm');
 
-const tmp = await tempDir('tessera-dock-');
+const tmp = await tempDir('aether-dock-');
 const repo = path.join(tmp, 'dock-demo');
 const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: repo, stdio: 'pipe' });
 
@@ -24,7 +24,7 @@ await scenario('dock', async ({ app, browser, step }) => {
   const files = {
     'README.md': '# Dock Demo\n\nEin kleines Repo.\n',
     'package.json': '{\n  "name": "dock-demo",\n  "version": "1.0.0"\n}\n',
-    'src/index.ts': "import { greet } from './greet';\n\nexport function main(name: string): string {\n  const message = greet(name);\n  console.log(message);\n  return message;\n}\n\nmain('Tessera');\n",
+    'src/index.ts': "import { greet } from './greet';\n\nexport function main(name: string): string {\n  const message = greet(name);\n  console.log(message);\n  return message;\n}\n\nmain('Aether');\n",
     'src/greet.ts': '// Builds the greeting.\nexport const greet = (name: string): string => `Hallo, ${name}!`;\n',
     'src/components/Button.tsx': "export const Button = () => <button className=\"btn\">OK</button>;\n",
     'docs/style.css': 'body { margin: 0; }\n',
@@ -81,7 +81,7 @@ await scenario('dock', async ({ app, browser, step }) => {
     const row = [...document.querySelectorAll('.dock-row')].find((r) => r.textContent.includes('README.md'));
     const dt = new DataTransfer();
     row.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
-    return { json: dt.getData('application/x-tessera-project-file'), plain: dt.getData('text/plain') };
+    return { json: dt.getData('application/x-aether-project-file'), plain: dt.getData('text/plain') };
   });
   assert.deepEqual(JSON.parse(payload.json), { folder: 'Demo', path: 'README.md' });
   assert.equal(payload.plain, path.join(repo, 'README.md'));
@@ -162,9 +162,9 @@ await scenario('dock', async ({ app, browser, step }) => {
   await page.locator('.xterm').waitFor();
   await waitTerm(page, /dock-demo[#$] /); // shell is ready and started in the working folder
   await page.locator('.dock-term:not([hidden]) .xterm-helper-textarea').focus();
-  await page.keyboard.type('echo tessera-ok');
+  await page.keyboard.type('echo aether-ok');
   await page.keyboard.press('Enter');
-  await waitTerm(page, /^tessera-ok$/m);
+  await waitTerm(page, /^aether-ok$/m);
   await page.keyboard.type('cd src && pwd');
   await page.keyboard.press('Enter');
   await waitTerm(page, repoRe(repo, '/src$'));
@@ -179,19 +179,19 @@ await scenario('dock', async ({ app, browser, step }) => {
   await page.keyboard.press('Enter');
   await waitTerm(page, /^zwei$/m);
   await page.locator('.dock-termtabs .dock-filetab-name', { hasText: 'Terminal 1' }).click();
-  await waitTerm(page, /^tessera-ok$/m);
+  await waitTerm(page, /^aether-ok$/m);
   // closing the dock and reopening keeps the screen
   await page.keyboard.press('Control+j');
   await page.locator('.dock').waitFor({ state: 'hidden' });
   await page.keyboard.press('Control+j');
-  await waitTerm(page, /^tessera-ok$/m);
+  await waitTerm(page, /^aether-ok$/m);
 
   step('reload: sessions survive');
   // ── reload: sessions survive ──
   await page.reload();
   await page.locator('.dock').waitFor({ state: 'visible' });
   await page.locator('.dock').getByRole('tab', { name: 'Terminal' }).click();
-  await waitTerm(page, /^tessera-ok$/m);
+  await waitTerm(page, /^aether-ok$/m);
   await page.locator('.dock-term:not([hidden]) .xterm-helper-textarea').focus();
   await page.keyboard.type('echo $((6*7))');
   await page.keyboard.press('Enter');

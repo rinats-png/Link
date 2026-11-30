@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// tessera-ctl — control a running Tessera through its REST API. Plain Node 22, no dependencies.
-// Address: $TESSERA_URL (set for every agent process), otherwise http://127.0.0.1:4517.
+// aether-ctl — control a running Aether through its REST API. Plain Node 22, no dependencies.
+// Address: $AETHER_URL (set for every agent process), otherwise http://127.0.0.1:4517.
 // Access: $AETHER_TOKEN, which every agent gets for its turn. It reaches exactly what this tool needs, is tied to the
 // agent's chat and never gives more rights than that chat has (a chat spawned here gets at most the same rights).
 
-const BASE = (process.env.TESSERA_URL || 'http://127.0.0.1:4517').replace(/\/+$/, '');
-const SELF = process.env.TESSERA_CHAT || '';
+const BASE = (process.env.AETHER_URL || 'http://127.0.0.1:4517').replace(/\/+$/, '');
+const SELF = process.env.AETHER_CHAT || '';
 const TOKEN = process.env.AETHER_TOKEN || '';
 
-const HELP = `tessera-ctl — Tessera von der Kommandozeile steuern (Server: ${BASE})
+const HELP = `aether-ctl — Aether von der Kommandozeile steuern (Server: ${BASE})
 
   status [--json]                        Was gerade arbeitet, wartet oder kürzlich fertig wurde
   spawn --provider <id> [--folder <vault-ordner>] [--canvas <datei.canvas>] [--prompt "…"]
@@ -19,7 +19,7 @@ const HELP = `tessera-ctl — Tessera von der Kommandozeile steuern (Server: ${B
   stop <chat-pfad>                       Laufenden Zug abbrechen
   place <vault-pfad> [--canvas <datei.canvas>] [--x N --y N] [--near <chat-pfad>]
                                          Datei auf eine Canvas legen. Ohne --canvas: neben den Chat
-                                         (--near, sonst $TESSERA_CHAT) auf jede Canvas, die ihn zeigt
+                                         (--near, sonst $AETHER_CHAT) auf jede Canvas, die ihn zeigt
   ls [ordner] [--json]                   Inhalt eines Vault-Ordners
   flow start <canvas> <groupId> ["text"] Einen Flow starten
   help                                   Diese Hilfe
@@ -57,7 +57,7 @@ async function api(method, route, body) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (err) {
-    throw new CtlError(`Tessera ist unter ${BASE} nicht erreichbar (${err.cause?.code || err.message}). Läuft der Server? Adresse über TESSERA_URL setzen.`);
+    throw new CtlError(`Aether ist unter ${BASE} nicht erreichbar (${err.cause?.code || err.message}). Läuft der Server? Adresse über AETHER_URL setzen.`);
   }
   const text = await res.text();
   let data = text;
@@ -73,7 +73,7 @@ async function api(method, route, body) {
 
 const q = (o) => '?' + new URLSearchParams(o).toString();
 const need = (v, what) => {
-  if (!v || v === true) throw new CtlError(`${what} fehlt. Siehe "tessera-ctl help".`, 2);
+  if (!v || v === true) throw new CtlError(`${what} fehlt. Siehe "aether-ctl help".`, 2);
   return v;
 };
 const one = (s, n = 160) => {
@@ -93,7 +93,7 @@ async function waitFor(p, messageId) {
     const chat = await readChat(p);
     const m = messageId ? chat.messages.find((x) => x.id === messageId) : lastAssistant(chat);
     if (m && m.status !== 'working' && m.status !== 'waiting') return m;
-    if (m?.status === 'waiting') process.stderr.write(`${p}: wartet auf eine Antwort in Tessera …\n`);
+    if (m?.status === 'waiting') process.stderr.write(`${p}: wartet auf eine Antwort in Aether …\n`);
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
@@ -254,11 +254,11 @@ const commands = {
 async function main() {
   const [cmd = 'help', ...rest] = process.argv.slice(2);
   const fn = commands[cmd === '--help' || cmd === '-h' ? 'help' : cmd];
-  if (!fn) throw new CtlError(`Unbekannter Befehl "${cmd}". Siehe "tessera-ctl help".`, 2);
+  if (!fn) throw new CtlError(`Unbekannter Befehl "${cmd}". Siehe "aether-ctl help".`, 2);
   await fn(parseArgs(rest));
 }
 
 main().catch((err) => {
-  console.error(`tessera-ctl: ${err.message}`);
+  console.error(`aether-ctl: ${err.message}`);
   process.exit(err instanceof CtlError ? err.code : 1);
 });

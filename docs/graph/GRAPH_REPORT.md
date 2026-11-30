@@ -58,7 +58,7 @@
 - ws.ts
 - VaultState
 - Pending.tsx
-- tessera-ctl.mjs
+- aether-ctl.mjs
 - api
 - store/vault.ts
 - DockState
@@ -319,7 +319,7 @@ Nodes (13): wsUrl(), connect(), Handler, handlers, setConnected(), StatusHandler
 Cohesion: 0.18
 Nodes (14): PendingCards(), PendingScope, PermissionCard(), deny(), onKey(), QuestionBlock(), QuestionCard(), answers() (+6 more)
 
-### Community 48 - "tessera-ctl.mjs"
+### Community 48 - "aether-ctl.mjs"
 Cohesion: 0.19
 Nodes (13): api(), BASE, commands, CtlError, findCanvasesShowing(), lastAssistant(), main(), need() (+5 more)
 

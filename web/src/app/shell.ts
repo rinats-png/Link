@@ -75,7 +75,7 @@ export const useShell = create<ShellState>()(
         }),
     }),
     {
-      name: 'tessera.shell',
+      name: 'aether.shell',
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
         sidebarOpen: s.sidebarOpen,

@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('[tessera] Anzeige fehlgeschlagen', error, info.componentStack);
+    console.error('[aether] Anzeige fehlgeschlagen', error, info.componentStack);
     // A silent host tries again with the next click (no loop if the error persists: one try per click).
     if (this.props.silent) window.addEventListener('pointerdown', this.reset, { once: true, capture: true });
   }

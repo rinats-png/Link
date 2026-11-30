@@ -5,7 +5,7 @@
 #
 # Needs Node.js 22+ and npm. No Wine (Windows edits its own exe resources). Output: dist\windows\
 # Like the Linux script: node_modules must match package-lock.json, the SBOM lists everything shipped, and a shipped
-# package with a high or critical advisory stops the build ($env:TESSERA_BUILD_ALLOW_VULNERABILITIES = '1' builds anyway).
+# package with a high or critical advisory stops the build ($env:AETHER_BUILD_ALLOW_VULNERABILITIES = '1' builds anyway).
 param([string]$Version)
 $ErrorActionPreference = 'Stop'
 

@@ -12,7 +12,7 @@ export interface DemoDeps {
 }
 
 const speed = () => {
-  const f = Number(process.env.TESSERA_DEMO_SPEED);
+  const f = Number(process.env.AETHER_DEMO_SPEED);
   return Number.isFinite(f) && f > 0 ? f : 1;
 };
 
@@ -235,7 +235,7 @@ export class DemoProvider implements Provider {
   }
 }
 
-/** Small counter card: stores its count via tessera.data, takes its colours from the app (card bridge, `tessera.theme.tokens`). */
+/** Small counter card: stores its count via aether.data, takes its colours from the app (card bridge, `aether.theme.tokens`). */
 function counterCard(): string {
   return `<!doctype html>
 <html lang="de">
@@ -274,12 +274,12 @@ function counterCard(): string {
     window.addEventListener('message', (e) => {
       try {
         const m = e.data || {};
-        if (m.type === 'tessera.theme') {
+        if (m.type === 'aether.theme') {
           const root = document.documentElement;
           for (const [k, v] of Object.entries(m.tokens || {})) if (v) root.style.setProperty('--t-' + k, v);
           // Inside the app the card lies on the app's glass: no background of its own.
           root.style.setProperty('--bg', 'transparent');
-        } else if (m.type === 'tessera.data.result' && pending.has(m.requestId)) {
+        } else if (m.type === 'aether.data.result' && pending.has(m.requestId)) {
           const p = pending.get(m.requestId); pending.delete(m.requestId);
           m.ok ? p.resolve(m.data) : p.reject(new Error(m.error || 'Fehler'));
         }
@@ -288,12 +288,12 @@ function counterCard(): string {
     let n = 0;
     const el = document.getElementById('count');
     const show = () => { el.textContent = String(n); };
-    const set = (v) => { n = v; show(); ask({ type: 'tessera.data.set', data: { count: n } }).catch(console.error); };
+    const set = (v) => { n = v; show(); ask({ type: 'aether.data.set', data: { count: n } }).catch(console.error); };
     document.getElementById('plus').onclick = () => set(n + 1);
     document.getElementById('minus').onclick = () => set(n - 1);
     document.getElementById('reset').onclick = () => set(0);
-    ask({ type: 'tessera.data.get' }).then((d) => { if (d && typeof d.count === 'number') { n = d.count; show(); } }).catch(console.error);
-    window.parent.postMessage({ type: 'tessera.ready' }, '*');
+    ask({ type: 'aether.data.get' }).then((d) => { if (d && typeof d.count === 'number') { n = d.count; show(); } }).catch(console.error);
+    window.parent.postMessage({ type: 'aether.ready' }, '*');
   } catch (err) { console.error(err); }
 </script>
 </body>

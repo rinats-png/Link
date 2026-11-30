@@ -7,8 +7,8 @@ import path from 'node:path';
 import type { PermissionMode } from '@shared/types';
 
 /**
- * Tessera runs agents and (later) a terminal on the user's machine, so every request that can change
- * something must come from Tessera's own page or from a local tool — never from another website, from a
+ * Aether runs agents and (later) a terminal on the user's machine, so every request that can change
+ * something must come from Aether's own page or from a local tool — never from another website, from a
  * sandboxed card (opaque origin) or from a page that reached us through DNS rebinding.
  *
  *  1. Host header: only loopback names, plus this machine's own addresses while remote access is on.
@@ -17,7 +17,7 @@ import type { PermissionMode } from '@shared/types';
  *  3. Sec-Fetch-Site (sent by browsers): cross-site and same-site are rejected — this also stops
  *     "simple" requests that skip the CORS preflight, e.g. a card POSTing to the upload route.
  *
- * Tools without a browser (curl, tessera-ctl, agents) send none of these headers and pass rule 2 and 3.
+ * Tools without a browser (curl, aether-ctl, agents) send none of these headers and pass rule 2 and 3.
  */
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -188,7 +188,7 @@ export const CARD_CSP =
  *  - the window (browser tab or desktop shell) holds it as an HttpOnly, SameSite=Strict cookie, set under a host name of
  *    its own (`windowHost`, `<random>.localhost`): a browser sends a cookie of `127.0.0.1` to every program that
  *    listens on any port of `127.0.0.1` and is opened in it — including a page the app's web view embeds;
- *  - an agent gets a token of its own for `tessera-ctl`: only the ctl routes, tied to the chat it runs in, never more
+ *  - an agent gets a token of its own for `aether-ctl`: only the ctl routes, tied to the chat it runs in, never more
  *    rights than that chat has, no terminal, no settings;
  *  - a sandboxed card cannot send cookies, so its address carries a ticket for the files of its own folder.
  *
@@ -244,7 +244,7 @@ const under = (p: string, prefix: string) => p === prefix || p.startsWith(prefix
 export const needsProof = (method: string, p: string): boolean =>
   (method !== 'GET' && method !== 'HEAD') || under(p, '/api') || under(p, '/vault-raw') || under(p, '/ws');
 
-/** What `tessera-ctl` uses. The routes themselves bind each call to the agent's chat (see `Caller`). */
+/** What `aether-ctl` uses. The routes themselves bind each call to the agent's chat (see `Caller`). */
 const AGENT_ROUTES = new Set([
   'GET /api/activity',
   'GET /api/vault/tree',

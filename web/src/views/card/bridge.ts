@@ -5,7 +5,7 @@ import { useVault } from '../../store/vault';
 import { displayName } from '../../lib/paths';
 import { api } from '../../lib/api';
 
-/** Token values handed to cards (CSS variable → field name in `tessera.theme.tokens`). */
+/** Token values handed to cards (CSS variable → field name in `aether.theme.tokens`). */
 const TOKEN_VARS = {
   bg: '--bg',
   surface: '--surface',
@@ -49,9 +49,9 @@ export async function findAssistantChat(): Promise<string | null> {
 }
 
 /**
- * Single place where text from a card reaches an agent. A card never sends by itself: `tessera.send` and
- * `tessera.fill` only put the text into the assistant's composer, and a toast offers "Senden" — that click is the
- * user's. A card with outgoing arrows in a flow (`flow: true`, i.e. `tessera.send`) sends along them instead,
+ * Single place where text from a card reaches an agent. A card never sends by itself: `aether.send` and
+ * `aether.fill` only put the text into the assistant's composer, and a toast offers "Senden" — that click is the
+ * user's. A card with outgoing arrows in a flow (`flow: true`, i.e. `aether.send`) sends along them instead,
  * behind the same click.
  */
 export async function deliverFromCard(cardPath: string, text: string, flow = false): Promise<boolean> {

@@ -9,6 +9,7 @@ import { PERMISSION_LABEL } from '../views/chat/util';
 import '../views/chat/chat.css';
 import { STEPS } from './FirstSteps';
 import { KiStatus } from './KiStatus';
+import { Logo } from './Logo';
 import { openPalette, openSettings } from './shell';
 import { startChat } from './starts';
 
@@ -61,6 +62,10 @@ function StartField() {
 export function StartView() {
   return (
     <div className="view-empty start-view">
+      <div className="start-brand">
+        <Logo size={20} />
+        <span>{PRODUCT_NAME}</span>
+      </div>
       <h1>Was möchtest du tun?</h1>
       <p>
         In {PRODUCT_NAME} arbeiten KI-Agenten für dich: Du schreibst, sie antworten, lesen und ändern Dateien. Alles liegt als Datei in deiner

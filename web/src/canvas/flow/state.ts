@@ -12,7 +12,7 @@ import { getCanvasStore, revealInCanvas, useFlowVisuals } from '../api';
 import { groupMembers, rectOf } from '../geometry';
 
 /**
- * Live state of the flows on open canvases. Fed by `flow.*` server events (and by `window.__tesseraFlow.emit`
+ * Live state of the flows on open canvases. Fed by `flow.*` server events (and by `window.__aetherFlow.emit`
  * in dev/test builds) plus one load per flow when its frame mounts. Of canvases nobody shows only what waits for
  * the user is kept (for "Braucht dich"); their other events are ignored.
  */
@@ -313,8 +313,8 @@ export function openWaitingFlow(canvas: string, groupId: string): void {
 
 // Dev/test hook: feed simulated flow events (same switch as the WebSocket).
 try {
-  if (import.meta.env.DEV || localStorage.getItem('tessera.debug')) {
-    (window as unknown as Record<string, unknown>).__tesseraFlow = { emit: applyFlowEvent, store: useFlowLive };
+  if (import.meta.env.DEV || localStorage.getItem('aether.debug')) {
+    (window as unknown as Record<string, unknown>).__aetherFlow = { emit: applyFlowEvent, store: useFlowLive };
   }
 } catch {
   /* storage blocked */

@@ -116,8 +116,8 @@ describe('#9 a failed handoff in a flow keeps the answer', () => {
 });
 
 describe('#10 watchdog: a silent provider does not stay "working" forever', () => {
-  beforeAll(() => void (process.env.TESSERA_TURN_IDLE_MS = '300'));
-  afterAll(() => void delete process.env.TESSERA_TURN_IDLE_MS);
+  beforeAll(() => void (process.env.AETHER_TURN_IDLE_MS = '300'));
+  afterAll(() => void delete process.env.AETHER_TURN_IDLE_MS);
 
   it('no sign of life → stopped with an error', async () => {
     const p = await s.newChat('Still');

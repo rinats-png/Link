@@ -6,7 +6,7 @@ Werkzeuge, was versprochen wird?
 
 ## 1. Ergebnis in Kürze
 
-- **Tessera läuft.** Eine lokale Web-App mit rund 38.000 Zeilen Programmcode und 9.000 Zeilen Tests, entstanden in einer
+- **Aether läuft.** Eine lokale Web-App mit rund 38.000 Zeilen Programmcode und 9.000 Zeilen Tests, entstanden in einer
   Sitzung ohne Rückfrage an den Auftraggeber. Funktionsumfang: siehe `README.md`; Abgleich mit dem Vorbild: `docs/ANALYSE.md`.
 - **Mit echten Claude-Agenten geprüft** (Modell Haiku, zusammen etwa 5 Cent): ein Chat ändert Dateien in einem
   verknüpften Repo; der Assistent baut eine Karte und platziert sie selbst; der Flow „Plan → Bau → Prüfung“ läuft mit
@@ -54,11 +54,11 @@ Werkzeuge, was versprochen wird?
 | Fable 5.2 | Erkennen, Vertrag, Plan, Aufträge schreiben, Integration, Abnahme | Der Engpass. Jeder Auftrag ist eine bis drei Bildschirmseiten lang; an ihrer Genauigkeit hängt, ob das Ergebnis passt. |
 | Opus 5.5 | Laufzeit, Canvas-Engine, Flow-Engine, Änderungen/Git, Behebungsrunden | Lieferte in schwierigen Bereichen (Git-Schattenkopien, Rechte, Wettläufe) durchweg tragfähige Lösungen und meldete Grenzen von sich aus. |
 | Sonnet 5.5 | Chat-Oberfläche, Views, Shell, Dock, Panels, Fernzugriff, Startseite, E2E, Auswertung | Für klar umrissene Oberflächen- und Modularbeit ausreichend; die Chat-Oberfläche war das anspruchsvollste Sonnet-Paket und gelang. |
-| Haiku 5.5 | README, Beispiel-Vault; in der Abnahme als echter Agent in Tessera | Für Inhalte nach genauer Vorgabe gut. Als Agent in Tessera hat Haiku alle drei echten Aufgaben gelöst. |
+| Haiku 5.5 | README, Beispiel-Vault; in der Abnahme als echter Agent in Aether | Für Inhalte nach genauer Vorgabe gut. Als Agent in Aether hat Haiku alle drei echten Aufgaben gelöst. |
 
 Ehrliche Einordnung: Ob dieselbe Arbeit mit nur einem Modell schlechter oder teurer geworden wäre, habe ich nicht
 gemessen — es gab keinen Vergleichslauf. Belegt ist nur: Die Aufteilung hat getragen, und die günstigeren Modelle
-haben ihre Pakete geliefert. Tessera selbst bietet dasselbe Prinzip als Funktion an (Vorlagen mit Planer, Bauer,
+haben ihre Pakete geliefert. Aether selbst bietet dasselbe Prinzip als Funktion an (Vorlagen mit Planer, Bauer,
 Prüfer; Modell „Automatisch“).
 
 ## 4. Die elf Werkzeuge im Test
@@ -75,7 +75,7 @@ Prüfer; Modell „Automatisch“).
 | **hallmark** | Design-Skill | Synchronisiert; für die Startseite wurde taste-skill gewählt, hallmark nicht getestet. | **Nicht getestet.** |
 | **claudex-loop** | Claude und Codex prüfen sich gegenseitig | Braucht das Codex-CLI, das hier nicht installiert ist. | **Nicht lauffähig** in dieser Umgebung. |
 | **harness2** | Forschungs-Framework zur Harness-Optimierung | Installiert; zielt auf Benchmarks mit OpenCode/Codex, nicht auf den Bau einer App. | **Nicht einschlägig.** |
-| **rea** | Reverse Engineering mit Agenten | Bewusst nicht auf die Original-App angewendet: Tessera ist nur nach öffentlicher Website und Docs gebaut; `rea` schließt das Kopieren proprietärer Software im eigenen Disclaimer aus. | **Nicht eingesetzt**, aus rechtlichen Gründen. |
+| **rea** | Reverse Engineering mit Agenten | Bewusst nicht auf die Original-App angewendet: Aether ist nur nach öffentlicher Website und Docs gebaut; `rea` schließt das Kopieren proprietärer Software im eigenen Disclaimer aus. | **Nicht eingesetzt**, aus rechtlichen Gründen. |
 
 **Fazit zu den Versprechen:** „Website ansehen und automatisch nachbauen“ stimmt nicht in dieser Form. Was funktioniert
 hat, war klassische Ingenieursarbeit in neuer Besetzung: gründlich lesen, einen Vertrag schreiben, Arbeit schneiden,
@@ -96,7 +96,7 @@ der Prüfer von taste-skill, Playwright, graphify) — nicht die, die verspreche
 1. Die Freigabe-Karte zeigte bei `pwd && ls -la && cat …` nur „pwd“ — man hätte mehr erlaubt, als man sah. Jetzt
    steht der ganze Befehl da, und „Immer“ gilt nur für genau diese Kette.
 2. Ketten harmloser lesender Befehle fragten unnötig nach. Jetzt wird jedes Glied einzeln geprüft.
-3. Tesseras eigenes Platzier-Werkzeug fragte im Modus „Änderungen erlaubt“ nach. Jetzt nicht mehr (Anzeigen und
+3. Aethers eigenes Platzier-Werkzeug fragte im Modus „Änderungen erlaubt“ nach. Jetzt nicht mehr (Anzeigen und
    Platzieren; alles, was andere Agenten startet, fragt weiter).
 Gegenprobe mit echtem Claude nach der Korrektur: Die Kette `pwd && ls -la && cat rechnen.js | head -5 && printf 'ok\n' > notiz.txt`
 erschien vollständig in der Rückfrage (und fragte zu Recht, weil sie am Ende schreibt); der Schritt hieß „führt 5 Befehle aus:
@@ -124,9 +124,8 @@ fragt, ist per Test abgesichert, im echten Lauf aber nicht eigens beobachtet.
 
 ## 7. Nächste sinnvolle Schritte
 
-1. Tessera eine Woche selbst benutzen, mit echten Projekten und Opus/Sonnet statt Haiku — die meisten verbleibenden
+1. Aether eine Woche selbst benutzen, mit echten Projekten und Opus/Sonnet statt Haiku — die meisten verbleibenden
    Fehler findet man nur so.
 2. Codex-Adapter mit installiertem CLI prüfen; danach `claudex-loop` testen.
 3. Fernzugriff mit einem echten Telefon prüfen; für fremde Netze TLS oder VPN.
 4. Desktop-Hülle (Tauri oder Electron), wenn ein eigenes Fenster gewünscht ist.
-5. Entscheiden, ob der Arbeitsname „Tessera“ bleibt.

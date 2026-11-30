@@ -260,7 +260,7 @@ const isFile = async (abs: string): Promise<boolean> => (await fs.stat(abs).catc
 export function registerSchedules(app: Express, ctx: ServerContext): void {
   const scheduler = new Scheduler(ctx);
   scheduler.start();
-  // Stop the timer together with the server (the hub is closed in Tessera.close()).
+  // Stop the timer together with the server (the hub is closed in Aether.close()).
   const closeHub = ctx.hub.close.bind(ctx.hub);
   ctx.hub.close = () => {
     scheduler.stop();

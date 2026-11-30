@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { setRemoteAccess } from '../server/security';
 import { lanAddresses } from '../server/remote/listeners';
 import {
@@ -72,15 +72,24 @@ describe('remote access: rules without a network (made-up remoteAddress)', () =>
     expect(authorize(fakeReq({ method: 'PUT', url: '/api/remote' }), store)).toMatchObject({ ok: false, status: 401 });
   });
 
+  it('lets an unpaired device load the tab and home-screen symbols, and only those', async () => {
+    const store = await storeWithDevice();
+    for (const url of ['/icon.svg', '/favicon.svg', '/favicon.ico', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/icon-maskable-192.png', '/icon-maskable-512.png', '/manifest.webmanifest'])
+      expect(authorize(fakeReq({ url }), store), url).toMatchObject({ ok: true });
+    for (const url of ['/icon-maskable-.png', '/icon-1024.png', '/icons/icon.svg', '/favicon.svg/x', '/apple-touch-icon.svg'])
+      expect(authorize(fakeReq({ url }), store), url).toMatchObject({ ok: false, status: 401 });
+    expect(authorize(fakeReq({ method: 'POST', url: '/favicon.svg' }), store)).toMatchObject({ ok: false, status: 401 });
+  });
+
   it('refuses foreign Host headers even with a valid cookie (DNS rebinding)', async () => {
     const store = await storeWithDevice();
-    const r = authorize(fakeReq({ url: '/api/vault/tree', headers: { host: 'evil.example', cookie: 'tessera_device=token-1' } }), store);
+    const r = authorize(fakeReq({ url: '/api/vault/tree', headers: { host: 'evil.example', cookie: 'aether_device=token-1' } }), store);
     expect(r).toMatchObject({ ok: false, status: 403 });
   });
 
   it('lets a paired device in, with the limits', async () => {
     const store = await storeWithDevice();
-    const cookie = { cookie: 'a=b; tessera_device=token-1' };
+    const cookie = { cookie: 'a=b; aether_device=token-1' };
     expect(authorize(fakeReq({ url: '/api/vault/tree', headers: cookie }), store)).toMatchObject({ ok: true });
     expect(authorize(fakeReq({ method: 'POST', url: '/api/chats/send', headers: cookie }), store)).toMatchObject({ ok: true });
     expect(authorize(fakeReq({ method: 'PUT', url: '/api/vault/file', headers: cookie }), store)).toMatchObject({ ok: true });
@@ -114,10 +123,10 @@ describe('remote access: rules without a network (made-up remoteAddress)', () =>
   it('ignores a wrong or removed cookie', async () => {
     const store = await storeWithDevice();
     const url = '/api/vault/tree';
-    expect(authorize(fakeReq({ url, headers: { cookie: 'tessera_device=nope' } }), store)).toMatchObject({ ok: false, status: 401 });
+    expect(authorize(fakeReq({ url, headers: { cookie: 'aether_device=nope' } }), store)).toMatchObject({ ok: false, status: 401 });
     const id = store.list()[0]!.id;
     expect(store.remove(id)).toBe(true);
-    expect(authorize(fakeReq({ url, headers: { cookie: 'tessera_device=token-1' } }), store)).toMatchObject({ ok: false, status: 401 });
+    expect(authorize(fakeReq({ url, headers: { cookie: 'aether_device=token-1' } }), store)).toMatchObject({ ok: false, status: 401 });
   });
 
   it('names devices roughly', () => {
@@ -232,7 +241,7 @@ describe('device store', () => {
 const lan = lanAddresses()[0];
 
 describe.skipIf(!lan)('remote access over a real LAN address', () => {
-  let t: Tessera;
+  let t: Aether;
   let root: string;
   let port: number;
   let local: string;
@@ -270,7 +279,7 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
 
   beforeAll(async () => {
     root = path.join(await tmpDir(), 'Vault');
-    t = await createTessera({ root, port: 0, dev: true, watch: false });
+    t = await createAether({ root, port: 0, dev: true, watch: false });
     port = await t.listen();
     local = `http://127.0.0.1:${port}`;
     remote = `http://${lan}:${port}`;
@@ -343,7 +352,7 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     const r = await call(remote, 'POST', '/api/remote/pair', { body: { code: info.body.code }, cookie: undefined });
     expect(r.status).toBe(200);
     const setCookie = r.headers.get('set-cookie')!;
-    expect(setCookie).toMatch(/^tessera_device=[0-9a-f]{64};/);
+    expect(setCookie).toMatch(/^aether_device=[0-9a-f]{64};/);
     expect(setCookie).toContain('HttpOnly');
     expect(setCookie).toContain('SameSite=Strict');
     expect(setCookie).toContain('Path=/');
@@ -474,7 +483,7 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     await call(local, 'PUT', '/api/remote', { body: { enabled: true } });
     const cookie = await pairDevice();
     await t.close();
-    t = await createTessera({ root, port: 0, dev: true, watch: false });
+    t = await createAether({ root, port: 0, dev: true, watch: false });
     port = await t.listen();
     local = `http://127.0.0.1:${port}`;
     remote = `http://${lan}:${port}`;

@@ -38,18 +38,25 @@ export function safeHttpUrl(input: unknown): string | null {
 }
 
 const isLoop = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+/** The window's own host name (`windowHostFor`, server/security.ts). Under it the sign-in cookie of the app is sent, whatever the port. */
+const WINDOW_HOST = /^aether-[0-9a-f]{16}\.localhost$/;
+const bare = (h: string) => h.toLowerCase().replace(/\.$/, '');
 
 /**
  * May `url` be framed with `allow-same-origin`? Never the app itself (also not via its loopback alias), because
  * a page of our own origin with scripts and same-origin is no sandbox at all. The one exception are vault files
  * (`/vault-raw/…`), whose responses carry a CSP sandbox that gives them an opaque origin again.
+ * Also not the window's host name on another port (a page there would get the window cookie) and not any loopback
+ * name on the app's own port.
  */
 export function embeddable(url: string, here: Here = (globalThis as unknown as { location: Here }).location): boolean {
   try {
     const u = new URL(url, here.origin);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
     if (u.origin === here.origin) return u.pathname.startsWith('/vault-raw/');
-    return !(isLoop(u.hostname) && isLoop(here.hostname) && u.port === here.port);
+    const host = bare(u.hostname);
+    if (WINDOW_HOST.test(host) || (host.endsWith('.localhost') && host === bare(here.hostname))) return false;
+    return !(isLoop(host) && u.port === here.port);
   } catch {
     return false;
   }

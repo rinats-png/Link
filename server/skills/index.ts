@@ -17,7 +17,7 @@ const MAX_FILE_BYTES = 256 * 1024;
 const SEEDED_MARK = '.seeded';
 
 /** Where Claude Code keeps the user's own skills (read-only for us). */
-const claudeSkillsDir = (): string => process.env.TESSERA_CLAUDE_SKILLS || path.join(os.homedir(), '.claude', 'skills');
+const claudeSkillsDir = (): string => process.env.AETHER_CLAUDE_SKILLS || path.join(os.homedir(), '.claude', 'skills');
 
 // ───────────── file format ─────────────
 

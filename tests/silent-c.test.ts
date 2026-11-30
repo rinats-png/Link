@@ -89,14 +89,14 @@ describe('#19 codex: a transient error event does not fail a completed turn', ()
       { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
     ];
     await fs.writeFile(bin, `#!/usr/bin/env node\nif (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }\n${lines.map((l) => `console.log(${JSON.stringify(JSON.stringify(l))});`).join('\n')}\n`, { mode: 0o755 });
-    process.env.TESSERA_CODEX_PATH = bin;
+    process.env.AETHER_CODEX_PATH = bin;
     try {
       const p = await s.newChat('Codex', 'codex');
       await s.rt.send(p, 'mach');
       const m = lastAssistant(await s.finished(p));
       expect(m).toMatchObject({ status: 'done', text: 'Alles erledigt.' });
     } finally {
-      delete process.env.TESSERA_CODEX_PATH;
+      delete process.env.AETHER_CODEX_PATH;
       await fs.rm(dir, { recursive: true, force: true });
     }
   });

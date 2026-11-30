@@ -39,7 +39,7 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(known[0]).json({ error: known[1] });
     return;
   }
-  console.error('[tessera]', err);
+  console.error('[aether]', err);
   res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
 };
 

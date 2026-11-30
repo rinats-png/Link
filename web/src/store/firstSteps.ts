@@ -3,7 +3,7 @@ import { create } from 'zustand';
 /** The short "Erste Schritte" list in the sidebar: which steps are done, and whether the user put it away. */
 export type FirstStep = 'chat' | 'canvas' | 'connect' | 'project';
 
-const KEY = 'tessera.firstSteps';
+const KEY = 'aether.firstSteps';
 
 interface Saved {
   done: FirstStep[];

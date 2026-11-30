@@ -1,6 +1,6 @@
 # Provider-Adapter
 
-Ein Provider übersetzt den Ereignisstrom eines KI-CLIs in Tessera-Ereignisse. Er weiß nichts von
+Ein Provider übersetzt den Ereignisstrom eines KI-CLIs in Aether-Ereignisse. Er weiß nichts von
 `.chat`-Dateien, WebSocket oder Warteschlangen – das erledigt die Laufzeit (`server/agents/runtime.ts`).
 Bricht ein CLI-Update etwas, bricht genau ein Adapter.
 
@@ -32,18 +32,18 @@ TurnHandle = { stop() }
 1. `server/agents/providers/<id>.ts` mit einer Klasse, die `Provider` erfüllt. CLI über `findExecutable()` suchen (liefert
    immer einen vollen Pfad und überspringt relative PATH-Einträge; nie ein Programm nur beim Namen starten, der Prozess
    läuft im Arbeitsordner), Werte fest an ihre Schalter binden (`--model=<wert>`) oder hinter `--` stellen,
-   eigenen Pfad per Umgebungsvariable erlauben (`TESSERA_<ID>_PATH`). Die Zeilen-JSON-Schleife (`readJsonLines`) und die üblichen
+   eigenen Pfad per Umgebungsvariable erlauben (`AETHER_<ID>_PATH`). Die Zeilen-JSON-Schleife (`readJsonLines`) und die üblichen
    Installationsorte (`USUAL_BIN_DIRS`) stehen in `providers/exec.ts`.
 2. In `ChatRuntime` (Konstruktor) eintragen – oder zur Laufzeit `runtime.registerProvider(p)` (so machen es die Tests).
 3. Test in `tests/agents*.test.ts`: am einfachsten ein Mitschnitt des CLI-Ereignisstroms als Fixture.
 
 ## Rechte-Abbildung
 
-| Tessera | claude (Agent SDK) | codex (`exec`) | gemini (`-o stream-json`) | grok (`--output-format streaming-json`) | demo |
+| Aether | claude (Agent SDK) | codex (`exec`) | gemini (`-o stream-json`) | grok (`--output-format streaming-json`) | demo |
 |---|---|---|---|---|---|
 | `readonly` | `permissionMode: default` + `PreToolUse`-Hook: Schreiben und Befehle außerhalb der Positivliste werden ohne Rückfrage abgelehnt (auch was das CLI selbst erlauben würde); Lesen außerhalb der Arbeitsordner, Geheimnisse, Web → Rückfrage | `--sandbox read-only` | `--approval-mode plan`: nur lesende Werkzeuge; Schreiben und Befehle lehnt das CLI ab | `--permission-mode plan` + `--sandbox read-only` (Linux, macOS; Windows: nur `plan`) | schreibt nichts; Befehle nur aus der Positivliste |
 | `ask` | `default` + derselbe Hook; jede Änderung, jeder Befehl außerhalb der Positivliste, Lesen außerhalb/Geheimnisse, WebFetch/WebSearch → Rückfrage | `--sandbox read-only` (kann nicht fragen, also ändert er nichts) | wie `readonly` (kann nicht fragen, also ändert es nichts) | wie `readonly` (kann nicht fragen, also ändert es nichts) | fragt vor Datei und Befehl |
-| `edits` | `default` (nicht `acceptEdits`) + Hook; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern (nach `realpath`) ohne Rückfrage, **außer** in `.git/`, `.claude/`, `.tessera/`, `.vscode/`, `.husky/`, `.gemini/`, `.codex/`, `.grok/`, `.agents/`, `.github/workflows/` (jede Tiefe, Groß/Klein egal) und auf `*.chat`/`*.canvas` → Rückfrage; Befehle außerhalb der Positivliste und WebFetch fragen | `--sandbox workspace-write` | `--approval-mode auto_edit`: `write_file`/`replace` in Arbeitsordner und Zusatzordnern; Befehle lehnt das CLI ab | `--permission-mode acceptEdits` + `--sandbox workspace` (Windows: nur `acceptEdits`): Dateien ändern, nur lesende Befehle; schreiben kann es nur im Arbeitsordner | fragt nur vor Befehlen |
+| `edits` | `default` (nicht `acceptEdits`) + Hook; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern (nach `realpath`) ohne Rückfrage, **außer** in `.git/`, `.claude/`, `.aether/`, `.vscode/`, `.husky/`, `.gemini/`, `.codex/`, `.grok/`, `.agents/`, `.github/workflows/` (jede Tiefe, Groß/Klein egal) und auf `*.chat`/`*.canvas` → Rückfrage; Befehle außerhalb der Positivliste und WebFetch fragen | `--sandbox workspace-write` | `--approval-mode auto_edit`: `write_file`/`replace` in Arbeitsordner und Zusatzordnern; Befehle lehnt das CLI ab | `--permission-mode acceptEdits` + `--sandbox workspace` (Windows: nur `acceptEdits`): Dateien ändern, nur lesende Befehle; schreiben kann es nur im Arbeitsordner | fragt nur vor Befehlen |
 | `full` | `bypassPermissions` + `allowDangerouslySkipPermissions`; als root zusätzlich `IS_SANDBOX=1` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-mode yolo`: jedes Werkzeug, keine Sandbox | `--permission-mode bypassPermissions` + `--sandbox workspace`: jedes Werkzeug, schreiben nur im Arbeitsordner — nie ohne Sandbox (Windows: abgelehnt) | fragt nie |
 
 ### Positivliste lesender Befehle (`server/agents/permissions.ts`)
@@ -74,7 +74,7 @@ einzige Ausnahme `2>&1`), `||`, `&`, Klammern/Subshells, geschweifte Klammern (`
 eine Shell etwas bedeutet (`\;`, `\ `, `\*`, `\"`), `$VAR` oder ein Muster als Befehlsname, und bei `find`, `rg`, `git`, `sort`,
 `uniq` ein unquotiertes Muster, das mit `*`, `?`, `[` oder `-` beginnt (es könnte zu einer Datei werden, die wie eine Option
 heißt: `find . -name *.md` fragt, `find . -name '*.md'` nicht).
-Die App-eigene Kommandozeile (`node <genau der Pfad von bin/tessera-ctl.mjs> status|ls|results|place|help …`) läuft in
+Die App-eigene Kommandozeile (`node <genau der Pfad von bin/aether-ctl.mjs> status|ls|results|place|help …`) läuft in
 `edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` fragen immer. Still bleibt
 sie nur, wenn jedes Argument aus Buchstaben, Ziffern, Leerzeichen und `_ . / : @ = + -` besteht — der Windows-Wrapper reicht
 die Argumente mit `%*` durch `cmd.exe`, alles andere (`& | % ^ ! " ; ,`, Rückstrich, Muster) fragt. Unter Windows nicht geprüft.
@@ -111,7 +111,7 @@ mitnehmen, was der Agent gelesen hat; „Immer erlauben“ gilt je Host. `WebSea
 `Write`/`Edit` auf `*.chat` und `*.canvas` fragen auch in `edits` und werden nie „immer“ erlaubt (ihr Inhalt trägt Rechte,
 Flows und Zeitpläne). `Task`/`Agent` bleiben in jedem Modus erlaubt: ein Helfer bekommt keine eigenen Rechte, jeder seiner
 Werkzeugaufrufe läuft durch denselben Hook und dasselbe `canUseTool` (so beschreibt es der SDK; mit einem echten Helfer nicht
-geprüft). Die `.tessera/` der Vault ist in jedem Modus außer `full` für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
+geprüft). Die `.aether/` der Vault ist in jedem Modus außer `full` für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
 
 **Ordner des Absenders in Flows** (`TurnInput.readDirs`, `Provider.readOnlyDirs`): Gibt ein Flow die Arbeit weiter, bekommt
 der Empfänger den Arbeitsordner des Absenders nur zum Lesen, nie als `addDirs`. Claude: Lesen wie in den Arbeitsordnern,
@@ -156,7 +156,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   wieder heraus, damit Shells, Git und Editoren des Agenten es nicht erben (geprüft mit Electron 45 unter Linux:
   Kindprozess ohne die Variable; unter Windows nicht geprüft).
   `total_cost_usd` ist je Sitzung kumuliert, auch über `resume` hinweg; der Adapter merkt sich den letzten Stand je
-  Sitzung in `.tessera/claude-session-costs.json` und meldet die Differenz. Token-Zahlen stammen aus `usage` der
+  Sitzung in `.aether/claude-session-costs.json` und meldet die Differenz. Token-Zahlen stammen aus `usage` der
   Hauptschleife (ohne Helfer).
   `edits` lief früher mit `acceptEdits`; darin erlaubt das CLI Datei-Befehle (`printf … > datei`, `mkdir`, `mv` …)
   im Arbeitsordner, **bevor** `canUseTool` gefragt wird. Deshalb läuft `edits` jetzt in `default`: Edit/Write gibt
@@ -173,7 +173,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   (bis ausschließlich `~`), zusammen höchstens 20 KB, und hängt sie an den System-Prompt. `@import`-Verweise in einer
   `CLAUDE.md` löst er nicht auf; ein `CLAUDE.md` in einem Unterordner lädt das CLI dann nicht mehr von selbst.
   Zusätzlich läuft in jedem Modus außer `full` ein `PreToolUse`-Hook des Adapters (SDK-Callback, kein Einstellungs-Hook):
-  er lehnt ab, was Tessera ablehnt, und erzwingt `ask` (→ `canUseTool`), wo Tessera fragen will — auch dort, wo das CLI
+  er lehnt ab, was Aether ablehnt, und erzwingt `ask` (→ `canUseTool`), wo Aether fragen will — auch dort, wo das CLI
   sonst selbst durchwinken würde (Lesen von `.env`, `cat ~/.ssh/id_rsa`).
   **Geprüft (30.11.2026, `haiku`, CLI 2.1.332)**: Test-Arbeitsordner mit `.claude/settings.json` mit `PreToolUse`- und
   `SessionStart`-Hook (schreiben je eine Markerdatei) und `allow: ["Bash(*)", "Write(*)", "Edit(*)"]`, Auftrag
@@ -184,7 +184,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   Die Allow-Regel hat in dieser Gegenprobe `canUseTool` nicht übersprungen (das CLI fragte trotzdem); dieser Teil von H2
   ist damit nicht nachgestellt, durch `settingSources: ['user']` aber ohnehin abgeschaltet.
   **Grenze**: `full` ist „alles erlaubt“ — ein Agent darin kann `.git/config`, `~/.claude/settings.json` oder die
-  `.tessera/settings.json` der Vault schreiben (auch wenn der Chat in der Vault-Wurzel arbeitet). Das bleibt so.
+  `.aether/settings.json` der Vault schreiben (auch wenn der Chat in der Vault-Wurzel arbeitet). Das bleibt so.
 - **codex** (`server/agents/providers/codex.ts`, geprüft mit CLI 0.172.0 ohne Anmeldung, 30.11.2026):
   - **Aufruf** (gegen `codex exec --help` / `codex exec resume --help`): `codex exec --json --skip-git-repo-check --cd=<arbeitsordner>
     [--model=<modell>] [--config=model_reasoning_effort="low|medium|high"] <sandbox> [--add-dir=<ordner>]… [--image=<bild>]… -- <prompt>`;
@@ -198,7 +198,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   - **Rechte**: `codex exec` fragt nie; Anfragen, die Sandbox zu verlassen, lehnt es ab. `readonly` und `ask` →
     `--sandbox read-only` („Erst fragen“ heißt bei Codex: es ändert nichts und schlägt vor, weil es nicht fragen kann),
     `edits` → `--sandbox workspace-write` (Schreiben im Arbeitsordner und in `--add-dir`, Befehle in der Sandbox),
-    `full` → `--dangerously-bypass-approvals-and-sandbox` (nur hier). `--approve-for-me` nutzt Tessera nicht: es gibt die
+    `full` → `--dangerously-bypass-approvals-and-sandbox` (nur hier). `--approve-for-me` nutzt Aether nicht: es gibt die
     Anfragen einer automatischen Prüfung statt dem Nutzer.
   - **Verfügbarkeit**: CLI nicht gefunden → `available: false` mit Installationshinweis; gefunden, aber `codex login status`
     endet mit Fehler und „Not logged in“ → `available: false`, Hinweis „Codex ist nicht angemeldet: im Terminal `codex login`
@@ -231,7 +231,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     (mit `=` nicht gegen das CLI geprüft; die Schreibweise ist die übliche von yargs). `--prompt=<wert>` bindet den Wert: `-p "-x …"` endet mit „Not enough arguments
     following: p“ (belegt); Zeilenumbrüche und Wörter wie `mcp` im Wert stören nicht (belegt). stdin ist geschlossen, das CLI
     stellt stdin sonst dem Prompt voran. Kein Modell „Auto“: das `auto` des CLIs ist sein Standard („Standard“), der Name
-    würde sonst das Routing der App auslösen. Programm: `TESSERA_GEMINI_PATH`, sonst PATH und die üblichen Orte; zeigt der
+    würde sonst das Routing der App auslösen. Programm: `AETHER_GEMINI_PATH`, sonst PATH und die üblichen Orte; zeigt der
     Fund auf die `.js`-Datei des npm-Pakets, startet sie mit der Laufzeit der App (`jsRunner()`), ohne `node` im PATH.
   - **Rechte** (gegen die Regeldateien des CLIs, `bundle/policies/*.toml`): ohne Bedienung lehnt das CLI ab, was eine
     Bestätigung bräuchte, und `ask_user` gibt es nicht. `plan`: nur lesende Werkzeuge (`read_file`, `glob`, `grep_search`,
@@ -299,7 +299,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     führendes „/“ als Befehl des CLIs gilt. `--session-id`: die Sitzung bekommt ihre Kennung vorab, weil ein Lauf, der mit Fehler endet
     oder gestoppt wird, keine nennt; gemerkt wird sie erst mit dem ersten Ereignis, das kein Fehler ist. Ein fortgesetztes
     Gespräch behält die Ordner des ersten Zugs (`--add-dir` lässt sich mit `--resume` nicht verbinden). stdin ist geschlossen.
-    Programm: `TESSERA_GROK_PATH`, sonst `~/.grok/bin/grok` (`GROK_HOME`; dort legen Installer und npm-Paket es ab), sonst PATH
+    Programm: `AETHER_GROK_PATH`, sonst `~/.grok/bin/grok` (`GROK_HOME`; dort legen Installer und npm-Paket es ab), sonst PATH
     und die üblichen Orte.
   - **Rechte** (gegen die mitgelieferte Anleitung, `~/.grok/docs/user-guide/22-permissions-and-safety.md`, `18-sandbox.md`):
     ein Lauf ohne Bedienung kann nicht fragen, was eine Freigabe bräuchte, wird abgelehnt. `plan`: jede Änderung außer der
@@ -346,7 +346,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     Kein System-Prompt-Anhang (`--rules` gäbe es): die Laufzeit stellt Assistenten-Text und Dauer-Anweisungen dem Prompt voran.
 - **Sitzungswechsel**: Die Sitzung eines CLIs ist nicht auf ein anderes übertragbar. Ohne `sessionId`, aber mit
   früheren Nachrichten (Provider gewechselt, Zweig), bekommt der nächste Zug die neuesten 24 Nachrichten als verborgenen Kontext.
-- **demo**: Tempo über `TESSERA_DEMO_SPEED` (Faktor). Stichwörter: frage, fehler, datei, befehl, karte, lang.
+- **demo**: Tempo über `AETHER_DEMO_SPEED` (Faktor). Stichwörter: frage, fehler, datei, befehl, karte, lang.
   `shell: <befehl>` entscheidet über diesen Befehl wie ein echter Agent (Positivliste/Rückfrage/Ablehnung), führt ihn aber nie aus.
   **Urteil**: Verlangt die Rolle oder der Auftrag des Flows ein Urteil (beide Wörter `PASS` und `FAIL` in den Dauer-Anweisungen
   oder im verborgenen Kontext, nicht in der Nachricht selbst), endet die Antwort beim ersten Zug eines Gesprächs mit einer kurzen
@@ -354,4 +354,4 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   Nachbesserung bis ins Ergebnis. Die Stichwörter `pass` und `fail` in der Nachricht erzwingen das jeweilige Urteil (nur dort,
   wo eines verlangt ist: ein Erbauer, der „FAIL“ zurückbekommt, urteilt nicht selbst).
   Die Karte des Stichworts „karte“ und der Karten-Helfer im Assistenten-Text nehmen ihre Farben von der App
-  (`tessera.theme.tokens` → `--t-*`, siehe `web/src/views/card/CARD-API.md`); feste Werte stehen nur noch als Rückfall darin.
+  (`aether.theme.tokens` → `--t-*`, siehe `web/src/views/card/CARD-API.md`); feste Werte stehen nur noch als Rückfall darin.

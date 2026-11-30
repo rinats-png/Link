@@ -24,7 +24,7 @@ let ptyModule: PtyModule | null | undefined;
 
 const require = createRequire(import.meta.url);
 function loadPty(): PtyModule | null {
-  if (process.env.TESSERA_TERM_NOPTY === '1') return null;
+  if (process.env.AETHER_TERM_NOPTY === '1') return null;
   if (ptyModule !== undefined) return ptyModule;
   try {
     ptyModule = require('node-pty') as PtyModule;

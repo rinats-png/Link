@@ -13,7 +13,7 @@ import { Scheduler } from '../server/schedules';
 import { sleep, startServer, until, writeBoard, type TestServer } from './harness';
 import { appDirOf, tmpDir } from './helpers';
 
-process.env.TESSERA_DEMO_SPEED = '50';
+process.env.AETHER_DEMO_SPEED = '50';
 
 let s: TestServer;
 beforeAll(async () => {
@@ -67,7 +67,7 @@ describe('#2 broken JSON files are kept and reported, not silently emptied', () 
   it('projects.json, schedules.json, settings.json, order.json and a flow state: backup + notice', async () => {
     const root = path.join(await tmpDir(), 'Vault');
     const app = appDirOf(root);
-    const local = path.join(root, '.tessera');
+    const local = path.join(root, '.aether');
     await fs.mkdir(path.join(app, 'flows'), { recursive: true });
     await fs.mkdir(local, { recursive: true });
     await fs.writeFile(path.join(app, 'projects.json'), '[{"folder": "A", "workdir": "/x"');

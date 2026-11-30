@@ -12,7 +12,7 @@ import './web.css';
 import { PRODUCT_NAME } from '../../lib/product';
 
 const LOAD_HINT_MS = 5000;
-const HINT_KEY = 'tessera.web.hint-dismissed';
+const HINT_KEY = 'aether.web.hint-dismissed';
 
 /** Address rules live in lib/urls.ts (shared with canvas links and notes). */
 export { embeddable, safeHttpUrl as normalizeAddress } from '../../lib/urls';

@@ -19,7 +19,7 @@ const CONTEXT = 60;
 export { isSecretName };
 
 const SKIPPED_DIRS = new Set(
-  ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.git', 'node_modules', '.next', '.venv', 'venv', 'target', 'dist', 'build', '__pycache__', '.tessera'],
+  ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.git', 'node_modules', '.next', '.venv', 'venv', 'target', 'dist', 'build', '__pycache__', '.aether'],
 );
 export const isSkippedDir = (name: string): boolean => SKIPPED_DIRS.has(name.toLowerCase()) || isSecretDir(name);
 

@@ -15,7 +15,7 @@ await scenario('canvas', { seed: { [CANVAS]: { nodes: [], edges: [], custom: { k
   await page.addInitScript((p) => {
     if (window !== window.top || sessionStorage.getItem('e2e-init')) return;
     sessionStorage.setItem('e2e-init', '1');
-    localStorage.setItem('tessera.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'c', path: p }], activeId: 'c' }, split: null, focused: 'main' }, version: 0 }));
+    localStorage.setItem('aether.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'c', path: p }], activeId: 'c' }, split: null, focused: 'main' }, version: 0 }));
   }, CANVAS);
   await page.goto(app.baseUrl);
   const view = page.locator('.canvas-view');

@@ -1,5 +1,5 @@
 // Chat view. Rendering of history, steps, streaming, approval and question cards is checked in isolation: live events are
-// played through window.__tesseraChats.applyServerEvent and only POST /api/chats/answer and /clear are intercepted
+// played through window.__aetherChats.applyServerEvent and only POST /api/chats/answer and /clear are intercepted
 // (and /api/providers, to have a greyed-out provider). Everything else runs against the real server with the demo
 // provider: model/rights menu (checked in the .chat file), sending, queueing, attachments, the Stop rule
 // (Stop ends only the running turn, the queue goes on).
@@ -41,7 +41,7 @@ await scenario('chat', { demoSpeed: 2, seed: { 'Chats/Verlauf.chat': history, 'C
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('tessera.debug', '1');
+      localStorage.setItem('aether.debug', '1');
     } catch {} // sandboxed frames have no storage
   });
   const page = await ctx.newPage();
@@ -66,7 +66,7 @@ await scenario('chat', { demoSpeed: 2, seed: { 'Chats/Verlauf.chat': history, 'C
   await openTab(page, 'Chats/Verlauf.chat');
 
   const P = 'Chats/Verlauf.chat';
-  const play = (events) => page.evaluate(([p, evs]) => evs.forEach((e) => window.__tesseraChats.applyServerEvent({ ...e, path: p })), [P, events]);
+  const play = (events) => page.evaluate(([p, evs]) => evs.forEach((e) => window.__aetherChats.applyServerEvent({ ...e, path: p })), [P, events]);
 
   step('Verlauf: Blase, Markdown, Code, Tabelle, Link, Fußzeile, Änderungszeile');
   await page.getByText('Wie geht das?').waitFor();
@@ -298,6 +298,6 @@ await scenario('chat', { demoSpeed: 2, seed: { 'Chats/Verlauf.chat': history, 'C
   await box.press('Enter');
   await eventually(async () => (await app.readJson(P)).model === 'demo-gruendlich', 5000, 'model switched by /model');
 
-  await page.evaluate((p) => window.__tesseraChats.store.getState().fillComposer(p, 'Von außen gefüllt'), P);
+  await page.evaluate((p) => window.__aetherChats.store.getState().fillComposer(p, 'Von außen gefüllt'), P);
   await eventually(async () => (await box.inputValue()).includes('Von außen gefüllt'), 3000, 'fill-composer');
 });

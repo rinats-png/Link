@@ -20,12 +20,12 @@ const fixture = (name: string) => fs.readFile(path.join(FIX, name), 'utf8');
 beforeAll(async () => {
   dir = await tmpDir('fake-grok-');
   fake = await fakeCli(dir, 'grok');
-  process.env.TESSERA_GROK_PATH = fake.bin;
+  process.env.AETHER_GROK_PATH = fake.bin;
   savedPath = process.env.PATH;
 });
 
 afterAll(async () => {
-  delete process.env.TESSERA_GROK_PATH;
+  delete process.env.AETHER_GROK_PATH;
   process.env.PATH = savedPath;
   await fs.rm(dir, { recursive: true, force: true });
 });
@@ -227,11 +227,11 @@ describe('grok availability (`grok models`, no request to a model)', () => {
 
   it('tells "not installed", "not logged in" and "ready" apart; fixed models without a login, listed ones with', async () => {
     await withBwrap();
-    process.env.TESSERA_GROK_PATH = path.join(dir, 'fehlt');
+    process.env.AETHER_GROK_PATH = path.join(dir, 'fehlt');
     const missing = await new GrokProvider().info();
     expect(missing).toMatchObject({ id: 'grok', name: 'Grok', available: false, hint: expect.stringContaining('npm i -g @xai-official/grok') });
     expect(missing.hint).not.toMatch(/angemeldet|login/i);
-    process.env.TESSERA_GROK_PATH = fake.bin;
+    process.env.AETHER_GROK_PATH = fake.bin;
 
     await fake.script({ answers: { models: await fixture('grok-models.stdout.txt') } });
     const p = new GrokProvider();
@@ -248,7 +248,7 @@ describe('grok availability (`grok models`, no request to a model)', () => {
 
   it.runIf(process.platform === 'linux')('on Linux a login without bubblewrap is not enough: every turn runs in the sandbox', async () => {
     await fs.rm(path.join(dir, 'bwrap'), { force: true });
-    // Only folders without a bubblewrap; the fake program is found through TESSERA_GROK_PATH and runs with this node.
+    // Only folders without a bubblewrap; the fake program is found through AETHER_GROK_PATH and runs with this node.
     process.env.PATH = path.dirname(process.execPath);
     await fake.script({ answers: { models: 'You are using XAI_API_KEY.\n\nAvailable models:\n  * grok-4.6 (default)\n' } });
     const out = await new GrokProvider().info();

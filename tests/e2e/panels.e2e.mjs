@@ -5,13 +5,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { eventually, runCommand, scenario, tempDir, treeRow } from './harness.mjs';
 
-const claudeDir = await tempDir('tessera-claude-skills-');
+const claudeDir = await tempDir('aether-claude-skills-');
 await fs.mkdir(path.join(claudeDir, 'pdf-tool'), { recursive: true });
 await fs.writeFile(path.join(claudeDir, 'pdf-tool', 'SKILL.md'), '---\nname: pdf-tool\ndescription: Arbeitet mit PDFs\n---\nMach etwas mit PDFs.\n');
 
 const chat = (messages) => ({ version: 1, id: 'x', provider: 'claude', permission: 'edits', createdAt: 0, updatedAt: 0, messages });
 
-await scenario('panels', { env: { TESSERA_CLAUDE_SKILLS: claudeDir }, seed: { 'Ziel.chat': chat([]) } }, async ({ app, browser, step }) => {
+await scenario('panels', { env: { AETHER_CLAUDE_SKILLS: claudeDir }, seed: { 'Ziel.chat': chat([]) } }, async ({ app, browser, step }) => {
   const api = async (method, url, body) => (await app.api(method, url, body)).json;
   await fs.mkdir(path.join(app.vault, 'Verbrauch'), { recursive: true });
 

@@ -12,11 +12,11 @@ const A = 'E2E/Ideen.chat';
 const B = 'E2E/Kritik.chat';
 
 // A `codex` that is installed but not logged in (the real CLI answers `codex login status` the same way).
-const fakeDir = await tempDir('tessera-fake-codex-');
+const fakeDir = await tempDir('aether-fake-codex-');
 const fakeCodex = path.join(fakeDir, 'codex');
 await fs.writeFile(fakeCodex, `#!/usr/bin/env node\nif (process.argv[2] === 'login') { console.error('Not logged in'); process.exit(1); }\nprocess.exit(1);\n`, { mode: 0o755 });
 
-await scenario('connect', { demoSpeed: 6, env: { TESSERA_CODEX_PATH: fakeCodex } }, async ({ app, browser, step }) => {
+await scenario('connect', { demoSpeed: 6, env: { AETHER_CODEX_PATH: fakeCodex } }, async ({ app, browser, step }) => {
   const readCanvas = () => app.readJson(CANVAS);
   const flowOf = (doc) => doc.nodes.find((n) => n.type === 'group' && n.flow);
   const chat = (id, file, x) => ({ id, type: 'file', file, x, y: 0, width: 460, height: 560 });
@@ -28,11 +28,11 @@ await scenario('connect', { demoSpeed: 6, env: { TESSERA_CODEX_PATH: fakeCodex }
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await page.addInitScript((p) => {
     try {
-      localStorage.setItem('tessera.debug', '1');
+      localStorage.setItem('aether.debug', '1');
     } catch {}
     if (window !== window.top || sessionStorage.getItem('e2e-init')) return;
     sessionStorage.setItem('e2e-init', '1');
-    localStorage.setItem('tessera.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'c', path: p }], activeId: 'c' }, split: null, focused: 'main' }, version: 0 }));
+    localStorage.setItem('aether.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'c', path: p }], activeId: 'c' }, split: null, focused: 'main' }, version: 0 }));
   }, CANVAS);
   await page.goto(app.baseUrl);
   await page.locator('.canvas-view').waitFor();

@@ -3,7 +3,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CanvasEdge, CanvasFile, CanvasNode, ChatFile, FlowConfig, FlowLogEntry, ServerEvent, VaultEntry, WaitingFlow } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import type { ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { cardDataFile } from '../server/cards';
@@ -12,7 +12,7 @@ import { verdictOf, splitDone } from '../server/flows/model';
 import type { WaitingItem } from '../server/flows/engine';
 import { tmpDir } from './helpers';
 
-process.env.TESSERA_DEMO_SPEED = '50';
+process.env.AETHER_DEMO_SPEED = '50';
 
 // ───────────── scripted provider ─────────────
 
@@ -50,7 +50,7 @@ class ScriptProvider implements Provider {
 
 // ───────────── server and helpers ─────────────
 
-let t: Tessera;
+let t: Aether;
 let base: string;
 let root: string;
 let events: ServerEvent[] = [];
@@ -138,7 +138,7 @@ const settled = (canvas: string, states = ['done', 'waiting']) =>
 
 beforeAll(async () => {
   root = path.join(await tmpDir(), 'Vault');
-  t = await createTessera({ root, port: 0, dev: true, watch: false });
+  t = await createAether({ root, port: 0, dev: true, watch: false });
   base = `http://127.0.0.1:${await t.listen()}`;
   (t.ctx.chats as ChatRuntime).registerProvider(new ScriptProvider());
   ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: t.ctx.auth.windowCookie() } });
@@ -785,7 +785,7 @@ describe('flow engine restart', () => {
     await until(async () => (await readChat(a)).messages.at(-1)?.status === 'working');
 
     // A second server on the same vault plays the restarted one.
-    const t2 = await createTessera({ root, port: 0, dev: true, watch: false });
+    const t2 = await createAether({ root, port: 0, dev: true, watch: false });
     const base2 = `http://127.0.0.1:${await t2.listen()}`;
     (t2.ctx.chats as ChatRuntime).registerProvider(new ScriptProvider());
     try {

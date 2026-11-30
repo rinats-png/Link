@@ -9,7 +9,7 @@ import { truncate } from './labels';
 /** Commands that only read. Anything else is not on the positive list. */
 const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'git', 'pwd', 'echo']);
 /** The app's own command line; these subcommands only show things or place a card (no agent is started). */
-export const CTL_PATH = path.join(APP_ROOT, 'bin', 'tessera-ctl.mjs');
+export const CTL_PATH = path.join(APP_ROOT, 'bin', 'aether-ctl.mjs');
 const CTL_QUIET = new Set(['status', 'ls', 'results', 'place', 'help']);
 /** An argument that passes the Windows wrapper (`%*` through cmd.exe) as it is: nothing cmd gives a meaning to. */
 const CTL_ARG = /^[\p{L}\p{N} _.\/:@=+-]*$/u;
@@ -224,8 +224,8 @@ function classifyPart(words: Word[], piped: boolean, ctx?: PathContext): Command
   // `$X`, a pattern or a name the two shells read differently in command position.
   if (head === undefined) return 'other';
   if (!piped) {
-    // `node <CTL_PATH> …`, or the desktop app's wrapper (TESSERA_CTL_COMMAND, one path) followed by the subcommand.
-    const wrapper = process.env.TESSERA_CTL_COMMAND;
+    // `node <CTL_PATH> …`, or the desktop app's wrapper (AETHER_CTL_COMMAND, one path) followed by the subcommand.
+    const wrapper = process.env.AETHER_CTL_COMMAND;
     const ctl = head === 'node' && plain(args[0]) === CTL_PATH ? args.slice(1) : wrapper && head === wrapper ? args : null;
     if (ctl) {
       if (!CTL_QUIET.has(plain(ctl[0]) ?? '')) return 'other';
@@ -370,7 +370,7 @@ export function commandDecision(permission: PermissionMode, command: string, ctx
 }
 
 /** Folders whose files steer tools, other agents' CLIs or the app itself; in `edits` writing there always asks (any depth, any case). */
-const PROTECTED_DIRS = ['.git', '.claude', '.tessera', '.vscode', '.husky', '.gemini', '.codex', '.grok', '.agents'];
+const PROTECTED_DIRS = ['.git', '.claude', '.aether', '.vscode', '.husky', '.gemini', '.codex', '.grok', '.agents'];
 
 /** True when a path (relative or absolute) lies in a folder that configures tools (`.git/`, `.github/workflows/` …). */
 export function isProtectedPath(rel: string): boolean {
@@ -420,7 +420,7 @@ export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']
 export const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 
 export interface ToolContext extends PathContext {
-  /** Vault root: its `.tessera/` is never written in a mode below `full`. */
+  /** Vault root: its `.aether/` is never written in a mode below `full`. */
   vaultRoot?: string;
   /** The app's data folder (settings, rights, registers): never written below `full` either, except in a root inside it (a chat's own copy). */
   appDir?: string;
@@ -443,7 +443,7 @@ export function toolPath(name: string, input: Record<string, unknown>, cwd: stri
  *    `readonly`/`ask`;
  *  - edits: `readonly` denies, `ask` asks, `edits` passes inside the working folders except protected folders
  *    (PROTECTED_DIRS, `.github/workflows/`) and chat/canvas files, which ask; a folder given only to read is denied;
- *  - the vault's own `.tessera/` and the app's data folder are refused in every mode below `full`;
+ *  - the vault's own `.aether/` and the app's data folder are refused in every mode below `full`;
  *  - shell commands: commandDecision; everything else asks (`readonly`: denied).
  * Secret and protected names are looked for in the whole real path, so a root that is itself such a folder counts.
  */
@@ -468,7 +468,7 @@ export async function toolDecision(permission: PermissionMode, name: string, inp
     return 'allow';
   }
   if (EDIT_TOOLS.has(name)) {
-    if (real && ctx.vaultRoot && isInsideDir(path.join(realPath(ctx.vaultRoot), '.tessera'), real)) return 'deny';
+    if (real && ctx.vaultRoot && isInsideDir(path.join(realPath(ctx.vaultRoot), '.aether'), real)) return 'deny';
     if (real && ctx.appDir && isInsideDir(realPath(ctx.appDir), real) && !inside(real)) return 'deny';
     if (permission === 'readonly') return 'deny';
     if (real && ctx.writeRoots && inside(real) && !ctx.writeRoots.some((r) => isInsideDir(realPath(r), real))) return 'deny';

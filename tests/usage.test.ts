@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatFile, ChatMessage } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { buildUsageReport } from '../server/usage';
 import { tmpDir, write } from './helpers';
 
@@ -21,11 +21,11 @@ const chat = (messages: ChatMessage[]): string =>
   JSON.stringify({ version: 1, id: 'c', provider: 'demo', permission: 'edits', messages, createdAt: 0, updatedAt: 0 } satisfies ChatFile);
 
 describe('usage report', () => {
-  let t: Tessera;
+  let t: Aether;
   let root: string;
   beforeEach(async () => {
     root = await tmpDir();
-    t = await createTessera({ root, port: 0, watch: false });
+    t = await createAether({ root, port: 0, watch: false });
     await write(root, 'Web/Seite.chat', chat([
       turn(0, { inputTokens: 1000, outputTokens: 500, costUsd: 0.05, model: 'sonnet' }),
       turn(2 * DAY, { inputTokens: 200, outputTokens: 100, costUsd: 0.01, model: 'sonnet' }),

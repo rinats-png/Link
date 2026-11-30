@@ -80,7 +80,7 @@ import { openExternal } from '../lib/urls';
 import './canvas.css';
 import './flow';
 
-const TESSERA_PATH = 'application/x-tessera-path';
+const AETHER_PATH = 'application/x-aether-path';
 const MIN_W = 160;
 const MIN_H = 100;
 
@@ -101,7 +101,7 @@ type Gesture =
   | { kind: 'connect'; from: string; side: CanvasSide }
   | { kind: 'rehang'; edgeId: string; end: 'from' | 'to' };
 
-const viewKey = (p: string) => `tessera.canvas.view:${p}`;
+const viewKey = (p: string) => `aether.canvas.view:${p}`;
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -896,15 +896,15 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const [dragOver, setDragOver] = useState(false);
   const onDragOver = (e: React.DragEvent) => {
     const types = [...e.dataTransfer.types];
-    if (!types.includes(TESSERA_PATH) && !types.includes('Files') && !types.includes('text/uri-list')) return;
+    if (!types.includes(AETHER_PATH) && !types.includes('Files') && !types.includes('text/uri-list')) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = types.includes(TESSERA_PATH) ? 'link' : 'copy';
+    e.dataTransfer.dropEffect = types.includes(AETHER_PATH) ? 'link' : 'copy';
     if (!dragOver) setDragOver(true);
   };
   const onDrop = (e: React.DragEvent) => {
     setDragOver(false);
     const at = toWorld(e);
-    const vaultPath = e.dataTransfer.getData(TESSERA_PATH);
+    const vaultPath = e.dataTransfer.getData(AETHER_PATH);
     if (vaultPath) {
       e.preventDefault();
       placeVaultPath(canvas, vaultPath, at);

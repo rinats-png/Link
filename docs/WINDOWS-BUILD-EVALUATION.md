@@ -6,14 +6,14 @@ Was nicht nachgeprüft werden konnte, steht als **nicht geprüft** da.
 
 ## 1. Ausgangslage
 
-**Anwendung.** Aether (früher Tessera) besteht aus einem Node.js-Server in TypeScript (Express, WebSockets, chokidar; Kindprozesse `claude`, `codex`, `git`;
+**Anwendung.** Aether besteht aus einem Node.js-Server in TypeScript (Express, WebSockets, chokidar; Kindprozesse `claude`, `codex`, `git`;
 Terminal über das native Modul `node-pty` 1.1.0; `@anthropic-ai/claude-agent-sdk`) und einer React-Oberfläche als statische Vite-Ausgabe, die gegen `http://127.0.0.1:<port>` läuft.
-Es gibt keine Datenbank. Die Agenten rufen `bin/tessera-ctl.mjs` mit `node` auf (`package.json`, `desktop/server-host.ts`, `scripts/build-server.mjs`).
+Es gibt keine Datenbank. Die Agenten rufen `bin/aether-ctl.mjs` mit `node` auf (`package.json`, `desktop/server-host.ts`, `scripts/build-server.mjs`).
 
-**Was ins Paket muss:** gebündelter Server (`dist/server/index.mjs`, esbuild), `dist/web`, `seed/`, `bin/tessera-ctl.mjs`, `node-pty` mit den Windows-Prebuilds
+**Was ins Paket muss:** gebündelter Server (`dist/server/index.mjs`, esbuild), `dist/web`, `seed/`, `bin/aether-ctl.mjs`, `node-pty` mit den Windows-Prebuilds
 (`node_modules/node-pty/prebuilds/win32-x64/`: `conpty.node`, `pty.node`, `winpty.dll`, `winpty-agent.exe`), eine Node-Laufzeit.
 **Was extern bleibt:** die CLIs `claude`, `codex`, `git` des Nutzers; die SDK-eigenen Claude-Binaries (je rund 380 MB) werden bewusst nicht mitgeliefert (`desktop/electron-builder.yml`).
-Wichtig für jede Variante: Weil die Agenten `node bin/tessera-ctl.mjs` aufrufen und der Endnutzer kein Node hat, muss **jede** Lösung eine Node-kompatible Laufzeit mitbringen
+Wichtig für jede Variante: Weil die Agenten `node bin/aether-ctl.mjs` aufrufen und der Endnutzer kein Node hat, muss **jede** Lösung eine Node-kompatible Laufzeit mitbringen
 (Electron tut das über `ELECTRON_RUN_AS_NODE`, siehe `desktop/server-host.ts`).
 
 **Build-Umgebung:** Ubuntu 24.04 x86_64, 4 Kerne, 16 GB, root, kein KVM, Docker-Client ohne Daemon. Geprüft vorhanden: Wine 9.0, NSIS 3.09 (`makensis`), `osslsigncode`, `xvfb-run`, 7z,
@@ -21,7 +21,7 @@ clang, lld, ninja, llvm-lib, rustup/cargo (nur Target `x86_64-unknown-linux-gnu`
 Erreichbarkeit (HTTP-Stichprobe): nodejs.org, registry.npmjs.org, index.crates.io, static.rust-lang.org, GitHub-Release-Downloads (`/releases/download/...` liefert 206), ziglang.org, codeberg.org, dl.winehq.org.
 Die GitHub-REST-API und GitHub-Seiten wie `/releases` liefern 403. Der Microsoft-Downloadhost (`download.visualstudio.microsoft.com`) antwortet (404/400 auf Wurzel), ein echter xwin-Download wurde **nicht** versucht.
 
-**Beobachtung im Projekt:** Unter `dist/desktop/` liegen bereits `win-unpacked/Aether.exe` (PE32+ x86-64), `Aether-Setup-0.1.0.exe` und `tessera-0.1.0-x64.nsis.7z`.
+**Beobachtung im Projekt:** Unter `dist/desktop/` liegen bereits `win-unpacked/Aether.exe` (PE32+ x86-64), `Aether-Setup-0.1.0.exe` und `aether-0.1.0-x64.nsis.7z`.
 Die Setup-EXE ist nur 201 KB groß, das NSIS-Archiv daneben 391 MB; die entpackte Anwendung wiegt 871 MB. Das sieht nach einem unfertigen Zwischenstand des parallel laufenden Builds aus und ist hier kein Beleg für einen gelungenen Installer.
 Die Größe von 871 MB ist ebenfalls nicht erklärt (Electron-EXE 239 MB, `resources` 513 MB, davon `resources/app` nur wenige MB; Ursache nicht untersucht).
 
@@ -156,7 +156,7 @@ Einordnung in die Prioritätenfolge des Auftraggebers:
 **Rückfallreihenfolge, wenn der erste Weg scheitert:**
 1. Electron-Build scheitert an Wine/rcedit: `signAndEditExecutable: false` (v26) und die EXE-Metadaten mit `resedit` in einem `afterPack`-Hook setzen. Nötig: kleines Skript, kein neuer Dienst.
 2. Electron-Installer zu groß oder unvollständig: Inhalt von `resources` prüfen und `files` enger fassen; erst dann über D1 nachdenken.
-3. D1 als eigenständiges Paket: `node.exe` v22.23.5 (Prüfsumme prüfen), `dist/server`, `dist/web`, `seed`, `bin`, `node-pty` (win32-x64-Prebuilds), ein C-Startprogramm mit MinGW (`gcc-mingw-w64`, apt) und ein NSIS-Skript. Nötig: Start/Stopp-Logik, Port-Wahl und ein `node`-Aufruf für `tessera-ctl` (z. B. `node.exe` im PATH der Kindprozesse). Aufwand: Tage, nicht Wochen.
+3. D1 als eigenständiges Paket: `node.exe` v22.23.5 (Prüfsumme prüfen), `dist/server`, `dist/web`, `seed`, `bin`, `node-pty` (win32-x64-Prebuilds), ein C-Startprogramm mit MinGW (`gcc-mingw-w64`, apt) und ein NSIS-Skript. Nötig: Start/Stopp-Logik, Port-Wahl und ein `node`-Aufruf für `aether-ctl` (z. B. `node.exe` im PATH der Kindprozesse). Aufwand: Tage, nicht Wochen.
 4. Tauri oder Wails: nur, wenn ein schlankes Fenster ohne Chromium gefordert wird; Aufwand Wochen, mit Rust bzw. Go als neue Sprache im Projekt.
 5. Windows-Maschine des Auftraggebers: letzte Stufe, siehe Abschnitt 6.
 

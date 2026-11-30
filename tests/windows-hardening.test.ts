@@ -8,14 +8,14 @@ import { CodexProvider } from '../server/agents/providers/codex';
 import { killTree } from '../server/proc';
 import { clearStaleStatus, type StatusProbes } from '../desktop/status';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tessera-win2-'));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aether-win2-'));
 const setPlatform = (p: string) => Object.defineProperty(process, 'platform', { value: p, configurable: true });
 const realPlatform = process.platform;
 afterEach(() => {
   setPlatform(realPlatform);
   delete (process.versions as Record<string, unknown>).electron;
   delete process.env.ComSpec;
-  delete process.env.TESSERA_CODEX_PATH;
+  delete process.env.AETHER_CODEX_PATH;
   vi.restoreAllMocks();
 });
 
@@ -168,7 +168,7 @@ if (process.env.FAKE_HANG) setInterval(() => {}, 1000); else console.log(JSON.st
     fs.writeFileSync(js, FAKE_JS);
     const shim = path.join(dir, 'codex.cmd');
     fs.writeFileSync(shim, '@ECHO off\r\n"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
-    process.env.TESSERA_CODEX_PATH = shim;
+    process.env.AETHER_CODEX_PATH = shim;
     process.env.FAKE_OUT = path.join(dir, 'out.json');
     return dir;
   }

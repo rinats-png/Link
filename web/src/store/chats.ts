@@ -339,10 +339,10 @@ onVaultEvent((e) => {
   if (e.type === 'moved') moveLive(e.from, e.to);
 });
 
-// Test hook: Playwright plays whole turns through applyServerEvent. Enabled in dev builds, or with localStorage "tessera.debug".
+// Test hook: Playwright plays whole turns through applyServerEvent. Enabled in dev builds, or with localStorage "aether.debug".
 try {
-  if (import.meta.env.DEV || localStorage.getItem('tessera.debug')) {
-    (window as unknown as Record<string, unknown>).__tesseraChats = { applyServerEvent, store: useChats };
+  if (import.meta.env.DEV || localStorage.getItem('aether.debug')) {
+    (window as unknown as Record<string, unknown>).__aetherChats = { applyServerEvent, store: useChats };
   }
 } catch {
   /* storage blocked */

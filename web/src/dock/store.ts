@@ -145,7 +145,7 @@ export const useDock = create<DockState>()(
       setPicker: (picker) => set({ picker }),
     }),
     {
-      name: 'tessera.dock',
+      name: 'aether.dock',
       storage: createJSONStorage(() => {
         // Storage can be missing or throw (private windows); the dock then simply forgets its state.
         try {

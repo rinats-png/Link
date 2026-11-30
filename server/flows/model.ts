@@ -290,7 +290,8 @@ export function changesOverview(changes: TurnChanges): string {
 
 /** How the receiver looks at the changes; names the sender's folder only when it is not the receiver's own. */
 export const howToLook = (elsewhere?: string) =>
-  `Selbst ansehen: \`git diff\` im Arbeitsordner${elsewhere ? ` des Absenders (${elsewhere})` : ''} (bei einem Git-Repository), sonst die genannten Pfade lesen.`;
+  `Selbst ansehen: die oben genannten Dateien direkt lesen${elsewhere ? ` (im Arbeitsordner des Absenders: ${elsewhere})` : ''}. ` +
+  'In einem Git-Repository zeigen `git diff --cached` (Vorgemerktes) und `git show` (Festgeschriebenes) ohne Rückfrage mehr; `git diff` und `git status` fragen jedes Mal nach.';
 
 /** The last `n` characters of an answer, for a short excerpt. */
 export function tail(text: string, n = 400): string {

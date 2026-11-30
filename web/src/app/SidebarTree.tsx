@@ -15,9 +15,9 @@ import { filterTree, flatten, type Row } from './treeUtils';
 import { queryWords } from './fuzzy';
 import { useShell } from './shell';
 
-const EXPANDED_KEY = 'tessera.sidebar.expanded';
-export const PATH_TYPE = 'application/x-tessera-path';
-export const PATHS_TYPE = 'application/x-tessera-paths';
+const EXPANDED_KEY = 'aether.sidebar.expanded';
+export const PATH_TYPE = 'application/x-aether-path';
+export const PATHS_TYPE = 'application/x-aether-paths';
 /** Kinds whose type is worth saying next to the name. */
 const SHOW_KIND = new Set(['canvas', 'focus', 'web']);
 

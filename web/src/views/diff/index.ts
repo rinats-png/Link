@@ -79,4 +79,4 @@ registerEntryActions('chat', (path) => {
 });
 
 /** Test hook (E2E): opens the panel without going through a chat view. */
-(window as unknown as { __tesseraDiff?: unknown }).__tesseraDiff = { open: diffActions.open, state: () => useDiff.getState() };
+(window as unknown as { __aetherDiff?: unknown }).__aetherDiff = { open: diffActions.open, state: () => useDiff.getState() };

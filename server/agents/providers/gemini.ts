@@ -194,7 +194,7 @@ export class GeminiProvider implements Provider {
   private trusted = new Map<string, string>();
 
   private cli(): string | undefined {
-    const own = process.env.TESSERA_GEMINI_PATH;
+    const own = process.env.AETHER_GEMINI_PATH;
     if (own) return fs.existsSync(own) ? own : undefined;
     const found = findExecutable('gemini', USUAL_BIN_DIRS);
     if (!found) return undefined;

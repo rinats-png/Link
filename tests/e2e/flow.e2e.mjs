@@ -27,11 +27,11 @@ await scenario('flow', async ({ app, browser, step }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await page.addInitScript((p) => {
     try {
-      localStorage.setItem('tessera.debug', '1');
+      localStorage.setItem('aether.debug', '1');
     } catch {}
     if (window !== window.top || sessionStorage.getItem('e2e-init')) return;
     sessionStorage.setItem('e2e-init', '1');
-    localStorage.setItem('tessera.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'c', path: p }], activeId: 'c' }, split: null, focused: 'main' }, version: 0 }));
+    localStorage.setItem('aether.tabs', JSON.stringify({ state: { main: { tabs: [{ id: 'c', path: p }], activeId: 'c' }, split: null, focused: 'main' }, version: 0 }));
   }, CANVAS);
   await page.goto(app.baseUrl);
   await page.locator('.canvas-view').waitFor();
@@ -126,7 +126,7 @@ await scenario('flow', async ({ app, browser, step }) => {
   await page.route('**/api/flows/waiting**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(items.filter((i) => !decides.some((d) => d.itemId === i.id))) }),
   );
-  const emit = (event) => page.evaluate((e) => window.__tesseraFlow.emit(e), event);
+  const emit = (event) => page.evaluate((e) => window.__aetherFlow.emit(e), event);
   // A reload from the start above may still be on its way; emit until the bar shows the items.
   await eventually(async () => {
     await emit({ type: 'flow.waiting', canvas: CANVAS, groupId: 'g1', items });

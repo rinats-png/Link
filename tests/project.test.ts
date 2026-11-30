@@ -4,13 +4,13 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FileContent, ProjectFileEntry } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { parseStatus } from '../server/project/git';
 import { isSecretName, isSecretPath } from '../server/project/safe';
 import { clearTouched, recordTouched, touchedBy } from '../server/project/touched';
 import { tmpDir } from './helpers';
 
-let t: Tessera;
+let t: Aether;
 let base: string;
 let tmp: string;
 let work: string;
@@ -63,7 +63,7 @@ beforeAll(async () => {
   await fs.writeFile(path.join(work, 'fresh', 'a.txt'), 'a\n');
   await fs.rm(path.join(work, 'src', 'old.ts'));
 
-  t = await createTessera({ root: path.join(tmp, 'Vault'), port: 0, dev: true, watch: false });
+  t = await createAether({ root: path.join(tmp, 'Vault'), port: 0, dev: true, watch: false });
   base = `http://127.0.0.1:${await t.listen()}`;
   await call('POST', '/api/vault/create', { folder: '', kind: 'folder', name: 'Demo' });
   const link = await call('PUT', '/api/projects', { folder: 'Demo', workdir: work });

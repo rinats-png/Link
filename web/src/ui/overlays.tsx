@@ -441,10 +441,10 @@ function ToastItem({ t }: { t: ToastState }) {
   );
 }
 
-// Test hook (dev builds or localStorage "tessera.debug"), like window.__tesseraChats.
+// Test hook (dev builds or localStorage "aether.debug"), like window.__aetherChats.
 try {
-  if (import.meta.env.DEV || localStorage.getItem('tessera.debug'))
-    (window as unknown as Record<string, unknown>).__tesseraOverlays = { confirmDialog, promptDialog, openMenu, closeMenu, toast };
+  if (import.meta.env.DEV || localStorage.getItem('aether.debug'))
+    (window as unknown as Record<string, unknown>).__aetherOverlays = { confirmDialog, promptDialog, openMenu, closeMenu, toast };
 } catch {
   /* storage blocked */
 }

@@ -19,12 +19,12 @@ import './focus.css';
 import { byKeyboard, prefersReducedMotion, useEscapeCancel, usePointerEntry } from '../ui/motion';
 import { flushSync } from 'react-dom';
 
-/** Tessera keeps the path shown big in "Bühne" in an extra field (unknown fields are preserved). */
+/** Aether keeps the path shown big in "Bühne" in an extra field (unknown fields are preserved). */
 type Focus = FocusFile & { stage?: string };
 
-const TILE_TYPE = 'application/x-tessera-focus-tile';
-const PATH_TYPE = 'application/x-tessera-path';
-const PATHS_TYPE = 'application/x-tessera-paths';
+const TILE_TYPE = 'application/x-aether-focus-tile';
+const PATH_TYPE = 'application/x-aether-path';
+const PATHS_TYPE = 'application/x-aether-paths';
 const ic = { size: 14, strokeWidth: 1.75 } as const;
 
 export function FocusView({ path, mode, active }: ViewProps) {

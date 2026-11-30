@@ -7,7 +7,7 @@ import { tempDir } from './harness.mjs';
 export function onlyDemoEnv() {
   const dirs = (process.env.PATH ?? '').split(path.delimiter).filter((d) => d && !fs.existsSync(path.join(d, 'claude')));
   const none = path.join(path.sep, 'nicht', 'da');
-  return { PATH: dirs.join(path.delimiter), TESSERA_CODEX_PATH: none, TESSERA_GEMINI_PATH: none, TESSERA_GROK_PATH: none };
+  return { PATH: dirs.join(path.delimiter), AETHER_CODEX_PATH: none, AETHER_GEMINI_PATH: none, AETHER_GROK_PATH: none };
 }
 
 // `.js`: the server runs it with its own runtime, whatever is on PATH.
@@ -35,12 +35,12 @@ for (const o of [
  * `calls()`: the command line of each turn so far.
  */
 export async function fakeCodex({ reply } = {}) {
-  const dir = await tempDir('tessera-fake-codex-');
+  const dir = await tempDir('aether-fake-codex-');
   const bin = path.join(dir, 'codex.js');
   fs.writeFileSync(bin, CODEX);
   fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify({ reply }));
   return {
-    env: { ...onlyDemoEnv(), TESSERA_CODEX_PATH: bin },
+    env: { ...onlyDemoEnv(), AETHER_CODEX_PATH: bin },
     calls: () => {
       try {
         return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));

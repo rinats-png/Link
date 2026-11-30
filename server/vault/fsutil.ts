@@ -54,7 +54,7 @@ export async function readJson<T>(file: string, fallback: T, opts: ReadJsonOptio
   } catch (err) {
     if (!(err instanceof SyntaxError)) throw err;
     const backup = await backupFile(file, true);
-    console.error(`[tessera] ${file} ist kein gültiges JSON – gesichert als ${backup}`);
+    console.error(`[aether] ${file} ist kein gültiges JSON – gesichert als ${backup}`);
     opts.onCorrupt?.(backup, file);
     return fallback;
   }

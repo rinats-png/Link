@@ -17,7 +17,7 @@ export async function extendPath(): Promise<void> {
   process.env[key] = [...new Set([...fromShell, ...current, ...known])].join(path.delimiter);
 }
 
-const MARK = '__TESSERA_PATH__';
+const MARK = '__AETHER_PATH__';
 
 /** PATH as the user's interactive login shell sets it, or [] after 4 s or on any error. */
 function loginShellPath(): Promise<string[]> {

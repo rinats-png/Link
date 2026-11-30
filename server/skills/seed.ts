@@ -1,6 +1,6 @@
 import type { Skill } from '@shared/types';
 
-/** Shipped with Tessera; written to `<vault>/.tessera/skills/` on first start. */
+/** Shipped with Aether; written to `<vault>/.aether/skills/` on first start. */
 export const SEED_SKILLS: Skill[] = [
   {
     name: 'review',

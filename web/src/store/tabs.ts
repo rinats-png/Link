@@ -76,8 +76,8 @@ function withoutTab(pane: Pane, id: string): Pane {
 const openParam = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('open') : null;
 const isolated = (() => {
   try {
-    if (openParam) sessionStorage.setItem('tessera.isolated', '1');
-    return sessionStorage.getItem('tessera.isolated') === '1';
+    if (openParam) sessionStorage.setItem('aether.isolated', '1');
+    return sessionStorage.getItem('aether.isolated') === '1';
   } catch {
     return false;
   }
@@ -256,7 +256,7 @@ export const useTabs = create<TabsState>()(
       },
     }),
     {
-      name: 'tessera.tabs',
+      name: 'aether.tabs',
       storage: createJSONStorage(() => (isolated ? sessionStorage : localStorage)),
       partialize: (s) => ({ main: s.main, split: s.split, focused: s.focused, recent: s.recent }),
     },

@@ -26,7 +26,7 @@ await scenario(
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     await ctx.addInitScript(() => {
       try {
-        localStorage.setItem('tessera.debug', '1');
+        localStorage.setItem('aether.debug', '1');
       } catch {}
     });
     const page = await ctx.newPage();
@@ -79,7 +79,7 @@ await scenario(
     await step('a very long menu scrolls inside the window instead of running out of it', async () => {
       await page.mouse.click(700, 60);
       await page.evaluate(() =>
-        window.__tesseraOverlays.openMenu({ clientX: 600, clientY: 880 }, Array.from({ length: 80 }, (_, i) => ({ label: `Eintrag ${i + 1}`, onSelect() {} }))),
+        window.__aetherOverlays.openMenu({ clientX: 600, clientY: 880 }, Array.from({ length: 80 }, (_, i) => ({ label: `Eintrag ${i + 1}`, onSelect() {} }))),
       );
       const r = await page.locator('.menu.fixed').evaluate((el) => ({ top: el.offsetTop, bottom: el.offsetTop + el.offsetHeight, scroll: el.scrollHeight > el.clientHeight }));
       assert.ok(r.top >= 0 && r.bottom <= 900, JSON.stringify(r));
@@ -89,7 +89,7 @@ await scenario(
 
     await step('a side panel slides out and leaves the DOM only after its exit', async () => {
       await page.mouse.click(700, 60);
-      await page.evaluate(() => window.__tesseraPanels.openPanel('usage'));
+      await page.evaluate(() => window.__aetherPanels.openPanel('usage'));
       const panel = page.locator('.panel');
       await panel.waitFor();
       await eventually(() => panel.evaluate((el) => el.getAnimations().length === 0), 2000, 'panel settled');
@@ -104,7 +104,7 @@ await scenario(
       await page.keyboard.press('Shift'); // not counted as input
       await page.locator('.sidebar-search input').focus();
       await page.keyboard.press('Escape');
-      await page.evaluate(() => window.__tesseraPanels.openPanel('usage'));
+      await page.evaluate(() => window.__aetherPanels.openPanel('usage'));
       const panel = page.locator('.panel');
       await panel.waitFor();
       assert.equal(await panel.getAttribute('data-instant'), 'true');
@@ -172,14 +172,14 @@ await scenario(
       const red = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
       await red.addInitScript(() => {
         try {
-          localStorage.setItem('tessera.debug', '1');
+          localStorage.setItem('aether.debug', '1');
         } catch {} // sandboxed card frames have no storage
       });
       const p = await red.newPage();
       await p.goto(app.baseUrl);
       await p.locator('.app').waitFor();
       await p.mouse.click(700, 60);
-      await p.evaluate(() => window.__tesseraPanels.openPanel('usage'));
+      await p.evaluate(() => window.__aetherPanels.openPanel('usage'));
       const panel = p.locator('.panel');
       await panel.waitFor();
       const props = await panel.evaluate((el) => {
@@ -188,7 +188,7 @@ await scenario(
       });
       assert.equal(props.t, 'none');
       assert.equal(props.moving, 0);
-      await p.evaluate(() => window.__tesseraOverlays.toast('Hallo'));
+      await p.evaluate(() => window.__aetherOverlays.toast('Hallo'));
       const tt = await p.locator('.toast').evaluate((el) => getComputedStyle(el).transform);
       assert.equal(tt, 'none');
       await red.close();

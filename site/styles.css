@@ -1,5 +1,5 @@
 /*
-  Tessera, Startseite. Palette = Tokens der App (web/src/styles/tokens.css):
+  Aether, Startseite. Palette = Tokens der App (web/src/styles/tokens.css):
   ~65 % tiefes Petrol (--bg), ~25 % Schiefer-Petrol (.ground-surface), Kupfer als Akzent (Knopf, Fokusring, Links).
   Schrift: Systemstapel wie in der App, keine externen Anfragen.
   Liegt nach assets/*.css, damit diese :root-Werte die Standardpalette des Kits ersetzen.

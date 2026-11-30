@@ -14,7 +14,8 @@ export const PAIR_PAGE = `<!doctype html>
 <meta name="theme-color" content="#eef3f2" media="(prefers-color-scheme: light)">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Aether koppeln</title>
 <style>
 :root{color-scheme:dark;--bg:#07110f;--surface:#0f1b19;--surface-2:#182825;--surface-3:#243733;--line:#243733;--line-strong:#3c4644;--text:#eef0e6;--text-2:#c4cfc8;--text-3:#adbbb3;--accent:#ecc170;--accent-ink:#221704;--danger:#d9776c;--font:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
@@ -23,9 +24,9 @@ export const PAIR_PAGE = `<!doctype html>
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}
 main{width:100%;max-width:360px;display:grid;gap:24px}
-.mark{display:grid;grid-template-columns:repeat(2,14px);gap:4px}
-.mark i{display:block;width:14px;height:14px;border-radius:3px;background:var(--accent)}
-.mark i:nth-child(2){opacity:.55}.mark i:nth-child(3){opacity:.55}.mark i:nth-child(4){opacity:.3}
+.mark{display:block;width:44px;height:44px}
+.mark .b{fill:#5fae95}.mark .f{fill:#eef0e6}.mark .a{fill:#ecc170}
+@media (prefers-color-scheme:light){.mark .b{fill:#2a8069}.mark .f{fill:#17222a}.mark .a{fill:#b5502f}}
 h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.01em}
 p{margin:8px 0 0;color:var(--text-2)}
 form{display:grid;gap:12px}
@@ -42,7 +43,7 @@ button:disabled{opacity:.5}
 <body>
 <main>
   <div>
-    <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <svg class="mark" viewBox="24 24 208 208" aria-hidden="true"><path class="b" d="M64 24 H112 A40 40 0 0 1 152 64 V152 A40 40 0 0 1 112 192 H64 A40 40 0 0 1 24 152 V64 A40 40 0 0 1 64 24 Z"/><path class="f" d="M144 64 H192 A40 40 0 0 1 232 104 V192 A40 40 0 0 1 192 232 H144 A40 40 0 0 1 104 192 V104 A40 40 0 0 1 144 64 Z"/><path class="a" d="M144 64 H152 V152 A40 40 0 0 1 112 192 H104 V104 A40 40 0 0 1 144 64 Z"/></svg>
     <h1 style="margin-top:20px">Dieses Gerät koppeln</h1>
     <p>Öffne am Rechner in Aether die Einstellungen, Abschnitt „Fernzugriff“, und gib hier den Code ein, der dort steht.</p>
   </div>

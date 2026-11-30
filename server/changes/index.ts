@@ -136,7 +136,7 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
   const worktrees = new WorktreeRegistry(ctx.config.appDir);
   const cp = new Checkpoints(path.join(ctx.config.appDir, 'checkpoints'), (store) => {
     const extra: string[] = [];
-    if (isInside(vaultReal, store.workTree)) extra.push('*.chat', '*.canvas', '*.focus', '/.tessera/');
+    if (isInside(vaultReal, store.workTree)) extra.push('*.chat', '*.canvas', '*.focus', '/.aether/');
     else if (isInside(store.workTree, vaultReal)) extra.push(`/${path.relative(store.workTree, vaultReal).split(path.sep).join('/')}/`);
     return extra;
   });

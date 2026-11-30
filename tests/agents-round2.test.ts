@@ -3,14 +3,14 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatFile, ServerEvent, VaultEntry } from '@shared/types';
-import { createTessera, type Tessera } from '../server/index';
+import { createAether, type Aether } from '../server/index';
 import { QUEUE_OPTIONS_FILE, RESTART_ERROR, type ChatRuntime } from '../server/agents/runtime';
 import { commandDecision, isReadOnlyCommand } from '../server/agents/permissions';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { flowKey } from '../server/flows/engine';
 import { appDirOf, tmpDir } from './helpers';
 
-process.env.TESSERA_DEMO_SPEED = '50';
+process.env.AETHER_DEMO_SPEED = '50';
 
 const probeInputs: TurnInput[] = [];
 
@@ -56,7 +56,7 @@ async function until<T>(fn: () => Promise<T | undefined | false> | T | undefined
 }
 
 async function server(root: string, watch = false) {
-  const t = await createTessera({ root, port: 0, dev: true, watch });
+  const t = await createAether({ root, port: 0, dev: true, watch });
   const base = `http://127.0.0.1:${await t.listen()}`;
   const rt = t.ctx.chats as ChatRuntime;
   rt.registerProvider(new ProbeProvider());
@@ -118,7 +118,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  process.env.TESSERA_DEMO_SPEED = '50';
+  process.env.AETHER_DEMO_SPEED = '50';
 });
 
 describe('queue: tag, queueId, stop, dequeue', () => {
