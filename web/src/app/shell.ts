@@ -36,7 +36,8 @@ interface ShellState {
   toggleSidebar(): void;
   setSidebarWidth(w: number): void;
   setSplitRatio(r: number): void;
-  markSeen(path: string): void;
+  /** `at` guards against a server clock that runs ahead of this one. */
+  markSeen(path: string, at?: number): void;
 }
 
 export const SIDEBAR_MIN = 200;
@@ -66,9 +67,9 @@ export const useShell = create<ShellState>()(
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarWidth: (w) => set({ sidebarWidth: Math.round(Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, w))) }),
       setSplitRatio: (r) => set({ splitRatio: Math.max(0.2, Math.min(0.8, r)) }),
-      markSeen: (path) =>
+      markSeen: (path, at = 0) =>
         set((s) => {
-          const entries = Object.entries({ ...s.seen, [path]: Date.now() });
+          const entries = Object.entries({ ...s.seen, [path]: Math.max(Date.now(), at) });
           // Keep the record small.
           return { seen: Object.fromEntries(entries.slice(-200)) };
         }),

@@ -41,11 +41,11 @@ export function SidebarFoot() {
 
   // Looking at a chat counts as seeing it.
   useEffect(() => {
-    for (const it of unseen) if (it.path === focusedActive || it.path === mainActive) markSeen(it.path);
+    for (const it of unseen) if (it.path === focusedActive || it.path === mainActive) markSeen(it.path, it.since);
   }, [unseen, focusedActive, mainActive, markSeen]);
 
   const open = (it: ActivityItem) => {
-    markSeen(it.path);
+    markSeen(it.path, it.since);
     request('reveal', { path: it.path });
   };
 
