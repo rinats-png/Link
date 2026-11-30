@@ -43,7 +43,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   const serveWeb = !config.dev && fs.existsSync(path.join(config.webDist, 'index.html'));
   if (serveWeb) {
     app.use(express.static(config.webDist, { index: false }));
-    app.get('/*splat', (_req, res) => res.sendFile(path.join(config.webDist, 'index.html')));
+    app.get(['/', '/*splat'], (_req, res) => res.sendFile(path.join(config.webDist, 'index.html')));
   }
   app.use(errorMiddleware);
 

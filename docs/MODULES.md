@@ -1,0 +1,66 @@
+# Module und Erweiterungspunkte
+
+Einstieg für alle, die nach Phase 1 weiterbauen. Vertrag: `shared/types.ts` (nicht ändern), Tokens: `web/src/styles/tokens.css`.
+
+## Starten
+```
+npm run dev        Server :4517 (tsx watch, Vault ./.vault-dev) + Vite :5173 (Proxy /api /ws /vault-raw)
+npm run build      Web nach dist/web       npm start   Server liefert dist/web aus (Vault: TESSERA_VAULT oder ~/Tessera Vault)
+npm run typecheck  tsc Server + Web        npm test    vitest (tests/*.test.ts, temporäre Vaults)
+npm run e2e        tests/e2e/*.e2e.mjs (Node + globales playwright; baut und startet eine eigene Instanz)
+                   gegen laufendes Dev: E2E_BASE_URL=http://localhost:5173 E2E_VAULT=.vault-dev npm run e2e
+```
+Leere/fehlende Vault wird beim Start aus `seed/` befüllt. App-Daten: `<vault>/.tessera/` (settings, projects, order, card-data, trash).
+
+## Server (`server/`)
+| Datei | Inhalt |
+|---|---|
+| `index.ts` | `createTessera()` baut App + Kontext, registriert Module; Hauptprogramm startet ihn |
+| `context.ts` | `ServerContext = { config, vault, hub, projects, settings, bus }` |
+| `bus.ts` | interner Event-Bus, Ereignisse in `BusEvents` (neue dort ergänzen) |
+| `hub.ts` | WS `/ws`: `ctx.hub.broadcast(event: ServerEvent)`; sendet `hello` beim Verbinden |
+| `vault/vault.ts` | `Vault`: tree, readFile, writeFile (atomar), create, move (+ Verweis-Nachzug), remove/restore/cleanupTrash, setOrder, listFiles, `abs(path)` |
+| `vault/paths.ts` | **Pfadsicherheit**: `normalizeVaultPath` (kein `..`, absolut, NUL, Dot-Segmente), `resolveInVault` (Symlinks) |
+| `vault/projects.ts` | `ctx.projects.workdirFor(chatPath)`: nächster verknüpfter Arbeitsordner aufwärts, sonst Vault-Ordner |
+| `vault/routes.ts` | alle Vault-/Projekt-/Einstellungs-/`fs/list`-Routen und `/vault-raw/*` (CSP sandbox) |
+| `vault/watcher.ts` | chokidar → gebündelt `vault.changed` (120 ms) |
+
+Fehler: `throw new HttpError(status, 'Text')` → `{ error }`. Express 5: async-Handler dürfen werfen.
+
+**Bus-Ereignisse:** `vault.moved {from,to}` · `vault.deleted {path,trashId}` · `vault.restored` · `settings.changed` ·
+`chat.finished {path,messageId,status,text}` (sendet die Agenten-Laufzeit, hört die Flow-Engine).
+
+### Erweiterungspunkte (Datei ersetzen, Signatur behalten)
+| Datei | Wer | Stub heute |
+|---|---|---|
+| `server/agents/index.ts` → `registerAgents(app, ctx)` | Agenten-Laufzeit | `/api/providers` `[]`, `/api/activity` `[]`, `/api/chats/*` 501 |
+| `server/flows/index.ts` → `registerFlows(app, ctx)` | Flow-Engine | `/api/flows/*` 501 |
+| `server/term/index.ts` → `registerTerminal(server, ctx)` | Terminal | Upgrade `/ws/term` → 501 (eigener `upgrade`-Listener, nur für den eigenen Pfad) |
+| `server/cards/index.ts` → `registerCards(app, ctx)` | fertig | `/api/cards/data`, `/api/canvas/place` (`placeNode()`), Kartendaten folgen `vault.moved` |
+
+## Web (`web/src/`)
+| Datei | Inhalt |
+|---|---|
+| `lib/api.ts` | `api.*` — typisierter Client für **alle** Routen (inkl. chats, flows, cards, canvas.place, `term.url`, `vault.rawUrl`) |
+| `lib/ws.ts` | `connect()`, `subscribe(handler)`, `onConnectionChange`; jeder (Re-)Connect liefert `hello` → Stores laden neu |
+| `lib/paths.ts` | `kindOfPath`, `displayName`, `dirname`, `remapPath`, `KIND_LABEL` |
+| `store/vault.ts` | `useVault`: `tree`, `index[path]`, `files` (Cache), `refresh/loadFile/saveFile/saveFileDebounced/create/move/rename/remove/restore/setOrder/search`; Hooks `useEntry`, `useFileText(path)`, `useFileJson<T>(path)` (entprellt speichern); `onVaultEvent` (moved/removed) |
+| `store/tabs.ts` | `useTabs`: `main`/`split` Panes, `open/close/activate/moveTab/openSplit/closeSplit`; folgt Umbenennen; localStorage |
+| `store/chats.ts` | `useChats`/`useChat(path)`: Live-Zustand aus `chat.updated/delta/step/status`; `send/stop/setMeta`, `providers`, `activity` |
+| `store/settings.ts` | `useSettings`: `load/update`; setzt `data-theme` und `--accent` |
+| `views/registry.ts` | `ViewProps {path, mode: 'tab'|'canvas'|'focus', active}`, `registerView`, `getView`, `<EntryView>` |
+| `views/index.ts` | zentrale Registrierung aller Views |
+| `app/` | `App` (Layout), `Sidebar` (Baum, Suche, „+“, F2/Doppelklick, Entf, Pfeiltasten), `NewMenu`, `TabBar` (Drag-Reorder, Split-Knopf), `Workspace`, `KindIcon` |
+
+### Platzhalter, die ersetzt werden (Export-Namen behalten)
+`views/chat/ChatView.tsx` · `views/note/NoteView.tsx` · `views/card/CardView.tsx` (Brücke fehlt noch) · `views/image/ImageView.tsx` ·
+`views/web/WebView.tsx` · `canvas/CanvasView.tsx` (Canvas-Engine) · `focus/FocusView.tsx`. CSS je View daneben (`chat.css`, `note.css`, `canvas.css`).
+
+Shell-Ausbau (Kontextmenüs, Drag-and-drop im Baum, Befehlspalette, Einstellungen, „Weiter“) ergänzt `app/`; `.menu`/`.menu-item` in `base.css` sind wiederverwendbar.
+
+## Konventionen
+- Vault-Pfade: POSIX, relativ, ohne führenden Slash; Wurzel = `""`. Serverseitig immer durch `normalizeVaultPath`/`vault.abs`.
+- Import des Vertrags: `@shared/types` (Server: tsx liest tsconfig-Paths; Web: Vite-Alias).
+- Nur Tokens aus `tokens.css`, keine festen Farben. Oberfläche deutsch, Code englisch.
+- Dateien schreibt der Client nur über `useFileText`/`saveFile`; `.chat` schreibt nur der Server.
+- Tests: Server-Logik in `tests/*.test.ts` (Helfer `tests/helpers.ts`), Oberfläche in `tests/e2e/*.e2e.mjs` (Helfer `harness.mjs`).
