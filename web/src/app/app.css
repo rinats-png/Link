@@ -1245,21 +1245,241 @@
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
-.preview-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s4);
-  padding: var(--s3) var(--s4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
+/* Farbwelt: Vorschau und Kacheln tragen ihre Farben als Variablen im Inline-Stil. Abgeleitete Tokens, die in
+   tokens.css auf :root aus var() gebildet werden, müssen hier neu gebildet werden, sonst blieben sie bei :root. */
+.pal-preview,
+.pal-tile {
+  --glass-1-bg: color-mix(in oklab, var(--surface-2) 46%, transparent);
+  --glass-2-bg: color-mix(in oklab, var(--surface-2) 64%, transparent);
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
+  --working: var(--accent-2);
+  color: var(--text);
+  background: var(--ground);
 }
-.preview-item {
+:root[data-theme='light'] .pal-preview,
+:root[data-theme='light'] .pal-tile {
+  --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
+  --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .pal-preview,
+  :root:not([data-theme]) .pal-tile {
+    --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
+    --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
+  }
+}
+.pal-preview {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+  padding: var(--s2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  font-size: var(--fs-sm);
+}
+.pp-side,
+.pp-card,
+.pp-bubble {
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+.pp-side {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--s2) var(--s1);
+  border-radius: var(--r-md);
+  background: var(--glass-1-bg);
+}
+.pp-row {
+  padding: 3px var(--s2);
+  border-radius: 5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pp-row.is-active {
+  background: var(--glass-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text);
+}
+.pp-main {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+.pp-card {
+  display: grid;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--glass-2-bg);
+}
+.pp-card strong {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.pp-t2 {
+  color: var(--text-2);
+}
+.pp-t3 {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.pp-bubble {
+  justify-self: end;
+  max-width: 80%;
+  padding: var(--s1) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--glass-2-bg);
+}
+.pp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.pp-status {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
   color: var(--text-2);
+}
+.pp-btn {
+  padding: 3px var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.pal-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--s2);
+}
+.pal-tile {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s1) var(--s1) var(--s2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: transform var(--t-press) var(--ease-out);
+}
+.pal-tile:active {
+  transform: scale(0.97);
+}
+/* --accent-line and --ring stay the app's (they are formed on :root), so the chosen tile is marked in the app's accent. */
+.pal-tile[aria-checked='true'] {
+  border-color: var(--accent-line);
+  box-shadow: var(--ring);
+}
+.pal-tile-art {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  gap: 3px;
+  height: 40px;
+  padding: 3px;
+}
+.pal-tile-bar,
+.pal-tile-card {
+  border-radius: 4px;
+  border: 1px solid var(--glass-border);
+}
+.pal-tile-bar {
+  background: var(--glass-1-bg);
+}
+.pal-tile-card {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 0 6px;
+  background: var(--glass-2-bg);
+}
+.pal-tile-card i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.pal-tile-card i + i {
+  width: 60%;
+  background: var(--text-3);
+}
+.pal-tile-acc {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.pal-tile-name {
+  padding: 0 var(--s1);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pal-custom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3) var(--s5);
+  margin-top: var(--s3);
+}
+.pal-slider {
+  display: grid;
+  gap: var(--s1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.pal-slider input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.pal-hue {
+  appearance: none;
+  height: 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--glass-border);
+}
+.pal-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--text);
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--bg);
+  cursor: pointer;
+}
+.pal-hue::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--text);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.pal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s2);
+}
+.pal-foot .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
 }
 
 .choices {

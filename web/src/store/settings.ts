@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types';
 import { api } from '../lib/api';
+import { paletteTokens } from '../lib/palette';
 import { subscribe } from '../lib/ws';
 
 interface SettingsState {
@@ -11,9 +12,11 @@ interface SettingsState {
   update(patch: Partial<Settings>): Promise<void>;
 }
 
-/** Muted accent suggestions. `light` is the variant used on the light theme (more contrast on white). */
+/**
+ * Muted accent suggestions. `light` is the variant used on the light theme (more contrast on white).
+ * The default accent value (DEFAULT_SETTINGS.accent) means "the colour world's own accent", so it is no preset here.
+ */
 export const ACCENTS: { id: string; name: string; dark: string; light: string }[] = [
-  { id: 'copper', name: 'Kupfer', dark: '#e0956a', light: '#c0693a' },
   { id: 'sea', name: 'Seegrün', dark: '#62b59c', light: '#2f8670' },
   { id: 'sand', name: 'Sand', dark: '#d4b483', light: '#a07a35' },
   { id: 'rose', name: 'Altrosa', dark: '#d28b98', light: '#b0566a' },
@@ -76,23 +79,29 @@ function inkFor(hex: string): string {
   return lum > 0.36 ? '#1d0f06' : '#ffffff';
 }
 
-/** Applies theme and accent to <html>. "system" removes data-theme so tokens.css follows the OS. */
+/** True while the user has not picked an accent of their own: the colour world brings its accent. */
+export const usesPaletteAccent = (s: Pick<Settings, 'accent'>) => norm(s.accent) === norm(DEFAULT_SETTINGS.accent);
+
+/**
+ * Applies theme, colour world and accent to <html>. "system" removes data-theme; the colour world follows the
+ * resolved theme (re-applied when the OS switches, see below). Values are resolved hex/rgba (card bridge, terminal).
+ */
 export function applySettings(s: Settings): void {
   const html = document.documentElement;
   if (s.theme === 'system') html.removeAttribute('data-theme');
   else html.setAttribute('data-theme', s.theme);
 
-  const accent = norm(s.accent);
-  if (accent === norm(DEFAULT_SETTINGS.accent)) {
-    // The tokens already carry the right copper for each theme.
-    html.style.removeProperty('--accent');
-    html.style.removeProperty('--accent-ink');
-    return;
-  }
-  const preset = ACCENTS.find((a) => norm(a.dark) === accent);
-  const color = preset && resolvedTheme(s) === 'light' ? preset.light : s.accent;
-  html.style.setProperty('--accent', color);
-  html.style.setProperty('--accent-ink', inkFor(color));
+  const theme = resolvedTheme(s);
+  const tokens = { ...paletteTokens(s.palette, theme), ...accentTokens(s, theme) };
+  for (const [name, value] of Object.entries(tokens)) html.style.setProperty(name, value);
+}
+
+/** The user's own accent (preset variant for the theme) as tokens; empty while the colour world's accent applies. */
+export function accentTokens(s: Pick<Settings, 'accent'>, theme: 'dark' | 'light'): Record<string, string> {
+  if (usesPaletteAccent(s)) return {};
+  const preset = ACCENTS.find((a) => norm(a.dark) === norm(s.accent));
+  const color = preset && theme === 'light' ? preset.light : s.accent;
+  return { '--accent': color, '--accent-ink': inkFor(color) };
 }
 
 export const useSettings = create<SettingsState>()((set, get) => ({
@@ -140,7 +149,7 @@ subscribe((e) => {
   }
 });
 
-// Follow the OS while the theme is "system" (also re-picks the preset variant of the accent).
+// Follow the OS while the theme is "system" (re-picks the colour world's variant and the preset variant of the accent).
 if (typeof window !== 'undefined') {
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
     const { settings } = useSettings.getState();

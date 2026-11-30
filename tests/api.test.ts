@@ -95,6 +95,11 @@ describe('HTTP API', () => {
     const u = await call<Settings>('PUT', '/api/settings', { theme: 'light', accent: '#336699' });
     expect(u.body).toMatchObject({ theme: 'light', accent: '#336699', defaultProvider: 'claude' });
     expect((await call('PUT', '/api/settings', { theme: 'pink' })).status).toBe(400);
+    expect(s.body.palette).toBeUndefined();
+    const p = await call<Settings>('PUT', '/api/settings', { palette: { id: 'eigene', hue: 140, chroma: 1.2 } });
+    expect(p.body.palette).toEqual({ id: 'eigene', hue: 140, chroma: 1.2 });
+    expect((await call('PUT', '/api/settings', { palette: { id: 'eigene', hue: 400 } })).status).toBe(400);
+    expect((await call('PUT', '/api/settings', { palette: 'moos' })).status).toBe(400);
   });
 
   it('links projects and follows folder renames', async () => {

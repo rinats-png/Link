@@ -17,7 +17,7 @@ Reden kann sie nur über `postMessage` mit `window.parent`. Der Vertrag steht in
 
 `send` und `fill` beantworten sich nur, wenn sie eine `requestId` mitschicken (`data.result` mit `ok`).
 Die App schickt von sich aus `{ type: 'tessera.theme', theme: 'dark' | 'light', accent, tokens }` nach dem Laden
-und bei jeder Änderung von Thema oder Akzent. `tokens` (Erweiterung) enthält fertige CSS-Werte:
+und bei jeder Änderung von Thema, Farbwelt oder Akzent (`accent` ist der wirksame Akzent). `tokens` (Erweiterung) enthält fertige CSS-Werte:
 `bg surface surface2 line text text2 accent accent2 ok warn danger font fontMono radius`.
 
 ## Kopierbarer Helfer

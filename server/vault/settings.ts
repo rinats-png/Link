@@ -80,5 +80,12 @@ function sanitize(input: unknown, strict: boolean): Partial<Settings> {
     else if (typeof src.editor === 'string' && /^[\w.@/\\: -]{1,200}$/.test(src.editor)) out.editor = src.editor;
     else bad('editor');
   }
+  if ('palette' in src) {
+    const p = src.palette as Record<string, unknown> | null;
+    const num = (v: unknown, max: number) => v === undefined || (typeof v === 'number' && v >= 0 && v <= max);
+    if (p && typeof p === 'object' && typeof p.id === 'string' && /^[a-z0-9-]{1,40}$/.test(p.id) && num(p.hue, 360) && num(p.chroma, 2)) {
+      out.palette = { id: p.id, ...(p.hue !== undefined && { hue: p.hue as number }), ...(p.chroma !== undefined && { chroma: p.chroma as number }) };
+    } else bad('palette');
+  }
   return out;
 }

@@ -59,12 +59,9 @@ export function CardView({ path, mode, active }: ViewProps) {
   const postTheme = useCallback(() => {
     const win = frame.current?.contentWindow;
     if (!win) return;
-    const msg: CardResponse & { tokens: CardTokens } = {
-      type: 'tessera.theme',
-      theme: resolvedTheme(settings),
-      accent: settings.accent,
-      tokens: readTokens(),
-    };
+    const tokens = readTokens();
+    // The effective accent: the colour world's own unless the user picked one.
+    const msg: CardResponse & { tokens: CardTokens } = { type: 'tessera.theme', theme: resolvedTheme(settings), accent: tokens.accent, tokens };
     win.postMessage(msg, '*');
   }, [settings]);
 

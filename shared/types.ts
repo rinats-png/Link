@@ -363,6 +363,8 @@ export interface Settings {
   notifications: boolean;
   /** Im Editor öffnen: Kommando, z. B. "code", "cursor", "zed". */
   editor?: string;
+  /** Farbwelt: eine kuratierte (`id`) oder `id: 'eigene'` mit Farbton 0–360 und Farbigkeit (Faktor). Fehlt sie, gilt "schiefer". */
+  palette?: { id: string; hue?: number; chroma?: number };
 }
 
 export interface ModelRouting {

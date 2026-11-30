@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, Bot, Cpu, Info, Palette as PaletteIcon, Route, Smartphone, X } from 'lucide-react';
-import type { ModelRouting, PermissionMode, ProviderInfo, Settings } from '@shared/types';
-import { ACCENTS, resolvedTheme, useSettings } from '../store/settings';
+import { DEFAULT_SETTINGS, type ModelRouting, type PermissionMode, type ProviderInfo, type Settings } from '@shared/types';
+import { ACCENTS, resolvedTheme, usesPaletteAccent, useSettings } from '../store/settings';
+import { paletteTokens } from '../lib/palette';
+import { PalettePicker } from './PalettePicker';
 import { useChats } from '../store/chats';
 import { useVault } from '../store/vault';
 import { toast } from '../ui/overlays';
@@ -102,10 +104,13 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 function LookSection() {
   const settings = useSettings((s) => s.settings);
-  const [custom, setCustom] = useState(settings.accent);
-  useEffect(() => setCustom(settings.accent), [settings.accent]);
+  const worldAccent = usesPaletteAccent(settings);
+  const shownAccent = worldAccent ? '' : settings.accent;
+  const [custom, setCustom] = useState(shownAccent);
+  useEffect(() => setCustom(shownAccent), [shownAccent]);
   const preset = ACCENTS.find((a) => a.dark.toLowerCase() === settings.accent.toLowerCase());
   const light = resolvedTheme(settings) === 'light';
+  const paletteAccent = paletteTokens(settings.palette, light ? 'light' : 'dark')['--accent'];
 
   return (
     <>
@@ -127,9 +132,20 @@ function LookSection() {
         </div>
       </div>
 
+      <PalettePicker save={save} />
+
       <div className="field">
         <label id="accent-label">Akzentfarbe</label>
         <div className="swatches" role="group" aria-labelledby="accent-label">
+          <button
+            className="swatch"
+            style={{ background: paletteAccent }}
+            aria-label="Akzent der Farbwelt"
+            aria-pressed={worldAccent}
+            title="Akzent der Farbwelt"
+            onClick={() => save({ accent: DEFAULT_SETTINGS.accent })}
+          />
+          <span className="swatch-sep" aria-hidden />
           {ACCENTS.map((a) => (
             <button
               key={a.id}
@@ -142,40 +158,24 @@ function LookSection() {
             />
           ))}
           <span className="swatch-sep" aria-hidden />
-          <label className="swatch custom" title="Eigene Farbe" style={{ background: !preset ? settings.accent : undefined }}>
-            <input type="color" aria-label="Eigene Farbe wählen" value={HEX.test(settings.accent) ? settings.accent : '#e0956a'} onChange={(e) => save({ accent: e.target.value })} />
+          <label className="swatch custom" title="Eigene Farbe" style={{ background: !preset && !worldAccent ? settings.accent : undefined }}>
+            <input type="color" aria-label="Eigene Farbe wählen" value={HEX.test(settings.accent) ? settings.accent : DEFAULT_SETTINGS.accent} onChange={(e) => save({ accent: e.target.value })} />
           </label>
           <input
             className="input hex"
             aria-label="Akzentfarbe als Hex-Wert"
             value={custom}
+            placeholder={paletteAccent}
             spellCheck={false}
             maxLength={7}
             onChange={(e) => {
               setCustom(e.target.value);
               if (HEX.test(e.target.value)) save({ accent: e.target.value });
             }}
-            onBlur={() => setCustom(settings.accent)}
+            onBlur={() => setCustom(shownAccent)}
           />
         </div>
-        <span className="hint">{preset ? `${preset.name} — auf dem hellen Thema etwas dunkler.` : 'Eigene Farbe.'}</span>
-      </div>
-
-      <div className="field">
-        <label>Vorschau</label>
-        <div className="preview-row">
-          <button className="btn primary">Aktion</button>
-          <span className="chip accent">Braucht dich</span>
-          <span className="preview-item">
-            <span className="dot" data-status="waiting" />
-            Chat wartet
-          </span>
-          <span className="preview-item">
-            <span className="dot" data-status="working" />
-            arbeitet
-          </span>
-          <span className="switch" role="presentation" aria-checked="true" />
-        </div>
+        <span className="hint">{worldAccent ? 'Die Farbwelt bringt ihren Akzent mit.' : preset ? `${preset.name} — auf dem hellen Thema etwas dunkler.` : 'Eigene Farbe.'}</span>
       </div>
     </>
   );
