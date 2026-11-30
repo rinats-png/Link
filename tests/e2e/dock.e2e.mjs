@@ -26,7 +26,7 @@ if (!webUrl) process.env.E2E_SKIP_BUILD = '1';
 const app = await startApp();
 if (!webUrl) {
   const port = await freePort();
-  vite = spawn('npx', ['vite', '--config', 'vite.config.ts', '--logLevel', 'warn'], {
+  vite = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), '--config', 'vite.config.ts', '--logLevel', 'warn'], {
     cwd: ROOT,
     env: { ...process.env, PORT: new URL(app.baseUrl).port, VITE_PORT: String(port) },
     stdio: ['ignore', 'inherit', 'inherit'],

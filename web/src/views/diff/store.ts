@@ -6,7 +6,7 @@ import { toast } from '../../ui/overlays';
 import { parsePatch, type ParsedPatch } from './parse';
 
 /** Fields the change module sends beyond the contract (see the module report). */
-export type DiffData = TurnDiff & {
+export type DiffData = Omit<TurnDiff, 'patches'> & {
   patches: (TurnDiff['patches'][number] & { truncated?: boolean })[];
   concurrent?: string[];
   undone?: boolean;

@@ -13,8 +13,7 @@ import { groupMembers, rectOf } from '../geometry';
  */
 
 export type RunState = 'running' | 'waiting' | 'paused' | 'done' | 'stopped';
-/** A waiting item as the engine sends it; `options` are the words a no-route answer may go on as. */
-export type WaitingItem = FlowWaitingItem & { options?: string[] };
+export type WaitingItem = FlowWaitingItem;
 
 export interface FlowLive {
   runId?: string;
@@ -78,28 +77,17 @@ export function reportError(err: unknown, what: string): void {
   toast(`${what}: ${(err as Error).message}`);
 }
 
-interface StateReply {
-  runId?: string;
-  state?: RunState;
-  paused?: boolean;
-  running?: boolean;
-}
-
 async function loadFlow(canvas: string, groupId: string): Promise<void> {
-  const q = new URLSearchParams({ canvas, groupId }).toString();
   const [waiting, log, state] = await Promise.all([
     api.flows.waiting(canvas, groupId).catch((err) => (reportError(err, 'Flow'), null)),
     api.flows.log(canvas, groupId).catch(() => null),
-    // Not in api.ts yet: GET /api/flows/state → { runId, state, paused, running }.
-    fetch('/api/flows/state?' + q)
-      .then((r) => (r.ok ? (r.json() as Promise<StateReply>) : null))
-      .catch(() => null),
+    api.flows.state(canvas, groupId).catch(() => null),
   ]);
   const doneAt = lastDone(log);
   patch(canvas, groupId, (f) => ({
     waiting: Array.isArray(waiting) ? waiting : f.waiting,
     runId: state?.runId ?? f.runId,
-    state: state?.state ?? f.state,
+    state: state ? (state.state === 'idle' ? undefined : state.state) : f.state,
     paused: state?.paused ?? f.paused,
     doneAt: doneAt ?? f.doneAt,
   }));

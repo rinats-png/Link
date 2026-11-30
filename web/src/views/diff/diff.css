@@ -1,0 +1,554 @@
+/* Change view: right-hand panel over the workspace. Tokens only (docs/DESIGN.md). */
+
+.dv-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-menu) - 10);
+  background: color-mix(in oklab, var(--overlay) 55%, transparent);
+  animation: dv-fade var(--t-med) var(--ease);
+}
+.dv-panel {
+  --dv-add: color-mix(in oklab, var(--ok) 9%, var(--surface-2));
+  --dv-add-num: color-mix(in oklab, var(--ok) 14%, var(--surface-2));
+  --dv-add-word: color-mix(in oklab, var(--ok) 30%, transparent);
+  --dv-del: color-mix(in oklab, var(--danger) 8%, var(--surface-2));
+  --dv-del-num: color-mix(in oklab, var(--danger) 13%, var(--surface-2));
+  --dv-del-word: color-mix(in oklab, var(--danger) 28%, transparent);
+  --dv-num-w: 44px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(max(60vw, 760px), 100vw);
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-2);
+  animation: dv-slide var(--t-med) var(--ease);
+}
+.dv-panel:focus {
+  outline: none;
+}
+@keyframes dv-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dv-slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* ── Kopf ── */
+.dv-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 52px;
+  padding: var(--s2) var(--s3) var(--s2) var(--s4);
+}
+.dv-head-icon {
+  flex: none;
+  color: var(--text-3);
+}
+.dv-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+}
+.dv-title h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.dv-title .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.dv-head .segmented {
+  margin-left: var(--s2);
+}
+.segmented button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dv-grow {
+  flex: 1;
+}
+.dv-count {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.dv-hints {
+  display: grid;
+  gap: 2px;
+  padding: 0 var(--s4) var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.dv-hints p::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 var(--s2) 1px 0;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* ── Körper: Dateien links, Diff rechts ── */
+.dv-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(200px, 30%) 1fr;
+  gap: var(--s2);
+  padding: 0 var(--s3) 0 var(--s2);
+}
+.dv-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dv-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.dv-files {
+  flex: 1;
+  overflow: auto;
+  padding-bottom: var(--s3);
+}
+.dv-files li {
+  position: relative;
+}
+.dv-file {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  text-align: left;
+}
+.dv-file:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.dv-file[aria-selected='true'] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.dv-file[data-undone] .dv-path {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+}
+.dv-file-more {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  opacity: 0;
+  background: var(--surface-3);
+}
+.dv-files li:hover .dv-file-more,
+.dv-file-more:focus-visible {
+  opacity: 1;
+}
+.dv-files li:hover .dv-file .dv-stat {
+  visibility: hidden;
+}
+.dv-letter {
+  flex: none;
+  width: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-align: center;
+}
+.dv-letter[data-status='added'] {
+  color: var(--ok);
+}
+.dv-letter[data-status='modified'],
+.dv-letter[data-status='renamed'] {
+  color: var(--warn);
+}
+.dv-letter[data-status='deleted'] {
+  color: var(--danger);
+}
+.dv-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: ltr;
+}
+.dv-path .dir {
+  color: var(--text-3);
+}
+.dv-stat {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.dv-stat .plus {
+  color: var(--ok);
+}
+.dv-stat .minus {
+  color: var(--danger);
+}
+.dv-ccount {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* ── Diff einer Datei ── */
+.dv-fileview {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--s3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.dv-filehead {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 38px;
+  padding: 0 var(--s2) 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.dv-filehead .dv-path {
+  flex: 0 1 auto;
+  font-size: var(--fs-md);
+}
+.dv-from {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.dv-empty {
+  padding: var(--s4);
+  color: var(--text-3);
+}
+.dv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: var(--s4);
+}
+.dv-table {
+  width: max-content;
+  min-width: 100%;
+  padding-top: var(--s1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+.dv-row {
+  position: relative;
+  display: flex;
+  min-height: 20px;
+}
+.dv-nums {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  background: var(--surface-2);
+}
+.dv-num {
+  width: var(--dv-num-w);
+  padding-right: var(--s2);
+  color: var(--text-3);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.dv-sign {
+  flex: none;
+  width: 18px;
+  padding-left: 4px;
+  color: var(--text-3);
+  user-select: none;
+}
+.dv-code {
+  flex: 1;
+  padding-right: var(--s5);
+  white-space: pre;
+  color: var(--text);
+  font-size: inherit;
+}
+.dv-row[data-kind='add'],
+.dv-row[data-kind='add'] .dv-nums {
+  background: var(--dv-add);
+}
+.dv-row[data-kind='add'] .dv-num {
+  background: var(--dv-add-num);
+}
+.dv-row[data-kind='add'] .dv-sign {
+  color: var(--ok);
+}
+.dv-row[data-kind='del'],
+.dv-row[data-kind='del'] .dv-nums {
+  background: var(--dv-del);
+}
+.dv-row[data-kind='del'] .dv-num {
+  background: var(--dv-del-num);
+}
+.dv-row[data-kind='del'] .dv-sign {
+  color: var(--danger);
+}
+.dv-row[data-kind='add'] .dv-word {
+  border-radius: 3px;
+  background: var(--dv-add-word);
+}
+.dv-row[data-kind='del'] .dv-word {
+  border-radius: 3px;
+  background: var(--dv-del-word);
+}
+.dv-noeol {
+  margin-left: var(--s2);
+  color: var(--text-3);
+}
+
+/* "+" am Rand beim Überfahren */
+.dv-add {
+  position: absolute;
+  left: calc(var(--dv-num-w) * 2 - 9px);
+  top: 1px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  opacity: 0;
+  transform: scale(0.85);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+.dv-row:hover .dv-add,
+.dv-add:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Eingeklappte unveränderte Zeilen */
+.dv-gaprow {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+}
+.dv-gap {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100cqw;
+  height: 26px;
+  margin: 2px 0;
+  padding: 0 var(--s3);
+  color: var(--text-3);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+}
+.dv-gap:not(:disabled):hover {
+  color: var(--text);
+}
+.dv-gap:not(:disabled):hover .dv-gap-line {
+  background: var(--line-strong);
+}
+.dv-gap-line {
+  flex: 1;
+  min-width: 24px;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Anmerkungen als ruhige Zettel im Diff */
+.dv-note {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  width: min(620px, calc(100cqw - var(--s5)));
+  max-width: 620px;
+  margin: var(--s1) 0 var(--s2) calc(var(--dv-num-w) * 2 + 18px);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  line-height: var(--lh);
+  white-space: normal;
+}
+.dv-scroll {
+  container-type: inline-size;
+}
+.dv-note p {
+  flex: 1;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dv-note-icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--text-3);
+}
+.dv-note-actions {
+  display: flex;
+  gap: 2px;
+  margin: -2px -6px -2px 0;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.dv-note:hover .dv-note-actions,
+.dv-note:focus-within .dv-note-actions {
+  opacity: 1;
+}
+.dv-editor {
+  flex-direction: column;
+  align-items: stretch;
+  border-color: var(--accent-line);
+}
+.dv-editor textarea.input {
+  min-height: 64px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  resize: none;
+}
+.dv-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.dv-hint {
+  margin-right: auto;
+  font-size: var(--fs-xs);
+}
+
+/* ── Fuß: Notiz und Senden ── */
+.dv-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line);
+}
+.dv-noteinput.input {
+  min-height: 30px;
+  padding: 5px var(--s2);
+  resize: none;
+  line-height: 18px;
+}
+.dv-foot .btn {
+  flex: none;
+}
+
+/* ── Ergebnis „übernehmen“ ── */
+.dv-result-title {
+  margin-top: var(--s3);
+}
+.dv-result-list {
+  max-height: 220px;
+  margin-top: var(--s1);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.dv-result-list li {
+  padding: 2px 0;
+  color: var(--text-2);
+}
+.dv-result-list li[data-kind='conflict'] {
+  color: var(--warn);
+}
+
+/* ── Syntaxfarben, nur aus Tokens, zur Lesbarkeit in beiden Themen mit der Textfarbe gemischt ── */
+.dv-code .hljs-keyword,
+.dv-code .hljs-selector-tag,
+.dv-code .hljs-doctag,
+.dv-code .hljs-meta {
+  color: color-mix(in oklab, var(--c6) 72%, var(--text));
+}
+.dv-code .hljs-string,
+.dv-code .hljs-regexp,
+.dv-code .hljs-template-variable,
+.dv-code .hljs-char {
+  color: color-mix(in oklab, var(--c3) 70%, var(--text));
+}
+.dv-code .hljs-number,
+.dv-code .hljs-literal,
+.dv-code .hljs-symbol,
+.dv-code .hljs-bullet {
+  color: color-mix(in oklab, var(--c2) 72%, var(--text));
+}
+.dv-code .hljs-title,
+.dv-code .hljs-section,
+.dv-code .hljs-built_in,
+.dv-code .hljs-function {
+  color: color-mix(in oklab, var(--c5) 72%, var(--text));
+}
+.dv-code .hljs-type,
+.dv-code .hljs-class,
+.dv-code .hljs-name,
+.dv-code .hljs-tag,
+.dv-code .hljs-selector-class,
+.dv-code .hljs-selector-id {
+  color: color-mix(in oklab, var(--c4) 70%, var(--text));
+}
+.dv-code .hljs-attr,
+.dv-code .hljs-attribute,
+.dv-code .hljs-property,
+.dv-code .hljs-variable,
+.dv-code .hljs-params {
+  color: color-mix(in oklab, var(--c1) 55%, var(--text));
+}
+.dv-code .hljs-comment,
+.dv-code .hljs-quote {
+  color: var(--text-3);
+  font-style: italic;
+}
+.dv-code .hljs-punctuation,
+.dv-code .hljs-operator {
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dv-backdrop,
+  .dv-panel {
+    animation: none;
+  }
+}

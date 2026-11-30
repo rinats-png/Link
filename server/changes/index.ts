@@ -17,7 +17,7 @@ import { applyWorktree, createWorktree, removeWorktree, worktreeView } from './w
  */
 
 /** Fields beyond the contract (wished for in shared/types.ts). */
-export type TurnDiffX = TurnDiff & {
+export type TurnDiffX = Omit<TurnDiff, 'patches'> & {
   patches: (TurnDiff['patches'][number] & { truncated?: boolean })[];
   /** Other chats that worked in the same folder during the turn — some changes may be theirs. */
   concurrent?: string[];

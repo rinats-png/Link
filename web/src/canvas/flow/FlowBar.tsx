@@ -171,15 +171,7 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
   const start = async (restart = false) => {
     setBusy(true);
     try {
-      if (restart) {
-        // api.flows.start does not pass `restart` yet.
-        const res = await fetch('/api/flows/start', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ canvas, groupId: group.id, text, restart: true }),
-        });
-        if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText);
-      } else await api.flows.start(canvas, group.id, text);
+      await api.flows.start(canvas, group.id, text, restart);
       refreshFlow(canvas, group.id);
       close();
     } catch (err) {
