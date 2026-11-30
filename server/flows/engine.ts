@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
-import type { CanvasEdge, ChatFile, FlowLogEntry, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
+import type { CanvasEdge, FlowLogEntry, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
 import { RESTART_ERROR } from '../agents/runtime';
 import { cardDataFile } from '../cards';
 import type { ServerContext } from '../context';
@@ -157,12 +157,24 @@ export class FlowEngine {
   private chain: Promise<unknown> = Promise.resolve();
   private dir: string;
   private timer?: NodeJS.Timeout;
+  private closed = false;
 
   constructor(private ctx: ServerContext) {
     this.dir = path.join(ctx.config.appDir, 'flows');
-    ctx.bus.on('chat.started', (e) => this.exclusive(() => this.matchQueued(e.path, e.messageId)));
+    ctx.bus.on('chat.started', (e) => this.exclusive(() => this.matchQueued(e.path, e.messageId, e.tag)));
     ctx.bus.on('chat.finished', (e) => this.exclusive(() => this.onFinished(e)));
     ctx.bus.on('vault.moved', ({ from, to }) => this.exclusive(async () => this.onMoved(from, to)));
+    // A changed canvas may carry a new or changed schedule: read the schedules again right away.
+    ctx.bus.on('vault.changed', ({ paths }) => {
+      if (paths.some((p) => p.endsWith('.canvas'))) return this.tick();
+    });
+    // Brief and role for every turn of a flow chat, also for messages the user types there.
+    ctx.chats.onTurn({ context: (info) => this.contextFor(info.path) });
+    ctx.onClose?.(async () => {
+      this.closed = true;
+      if (this.timer) clearInterval(this.timer);
+      await this.chain;
+    });
     this.ready = this.exclusive(() => this.boot());
     this.ready.then(() => this.tick()).catch((err) => console.error('[flows] boot failed:', err));
     this.timer = setInterval(() => void this.tick(), 60_000);
@@ -354,10 +366,8 @@ export class FlowEngine {
       return this.failTurn(st, turn, m?.status ?? 'stopped', m?.error ?? RESTART_ERROR);
     }
     if (turn.queueId && chat.queue?.some((q) => q.id === turn.queueId)) {
-      // The runtime's queue options did not survive the restart: take the item back and send it again.
-      await this.ctx.chats.update(turn.path, (c) => {
-        c.queue = (c.queue ?? []).filter((q) => q.id !== turn.queueId);
-      });
+      // Nothing runs in that chat after a restart, so its queue would not move: take the item back and send it now.
+      await this.ctx.chats.dequeue(turn.path, (q) => q.id === turn.queueId);
       drop();
       const flow = await this.readFlow(st.canvas, st.groupId);
       const target = flow?.members.get(turn.nodeId);
@@ -374,8 +384,22 @@ export class FlowEngine {
 
   // ───────────── chat events ─────────────
 
-  /** A queued flow message started: learn its assistant message id. */
-  private async matchQueued(p: string, msgId: string): Promise<void> {
+  /** A queued flow message started: learn its assistant message id (by its tag = TurnRec.id). */
+  private async matchQueued(p: string, msgId: string, tag?: string): Promise<void> {
+    if (tag) {
+      for (const st of this.states.values()) {
+        const hit = st.turns.find((t) => t.id === tag && t.path === p);
+        if (!hit) continue;
+        if (!hit.msgId) {
+          hit.msgId = msgId;
+          delete hit.queueId;
+          this.touch(st);
+        }
+        return;
+      }
+      return;
+    }
+    // Turns recorded before messages carried a tag: match by the text of the user message.
     const cands: TurnRec[] = [];
     for (const st of this.states.values()) for (const t of st.turns) if (t.path === p && t.queueId && !t.msgId) cands.push(t);
     if (!cands.length) return;
@@ -401,22 +425,18 @@ export class FlowEngine {
     return null;
   }
 
-  private async onFinished(e: { path: string; messageId: string; status: RunStatus; text: string; usage?: TurnUsage }): Promise<void> {
+  private async onFinished(e: { path: string; messageId: string; status: RunStatus; text: string; usage?: TurnUsage; tag?: string; error?: string }): Promise<void> {
     if (this.ignored.delete(e.messageId)) return void (await this.drain());
     let hit = this.findTurn(e.messageId);
     if (!hit) {
-      await this.matchQueued(e.path, e.messageId);
+      await this.matchQueued(e.path, e.messageId, e.tag);
       hit = this.findTurn(e.messageId);
     }
     if (hit) {
       hit.st.turns = hit.st.turns.filter((t) => t !== hit!.turn);
       this.touch(hit.st);
       if (e.status === 'done' && e.text.trim()) await this.finishTurn(hit.st, hit.turn, 'done', e.text, e.usage);
-      else {
-        const chat = await this.ctx.chats.read(e.path).catch(() => null);
-        const error = chat?.messages.find((m) => m.id === e.messageId)?.error;
-        await this.failTurn(hit.st, hit.turn, e.status, error);
-      }
+      else await this.failTurn(hit.st, hit.turn, e.status, e.error);
     } else if (e.status === 'done' && e.text.trim()) {
       await this.onForeignAnswer(e.path, e.text, e.usage);
     }
@@ -472,6 +492,16 @@ export class FlowEngine {
       if (usage?.costUsd) run.cost += usage.costUsd;
       await this.answer(st, run, member.id, text, { cost: { v: usage?.costUsd } });
     }
+  }
+
+  /** Hidden context for a turn of `chatPath`: brief, role and where the answer goes, for every flow it is in. */
+  private async contextFor(chatPath: string): Promise<string | undefined> {
+    const parts: string[] = [];
+    for (const flow of await this.flowsWithChat(chatPath)) {
+      const member = [...flow.members.values()].find((m) => m.kind === 'chat' && m.file === chatPath);
+      if (member) parts.push(hiddenContextFor(flow, member.id));
+    }
+    return parts.join('\n\n') || undefined;
   }
 
   private async flowsWithChat(chatPath: string): Promise<Flow[]> {
@@ -746,7 +776,8 @@ export class FlowEngine {
     st.turns.push(rec);
     this.touch(st);
     try {
-      const r = await this.ctx.chats.send(target.file!, body, { via: { kind: 'flow', from }, hiddenContext: hiddenContextFor(flow, target.id), fresh });
+      // Brief and role come from the context hook (contextFor) at the start of the turn.
+      const r = await this.ctx.chats.send(target.file!, body, { via: { kind: 'flow', from }, fresh, tag: rec.id });
       if ('messageId' in r) rec.msgId = r.messageId;
       else rec.queueId = r.id;
       return true;
@@ -839,31 +870,26 @@ export class FlowEngine {
     });
   }
 
-  /** Stops the turns this flow started, takes its queued messages back and drops what waits. */
+  /**
+   * Stops the turns this flow started, takes its queued messages back and drops what waits.
+   * No waiting for the stopped turns: the runtime moves on with the chat's queue after a stop, so a
+   * message sent right after this (restart) simply queues and starts once the stopped turn has ended.
+   */
   private async stopAll(st: FlowState): Promise<void> {
-    const stopping: string[] = [];
     for (const t of st.turns) {
       try {
         if (t.msgId) {
           const chat = await this.ctx.chats.read(t.path);
           const m = chat.messages.find((x) => x.id === t.msgId);
           this.ignored.add(t.msgId);
-          if (m && isOpen(m.status)) {
-            await this.ctx.chats.stop(t.path);
-            stopping.push(t.path);
-          }
+          if (m && isOpen(m.status)) await this.ctx.chats.stop(t.path);
         } else if (t.queueId) {
-          await this.ctx.chats.update(t.path, (c: ChatFile) => {
-            c.queue = (c.queue ?? []).filter((q) => q.id !== t.queueId);
-          });
+          await this.ctx.chats.dequeue(t.path, (q) => q.tag === t.id || q.id === t.queueId);
         }
       } catch (err) {
         console.error('[flows] stopping a turn failed:', err);
       }
     }
-    // Wait for the stopped turns to end: a message sent meanwhile would sit in the queue of a stopped turn.
-    const until = Date.now() + 7000;
-    while (stopping.some((p) => this.ctx.chats.isBusy(p)) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
     const runIds = new Set([...st.turns.map((t) => t.runId), ...st.free.map((f) => f.runId), ...st.held.map((h) => h.runId)]);
     if (st.currentRunId) runIds.add(st.currentRunId);
     st.turns = [];
@@ -1007,6 +1033,7 @@ export class FlowEngine {
 
   /** Starts due scheduled runs. Called once a minute and at boot; tests call it with a fake clock. */
   async tick(): Promise<void> {
+    if (this.closed) return;
     if (!(await exists(this.ctx.config.root))) {
       if (this.timer) clearInterval(this.timer);
       return;

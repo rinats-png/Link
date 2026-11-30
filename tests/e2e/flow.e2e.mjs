@@ -129,7 +129,11 @@ try {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(items.filter((i) => !decides.some((d) => d.itemId === i.id))) }),
   );
   const emit = (event) => page.evaluate((e) => window.__tesseraFlow.emit(e), event);
-  await emit({ type: 'flow.waiting', canvas: CANVAS, groupId: 'g1', items });
+  // A reload from the start above may still be on its way; emit until the bar shows the items.
+  await eventually(async () => {
+    await emit({ type: 'flow.waiting', canvas: CANVAS, groupId: 'g1', items });
+    return (await page.locator('.flow-state', { hasText: 'wartet auf dich (3)' }).count()) === 1;
+  }, 5000, 'waiting shown');
   await page.locator('.flow-state', { hasText: 'wartet auf dich (3)' }).click();
   await eventually(async () => (await page.locator('.edge[data-edge="e1"]').getAttribute('class')).includes('is-waiting'), 3000, 'waiting arrow');
   const pop = page.locator('.flow-waiting');
