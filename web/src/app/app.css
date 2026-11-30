@@ -2,11 +2,11 @@
 
 .app {
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto;
   height: 100%;
 }
 .app.sidebar-hidden {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .app.sidebar-hidden .sidebar {
   display: none;
@@ -16,6 +16,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 :root[data-canvas-only='1'] .sidebar,
+:root[data-canvas-only='1'] .app > .dock,
 :root[data-canvas-only='1'] .tabbar,
 :root[data-canvas-only='1'] .pathbar {
   display: none;

@@ -8,6 +8,9 @@
   animation: dv-fade var(--t-med) var(--ease);
 }
 .dv-panel {
+  --dv-ok-ink: color-mix(in oklab, var(--ok) 72%, var(--text));
+  --dv-warn-ink: color-mix(in oklab, var(--warn) 72%, var(--text));
+  --dv-danger-ink: color-mix(in oklab, var(--danger) 78%, var(--text));
   --dv-add: color-mix(in oklab, var(--ok) 9%, var(--surface-2));
   --dv-add-num: color-mix(in oklab, var(--ok) 14%, var(--surface-2));
   --dv-add-word: color-mix(in oklab, var(--ok) 30%, transparent);
@@ -179,14 +182,14 @@
   text-align: center;
 }
 .dv-letter[data-status='added'] {
-  color: var(--ok);
+  color: var(--dv-ok-ink);
 }
 .dv-letter[data-status='modified'],
 .dv-letter[data-status='renamed'] {
-  color: var(--warn);
+  color: var(--dv-warn-ink);
 }
 .dv-letter[data-status='deleted'] {
-  color: var(--danger);
+  color: var(--dv-danger-ink);
 }
 .dv-path {
   display: flex;
@@ -219,10 +222,10 @@
   font-size: var(--fs-xs);
 }
 .dv-stat .plus {
-  color: var(--ok);
+  color: var(--dv-ok-ink);
 }
 .dv-stat .minus {
-  color: var(--danger);
+  color: var(--dv-danger-ink);
 }
 .dv-ccount {
   display: inline-flex;
@@ -324,7 +327,7 @@
   background: var(--dv-add-num);
 }
 .dv-row[data-kind='add'] .dv-sign {
-  color: var(--ok);
+  color: var(--dv-ok-ink);
 }
 .dv-row[data-kind='del'],
 .dv-row[data-kind='del'] .dv-nums {
@@ -334,7 +337,7 @@
   background: var(--dv-del-num);
 }
 .dv-row[data-kind='del'] .dv-sign {
-  color: var(--danger);
+  color: var(--dv-danger-ink);
 }
 .dv-row[data-kind='add'] .dv-word {
   border-radius: 3px;

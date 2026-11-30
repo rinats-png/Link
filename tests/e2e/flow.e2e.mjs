@@ -109,7 +109,7 @@ try {
   await startBox.press('Enter');
   await page.getByRole('button', { name: 'Stoppen und neu starten' }).click();
   await eventually(() => starts.length === 2, 5000, 'restart request');
-  assert.deepEqual(starts[0], { canvas: CANVAS, groupId: 'g1', text: 'Baue eine Todo-Liste' });
+  assert.deepEqual({ ...starts[0], restart: !!starts[0].restart }, { canvas: CANVAS, groupId: 'g1', text: 'Baue eine Todo-Liste', restart: false });
   assert.equal(starts[1].restart, true);
   await page.locator('.flow-startfield').waitFor({ state: 'detached' });
 

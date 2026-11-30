@@ -6,6 +6,7 @@ import { LinkProjectDialog } from './LinkProjectDialog';
 import { installShortcuts, registerShellCommands } from './shortcuts';
 import { registerShellHandlers, useAttention } from './effects';
 import { useShell } from './shell';
+import { Dock } from '../dock';
 import './app.css';
 
 registerShellCommands();
@@ -21,6 +22,7 @@ export function App() {
     <div className={`app${open ? '' : ' sidebar-hidden'}`} style={{ ['--sidebar-w' as string]: `${width}px` }}>
       <Sidebar />
       <Workspace />
+      <Dock />
       <Palette />
       <SettingsDialog />
       <LinkProjectDialog />

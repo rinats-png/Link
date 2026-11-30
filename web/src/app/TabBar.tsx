@@ -1,5 +1,6 @@
 import { memo, useMemo, useState, type DragEvent } from 'react';
-import { Columns2, PanelLeftOpen, Plus, X } from 'lucide-react';
+import { Columns2, PanelLeftOpen, PanelRight, Plus, X } from 'lucide-react';
+import { useDock } from '../dock';
 import type { EntryKind } from '@shared/types';
 import { useTabs, type Pane, type PaneId, type Tab } from '../store/tabs';
 import { useVault } from '../store/vault';
@@ -255,6 +256,17 @@ export function TabBar({ paneId, pane }: { paneId: PaneId; pane: Pane }) {
           <Columns2 size={15} />
         </button>
       )}
+      {paneId === 'main' && <DockToggle />}
     </div>
+  );
+}
+
+function DockToggle() {
+  const open = useDock((d) => d.open);
+  const label = open ? 'Dock schließen' : 'Dock: Dateien, Terminal, Betrachter';
+  return (
+    <button className="icon-btn tabbar-split" title={label} aria-label={label} aria-pressed={open} onClick={() => useDock.getState().toggle()}>
+      <PanelRight size={15} />
+    </button>
   );
 }
