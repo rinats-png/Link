@@ -253,7 +253,7 @@ try {
   assert.equal(await box.inputValue(), 'Wie geht das?', 'last own message comes back');
   await box.fill('Schau in @Zwei');
   const at = page.getByRole('listbox', { name: 'Vault' });
-  await at.getByText('Zweiter').waitFor();
+  await at.getByText('Zweiter', { exact: true }).waitFor();
   await page.keyboard.press('Enter');
   assert.equal(await box.inputValue(), 'Schau in @Zweiter ');
   await box.press('End');
