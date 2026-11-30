@@ -226,7 +226,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
-  accent: '#e8a34a',
+  accent: '#e0956a',
   defaultProvider: 'claude',
   defaultPermission: 'edits',
   maxConcurrentAgents: 0,

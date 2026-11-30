@@ -1,5 +1,6 @@
 /*
- * Tessera design tokens. Eigene Linie: warmes Tintenschwarz, Papierweiß, Bernstein als Akzent.
+ * Tessera design tokens. Eigene Linie: tiefes Petrol als Grund, gedecktes Schiefer-Petrol als Fläche,
+ * warmes Kupfer als Akzent. Modern, ruhig, ohne Verläufe und ohne Neon.
  * Jede Farbe, jeder Abstand und jede Rundung in der App kommt von hier.
  * Hell/Dunkel: data-theme="light" | "dark" auf <html>; ohne Attribut gilt die Systemeinstellung.
  */
@@ -7,48 +8,59 @@
 :root {
   color-scheme: dark;
 
-  /* Flächen */
-  --bg: #121416; /* Canvas-Grund */
-  --bg-dot: #23272b; /* Punktraster der Canvas */
-  --surface: #1a1d20; /* Seitenleiste, Tabs */
-  --surface-2: #212529; /* Karten, Eingabefelder */
-  --surface-3: #2a2f34; /* Hover, gedrückt */
-  --overlay: rgba(10, 11, 12, 0.62);
+  /*
+   * Farbverteilung (Orientierung, keine starre Regel):
+   *   ~65 %  Hauptfarbe   tiefes Petrol-Tintenschwarz   --bg, --surface
+   *   ~25 %  Sekundär     gedecktes Schiefer-Petrol     --surface-2, --surface-3, Linien
+   *   ~10 %  Akzent       warmes Kupfer                 --accent  (+ Seegrün als zweiter, stiller Akzent)
+   */
+
+  /* Hauptfarbe */
+  --bg: #0c1314; /* Canvas-Grund */
+  --bg-dot: #1b2829; /* Punktraster der Canvas */
+  --surface: #111a1b; /* Seitenleiste, Tabs */
+
+  /* Sekundärfarbe */
+  --surface-2: #182628; /* Karten, Eingabefelder */
+  --surface-3: #213335; /* Hover, gedrückt */
+  --overlay: rgba(5, 9, 10, 0.66);
 
   /* Linien */
-  --line: #2b3036;
-  --line-strong: #3b4249;
+  --line: #223436;
+  --line-strong: #32494c;
 
   /* Text */
-  --text: #ece9e2;
-  --text-2: #b4b1a9;
-  --text-3: #7d7f80;
+  --text: #e9e5db;
+  --text-2: #a8b4b1;
+  --text-3: #6d7f7d;
 
   /* Akzent (vom Nutzer änderbar, wird per JS auf <html> gesetzt) */
-  --accent: #e8a34a;
-  --accent-ink: #1b1305; /* Text auf Akzentfläche */
+  --accent: #e0956a;
+  --accent-2: #86c5b1; /* zweiter, stiller Akzent: "arbeitet", Verbindungen, Fortschritt */
+  --accent-ink: #1d0f06; /* Text auf Akzentfläche */
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
   --accent-line: color-mix(in oklab, var(--accent) 55%, transparent);
 
   /* Zustände */
-  --ok: #7fbf8e;
-  --warn: #e3b55a;
-  --danger: #e2776b;
-  --working: var(--accent);
+  --ok: #86c5b1;
+  --warn: #dcb26a;
+  --danger: #d9776c;
+  --working: var(--accent-2);
+  --needs-you: var(--accent);
 
   /* Provider-Töne: dezente Kennfarbe je KI */
-  --tone-claude: #d98a6a;
-  --tone-codex: #7fb7a4;
-  --tone-demo: #a4a1d8;
-  --tone-other: #9aa0a6;
+  --tone-claude: #d39878;
+  --tone-codex: #7fb9c4;
+  --tone-demo: #a9a4cf;
+  --tone-other: #94a6a3;
 
   /* JSON-Canvas-Palette "1".."6" */
-  --c1: #e2776b;
-  --c2: #e39a55;
-  --c3: #e3c35a;
-  --c4: #7fbf8e;
-  --c5: #6fb3c9;
-  --c6: #a68fd6;
+  --c1: #d9776c;
+  --c2: #e0956a;
+  --c3: #dcb26a;
+  --c4: #86c5b1;
+  --c5: #7fb9c4;
+  --c6: #a9a4cf;
 
   /* Schrift */
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
@@ -69,11 +81,11 @@
   --s6: 32px;
 
   /* Form */
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 14px;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 8px 28px rgba(0, 0, 0, 0.42);
+  --r-sm: 7px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 12px 36px rgba(0, 0, 0, 0.45);
   --ring: 0 0 0 2px var(--accent-line);
 
   /* Maße der Shell */
@@ -88,39 +100,43 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f1eee7;
-  --bg-dot: #dcd7cb;
-  --surface: #faf8f3;
+  --bg: #eef1ee;
+  --bg-dot: #d3dbd7;
+  --surface: #f7f8f5;
   --surface-2: #ffffff;
-  --surface-3: #ece8df;
-  --overlay: rgba(40, 36, 28, 0.32);
-  --line: #e0dbcf;
-  --line-strong: #cbc5b6;
-  --text: #22201c;
-  --text-2: #56524a;
-  --text-3: #8a857a;
+  --surface-3: #e3e9e5;
+  --overlay: rgba(20, 34, 34, 0.3);
+  --line: #dbe2de;
+  --line-strong: #c2cdc8;
+  --text: #17211f;
+  --text-2: #4a5957;
+  --text-3: #81908d;
+  --accent: #c0693a;
+  --accent-2: #3f8f7a;
   --accent-ink: #ffffff;
-  --shadow-1: 0 1px 2px rgba(60, 50, 30, 0.12);
-  --shadow-2: 0 8px 28px rgba(60, 50, 30, 0.16);
+  --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
+  --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
-    --bg: #f1eee7;
-    --bg-dot: #dcd7cb;
-    --surface: #faf8f3;
+    --bg: #eef1ee;
+    --bg-dot: #d3dbd7;
+    --surface: #f7f8f5;
     --surface-2: #ffffff;
-    --surface-3: #ece8df;
-    --overlay: rgba(40, 36, 28, 0.32);
-    --line: #e0dbcf;
-    --line-strong: #cbc5b6;
-    --text: #22201c;
-    --text-2: #56524a;
-    --text-3: #8a857a;
+    --surface-3: #e3e9e5;
+    --overlay: rgba(20, 34, 34, 0.3);
+    --line: #dbe2de;
+    --line-strong: #c2cdc8;
+    --text: #17211f;
+    --text-2: #4a5957;
+    --text-3: #81908d;
+    --accent: #c0693a;
+    --accent-2: #3f8f7a;
     --accent-ink: #ffffff;
-    --shadow-1: 0 1px 2px rgba(60, 50, 30, 0.12);
-    --shadow-2: 0 8px 28px rgba(60, 50, 30, 0.16);
+    --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
+    --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
   }
 }
 
