@@ -12,8 +12,12 @@ Aus ist der Normalzustand: Tessera hört sonst nur auf `127.0.0.1`.
 ## Ehrlich vorweg
 - **Unverschlüsselt (http).** Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
   in Netzen, denen du traust. Nicht in Hotel-, Café- oder Büro-WLAN einschalten.
-- **Ein gekoppeltes Gerät steuert Agenten.** Es darf Chats lesen, Nachrichten schicken und Rückfragen beantworten, und
-  damit indirekt Befehle auslösen, die ein Agent auf dem Rechner ausführt. Koppel nur Geräte, die dir gehören.
+- **Ein gekoppeltes Gerät kann alles auslösen, was deine Chats ohnehin dürfen.** Ein Chat mit „Alles erlaubt“ führt auch vom
+  Handy aus Befehle aus, und eine Rückfrage „Darf ich das ausführen?“ lässt sich vom Handy aus bejahen. Das Handy kann die
+  Rechte eines Chats nicht erhöhen, nur verringern. Koppel nur Geräte, die dir gehören.
+- **Das Cookie kann nicht `Secure` sein** (das gibt es nur über https). Wer im selben Netz mitliest, sieht es und kann das Gerät
+  übernehmen, bis du es entkoppelst. Darum nur in Netzen, denen du traust; für fremde Netze ist ein VPN (z. B. Tailscale)
+  nötig, nicht eine Portfreigabe.
 - **Von unterwegs:** über ein privates Netz wie Tailscale. Dessen Adresse des Rechners (`100.x.y.z:Port`) im Handy öffnen;
   Tessera hört auch auf diese Schnittstelle, und die Host-Prüfung lässt die eigenen Schnittstellen-Adressen zu. Nicht
   per Portfreigabe ins offene Internet stellen. Namen (MagicDNS) lässt die Host-Prüfung nicht zu, nur IP-Adressen.
@@ -39,17 +43,24 @@ letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy 
 | `GET /api/fs/list` | keine Ordner des Rechners durchstöbern |
 | `PUT /api/project/file` | keine Projektdateien schreiben |
 | `POST /api/project/open` | kein Editor auf dem Rechner starten |
-| `PUT /api/settings` mit geändertem `editor` | der Editor-Befehl würde Programme auf dem Rechner starten |
+| `POST/DELETE /api/schedules`, `PUT/DELETE /api/skills` | Zeitpläne und Skills schicken Agenten Aufträge |
+| `POST /api/chats/worktree`, `POST /api/flows/from-template` | legen Kopien und Abläufe auf dem Rechner an |
+| `PATCH /api/chats/meta`, wenn `permission` erhöht wird | Reihenfolge readonly < ask < edits < full; gleich oder strenger ist erlaubt |
+| `PUT /api/settings` mit geändertem `defaultPermission`, `defaultProvider`, `routing`, `editor` oder `maxConcurrentAgents` | weiten aus, was Agenten dürfen, oder starten Programme (Thema, Akzent, Benachrichtigungen gehen) |
+| jeder WebSocket außer `/ws` | gilt für alles, was nicht vom Rechner kommt, gleich wie der Pfad geschrieben ist |
 
 Erlaubt bleibt der Rest: Chats lesen, senden, stoppen, beantworten, Chat-Einstellungen, Vault lesen und schreiben,
-Flows starten, Suche, Einstellungen (außer `editor`). Die Pfade werden klein geschrieben und ohne doppelte Schrägstriche
-verglichen.
+Flows starten, Suche, Einstellungen (außer `editor`). Den Pfad normalisiert der Server einmal wie die
+WebSocket-Handler (`new URL(...).pathname`, also `/ws/./term` und `/ws/%2e/term` werden zu `/ws/term`), vergleicht ihn klein
+geschrieben und ohne doppelte Schrägstriche und lässt für WebSockets von außen **nur** `/ws` zu: das Terminal ist damit für alles,
+was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
 
 **Kopplung:**
 - Code: sechs Ziffern (`crypto.randomInt`), gilt 10 Minuten oder bis zur ersten erfolgreichen Kopplung, dann neuer Code.
   `GET /api/remote` liefert `code` (und `codeExpiresAt`, `devices`) **nur dem Rechner**.
-- Drosselung: höchstens 5 Fehlversuche je Minute und 20 je Stunde, insgesamt (nicht je Gerät). Danach 429, der Code ist
-  ungültig, und es gibt erst nach Ablauf des Fensters einen neuen (Fernzugriff aus- und wieder einschalten setzt zurück).
+- Drosselung: je Absender-Adresse höchstens 5 Fehlversuche in der Minute (danach 429 nur für diese Adresse, der Code bleibt
+  gültig, andere Geräte können weiter koppeln) und insgesamt 20 Fehlversuche in der Stunde. Erst die Gesamtgrenze macht den
+  Code ungültig (429, neuer Code am Rechner; Fernzugriff aus- und wieder einschalten setzt die Zähler zurück).
 - Erfolg: 32 zufällige Bytes als Cookie `tessera_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage). Gespeichert wird
   nur der SHA-256-Hash plus Name (grob aus dem User-Agent: iPhone, iPad, Android, Browser), Erstzeitpunkt und „zuletzt
   gesehen“. Der Vergleich läuft in konstanter Zeit.

@@ -101,3 +101,24 @@ export async function startServer(root?: string, opts: { watch?: boolean } = {})
 }
 
 export type TestServer = Awaited<ReturnType<typeof startServer>>;
+
+/** Writes `<dir>/<name>.canvas`: the files in a row inside one flow frame `g`. */
+export async function writeBoard(
+  root: string,
+  dir: string,
+  files: Record<string, string>,
+  edges: { id?: string; fromNode: string; toNode: string; [k: string]: unknown }[],
+  name = 'Board',
+): Promise<string> {
+  const nodes: any[] = [];
+  let x = 20;
+  for (const [id, file] of Object.entries(files)) {
+    nodes.push({ id, type: 'file', file, x, y: 20, width: 200, height: 100 });
+    x += 240;
+  }
+  nodes.unshift({ id: 'g', type: 'group', label: 'Testflow', x: 0, y: 0, width: x, height: 200, flow: {} });
+  const p = `${dir ? dir + '/' : ''}${name}.canvas`;
+  await fs.mkdir(path.join(root, dir), { recursive: true });
+  await fs.writeFile(path.join(root, p), JSON.stringify({ nodes, edges: edges.map((e, i) => ({ id: e.id ?? `e${i}`, ...e })) }, null, 2));
+  return p;
+}

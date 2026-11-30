@@ -219,12 +219,18 @@ export function RemoteSettings() {
         </section>
       )}
 
+      <p className="hint warn">
+        Die Verbindung ist nicht verschlüsselt: Wer im selben Netz mitliest,
+        sieht alles, auch das Kopplungs-Cookie. Nutze Fernzugriff nur in Netzen,
+        denen du traust. Für fremde Netze und von unterwegs brauchst du ein VPN
+        wie Tailscale und öffnest dann dessen Adresse des Rechners.
+      </p>
       <p className="hint">
-        Ein gekoppeltes Gerät darf Chats lesen, Nachrichten schicken und
-        Rückfragen beantworten, und damit Agenten auf diesem Rechner steuern.
-        Koppel nur Geräte, die dir gehören. Terminal, Ordner und Projekte des
-        Rechners bleiben für Handys gesperrt. Von unterwegs geht es über ein
-        privates Netz wie Tailscale: öffne dann dessen Adresse des Rechners.
+        Ein gekoppeltes Gerät kann alles auslösen, was deine Chats ohnehin
+        dürfen: ein Chat mit „Alles erlaubt“ führt auch vom Handy aus Befehle
+        aus. Die Rechte eines Chats lassen sich vom Handy aus nur verringern.
+        Terminal, Ordner, Projekte, Zeitpläne, Skills und Einstellungen wie
+        Rechte-Vorgabe und Editor bleiben dem Rechner vorbehalten.
       </p>
     </>
   );
