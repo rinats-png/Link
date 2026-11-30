@@ -1,4 +1,15 @@
 import { execFile } from 'node:child_process';
+import { findExecutable } from '../agents/providers/exec';
+
+let gitFile: string | undefined;
+
+/**
+ * Git by its full path, looked up once among the absolute PATH entries. Never the bare name: with a working folder
+ * as `cwd`, Windows (and a PATH with ".") would start a file called `git` that lies in that folder.
+ */
+export function gitExecutable(): string | undefined {
+  return (gitFile ??= findExecutable('git'));
+}
 
 /** Environment for every git call: no inherited repository variables, no prompts, stable output. */
 function baseEnv(): NodeJS.ProcessEnv {
@@ -81,8 +92,10 @@ export interface GitResult {
 /** Runs git with an argument array (never a shell). */
 export function git(args: string[], opts: GitOptions = {}): Promise<GitResult> {
   return new Promise((resolve, reject) => {
+    const file = gitExecutable();
+    if (!file) return reject(new GitError('git nicht gefunden', null, ''));
     const child = execFile(
-      'git',
+      file,
       [...OVERRIDES, ...args],
       {
         cwd: opts.cwd,
@@ -130,17 +143,35 @@ export function splitZ(buf: Buffer | string): string[] {
   return parts;
 }
 
-let available: Promise<boolean> | undefined;
+let version: Promise<[number, number] | null> | undefined;
 
-/** git ≥ 2.25 present? (cached) */
-export function gitAvailable(): Promise<boolean> {
-  available ??= gitText(['--version'], { timeout: 5000 })
-    .then((v) => {
+/** Major and minor version of the installed git, null without git (cached). */
+function gitVersion(): Promise<[number, number] | null> {
+  version ??= gitText(['--version'], { timeout: 5000 })
+    .then((v): [number, number] | null => {
       const m = /(\d+)\.(\d+)/.exec(v);
-      return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 25));
+      return m ? [Number(m[1]), Number(m[2])] : null;
     })
-    .catch(() => false);
-  return available;
+    .catch(() => null);
+  return version;
+}
+
+const atLeast = (v: [number, number] | null, major: number, minor: number) => !!v && (v[0] > major || (v[0] === major && v[1] >= minor));
+
+/**
+ * git ≥ 2.25 present? Enough for the shadow copies: they are the app's own repositories, and their own
+ * `info/attributes` switches filters off in every version.
+ */
+export async function gitAvailable(): Promise<boolean> {
+  return atLeast(await gitVersion(), 2, 25);
+}
+
+/**
+ * git ≥ 2.41 present? Only from there GIT_ATTR_SOURCE (SAFE_GIT_ENV) is known; an older git ignores it and applies
+ * the attributes of the repository it runs in (filters, diff drivers). Calls in a user's repository need this.
+ */
+export async function gitHardened(): Promise<boolean> {
+  return atLeast(await gitVersion(), 2, 41);
 }
 
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';

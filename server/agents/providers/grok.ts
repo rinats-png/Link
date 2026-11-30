@@ -50,8 +50,9 @@ export function grokPermissionArgs(permission: PermissionMode, platform: NodeJS.
 /**
  * The command line for one turn. The prompt travels in a file: on the command line a prompt starting with "-"
  * is read as an option and one that names a command (`update`) can be taken for it; `--verbatim` keeps a leading
- * "/" from being read as a slash command. A new conversation gets its id up front (`-s`), because a run that ends
- * in an error or is stopped does not report one. A resumed one keeps the folders it was created with.
+ * "/" from being read as a slash command. A new conversation gets its id up front (`--session-id`), because a run
+ * that ends in an error or is stopped does not report one. A resumed one keeps the folders it was created with.
+ * Every value is bound to its option (`--model=<m>`), so one that starts with "-" is never an option of its own.
  */
 export function grokArgs(
   turn: Pick<TurnInput, 'cwd' | 'sessionId' | 'model' | 'effort' | 'permission' | 'addDirs'>,
@@ -59,14 +60,14 @@ export function grokArgs(
   newSession: string,
   platform: NodeJS.Platform = process.platform,
 ): string[] {
-  const args = ['--prompt-file', promptFile, '--verbatim', '--output-format', 'streaming-json', '--cwd', turn.cwd];
-  if (turn.model) args.push('-m', turn.model);
-  if (turn.effort) args.push('--effort', turn.effort);
+  const args = ['--prompt-file', promptFile, '--verbatim', '--output-format', 'streaming-json', `--cwd=${turn.cwd}`];
+  if (turn.model) args.push(`--model=${turn.model}`);
+  if (turn.effort && EFFORTS.includes(turn.effort)) args.push(`--effort=${turn.effort}`);
   args.push(...grokPermissionArgs(turn.permission, platform));
-  if (turn.sessionId) args.push('-r', turn.sessionId);
+  if (turn.sessionId) args.push(`--resume=${turn.sessionId}`);
   else {
-    args.push('-s', newSession);
-    for (const d of turn.addDirs ?? []) args.push('--add-dir', d);
+    args.push(`--session-id=${newSession}`);
+    for (const d of turn.addDirs ?? []) args.push(`--add-dir=${d}`);
   }
   return args;
 }

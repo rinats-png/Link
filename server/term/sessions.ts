@@ -1,7 +1,9 @@
 import { spawn as spawnChild, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import type { WebSocket } from 'ws';
+import { systemExe } from '../agents/providers/exec';
 import { killTree } from '../proc';
 
 const BUFFER_BYTES = 200 * 1024;
@@ -32,12 +34,17 @@ function loadPty(): PtyModule | null {
   return ptyModule;
 }
 
-function shellCommand(): { file: string; args: string[] } {
-  // On Windows SHELL is only usable when it names an existing file (Git Bash exports `/usr/bin/bash`).
-  if (process.platform === 'win32') return { file: process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : 'powershell.exe', args: [] };
+/**
+ * The shell of a terminal, always by its full path: the session starts in a working folder, and a bare name
+ * (`powershell.exe`, `bash`) could be found there first.
+ */
+export function shellCommand(platform: NodeJS.Platform = process.platform): { file: string; args: string[] } {
+  // SHELL only when it names an existing file by its full path (Git Bash exports `/usr/bin/bash` on Windows).
   const wanted = process.env.SHELL;
-  if (wanted && fs.existsSync(wanted)) return { file: wanted, args: [] };
-  return { file: fs.existsSync('/bin/bash') ? 'bash' : 'sh', args: [] };
+  const isAbsolute = platform === 'win32' ? path.win32.isAbsolute : path.posix.isAbsolute;
+  if (wanted && isAbsolute(wanted) && fs.existsSync(wanted)) return { file: wanted, args: [] };
+  if (platform === 'win32') return { file: systemExe('WindowsPowerShell', 'v1.0', 'powershell.exe'), args: [] };
+  return { file: fs.existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh', args: [] };
 }
 
 export class TermSession {

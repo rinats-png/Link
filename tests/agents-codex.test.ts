@@ -169,9 +169,15 @@ describe('codex command line (checked against `codex exec --help` 0.172.0)', () 
     await turn({ sessionId: 'abc', prompt: '-x Hallo', permission: 'edits', effort: 'max', addDirs: ['/tmp/extra'], attachments: [{ kind: 'image', path: '/tmp/a.png', name: 'a.png' }] });
     const { args, stdin } = JSON.parse(await fs.readFile(argvFile, 'utf8'));
     expect(stdin).toBe('');
-    expect(args.slice(0, 5)).toEqual(['exec', '--json', '--skip-git-repo-check', '-C', dir]);
-    expect(args).toEqual(expect.arrayContaining(['--sandbox', 'workspace-write', '--add-dir', '/tmp/extra', '-c', 'model_reasoning_effort="high"']));
+    expect(args.slice(0, 4)).toEqual(['exec', '--json', '--skip-git-repo-check', `--cd=${dir}`]);
+    expect(args).toEqual(expect.arrayContaining(['--sandbox', 'workspace-write', '--add-dir=/tmp/extra', '--config=model_reasoning_effort="high"']));
     expect(args.slice(args.indexOf('resume'))).toEqual(['resume', '--image=/tmp/a.png', '--', 'abc', '-x Hallo']);
+  });
+
+  it('N2: model, effort and session never become an option of their own', () => {
+    const args = codexArgs({ cwd: '/w', prompt: 'p', permission: 'readonly', model: '--dangerously-bypass-approvals-and-sandbox', effort: 'high"\nsandbox_mode="danger-full-access' as never, sessionId: '-x', addDirs: ['--oss'] });
+    expect(args).toEqual(['exec', '--json', '--skip-git-repo-check', '--cd=/w', '--model=--dangerously-bypass-approvals-and-sandbox', '--sandbox', 'read-only', '--add-dir=--oss', 'resume', '--', '-x', 'p']);
+    expect(codexArgs({ cwd: '/w', prompt: 'p', permission: 'ask', effort: 'xhigh' })).toContain('--config=model_reasoning_effort="high"');
   });
 
   it('maps permissions onto the sandbox; bypass only in full', () => {

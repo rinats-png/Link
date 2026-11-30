@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { SAFE_GIT_CONFIG, SAFE_GIT_ENV } from '../changes/git';
+import { gitExecutable, gitHardened, SAFE_GIT_CONFIG, SAFE_GIT_ENV } from '../changes/git';
 
 export type GitCode = 'M' | 'U' | 'A' | 'D' | 'R';
 
@@ -18,8 +18,10 @@ const cache = new Map<string, { at: number; value: Promise<GitInfo | null> }>();
 
 function run(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
+    const file = gitExecutable();
+    if (!file) return resolve(null);
     execFile(
-      'git',
+      file,
       [...SAFE_GIT_CONFIG, '-c', 'core.quotepath=off', ...args],
       { cwd, encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...SAFE_GIT_ENV, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
       (err, stdout) => resolve(err ? null : stdout),
@@ -78,6 +80,8 @@ export function parseStatus(raw: string, prefix: string): GitInfo {
 }
 
 async function load(workdir: string): Promise<GitInfo | null> {
+  // This runs in the user's repository with its config: not with a git too old for the safe attribute source.
+  if (!(await gitHardened())) return null;
   const prefix = await run(workdir, ['rev-parse', '--show-prefix']);
   if (prefix === null) return null;
   const raw = await run(workdir, ['status', '--porcelain=v1', '-z', '-b']);
@@ -85,7 +89,7 @@ async function load(workdir: string): Promise<GitInfo | null> {
   return parseStatus(raw, prefix.trim());
 }
 
-/** Status of the repository around `workdir`, shared between concurrent requests for 2 s. `null` = not a git repo. */
+/** Status of the repository around `workdir`, shared between concurrent requests for 2 s. `null` = not a git repo (or no git ≥ 2.41). */
 export function gitInfo(workdir: string, fresh = false): Promise<GitInfo | null> {
   const hit = cache.get(workdir);
   if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.value;

@@ -10,11 +10,17 @@ export const USUAL_BIN_DIRS =
     ? [path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'npm')]
     : [path.join(os.homedir(), '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin', path.join(os.homedir(), '.npm-global', 'bin')];
 
-/** Absolute path of an executable on PATH (then in `moreDirs`), or undefined. */
+/** A program of Windows itself by its full path. A bare name would first be looked for in the folder the process starts in. */
+export const systemExe = (...rel: string[]) => path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', ...rel);
+
+/**
+ * Absolute path of an executable on PATH (then in `moreDirs`), or undefined. Relative PATH entries (".", "bin")
+ * are skipped: they would name a different folder for every process, among them the folders agents write to.
+ */
 export function findExecutable(name: string, moreDirs: string[] = []): string | undefined {
   const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : [''];
   for (const dir of [...(process.env.PATH ?? '').split(path.delimiter), ...moreDirs]) {
-    if (!dir) continue;
+    if (!path.isAbsolute(dir)) continue;
     for (const ext of exts) {
       const p = path.join(dir, name + ext);
       try {
@@ -100,7 +106,8 @@ export function launch(file: string, args: string[], opts: { cmd?: boolean } = {
     if (args.some((a) => /[\r\n\0]/.test(a))) throw new Error('Argument mit Zeilenumbruch lässt sich nicht an cmd.exe übergeben');
     const double = /node_modules[\\/]\.bin[\\/][^\\/]+\.(cmd|bat)$/i.test(target);
     const line = [cmdEscapeCommand(target), ...args.map((a) => cmdEscapeArg(a, double))].join(' ');
-    return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
+    const comspec = process.env.ComSpec;
+    return { file: comspec && path.win32.isAbsolute(comspec) ? comspec : systemExe('cmd.exe'), args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
   }
   return { file: target, args };
 }

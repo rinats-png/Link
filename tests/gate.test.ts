@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { classifyCommand, commandDecision, hardenedCommand, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
+import { classifyCommand, commandDecision, CTL_PATH, hardenedCommand, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
 import { tmpDir } from './helpers';
 
 let dir: string;
@@ -218,5 +218,25 @@ describe('N1: the web and search patterns', () => {
       expect(await toolDecision(mode, 'Grep', { pattern: 'TOKEN', glob: '*.{pem,key}' }, ctx)).toBe('ask');
       expect(await toolDecision(mode, 'Grep', { pattern: 'x', glob: '../**' }, ctx)).toBe('ask');
     }
+  });
+});
+
+describe('K3: the app’s own command line is silent only with plain arguments', () => {
+  it.each(['status', 'results Chat.chat', 'place "Mein Board/Karte 2.html" --canvas Übersicht.canvas', 'ls --json', 'place Karte.html --x=10 --y=-20'])('%s runs in edits', (rest) => {
+    expect(classifyCommand(`node ${CTL_PATH} ${rest}`, pctx())).toBe('tool');
+    expect(commandDecision('edits', `node ${CTL_PATH} ${rest}`, pctx())).toBe('allow');
+  });
+  // What cmd.exe gives a meaning to when the Windows wrapper hands the arguments on with %*.
+  it.each(['place "a&calc.html"', "place 'a|b.html'", 'place "100%TEMP%.html"', 'place a^b.html', 'place "a!b.html"', `place 'a"b.html'`, 'results "x;y"', 'place a,b.html', 'place *.html', 'place a\\b.html'])(
+    '%s asks',
+    (rest) => {
+      expect(classifyCommand(`node ${CTL_PATH} ${rest}`, pctx())).toBe('other');
+      expect(commandDecision('edits', `node ${CTL_PATH} ${rest}`, pctx())).toBe('ask');
+    },
+  );
+  it('a subcommand written with quotes or a backslash is not taken for a quiet one', () => {
+    expect(classifyCommand(`node ${CTL_PATH} "spawn" x`, pctx())).toBe('other');
+    expect(classifyCommand(`node ${CTL_PATH} st\\atus`, pctx())).toBe('other');
+    expect(classifyCommand(`node "${CTL_PATH}" 'status'`, pctx())).toBe('tool');
   });
 });

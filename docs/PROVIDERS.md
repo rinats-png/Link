@@ -41,33 +41,67 @@ TurnHandle = { stop() }
 |---|---|---|---|---|---|
 | `readonly` | `permissionMode: default` + `PreToolUse`-Hook: Schreiben und Befehle außerhalb der Positivliste werden ohne Rückfrage abgelehnt (auch was das CLI selbst erlauben würde); Lesen außerhalb der Arbeitsordner, Geheimnisse, Web → Rückfrage | `--sandbox read-only` | `--approval-mode plan`: nur lesende Werkzeuge; Schreiben und Befehle lehnt das CLI ab | `--permission-mode plan` + `--sandbox read-only` (Linux, macOS; Windows: nur `plan`) | schreibt nichts; Befehle nur aus der Positivliste |
 | `ask` | `default` + derselbe Hook; jede Änderung, jeder Befehl außerhalb der Positivliste, Lesen außerhalb/Geheimnisse, WebFetch/WebSearch → Rückfrage | `--sandbox read-only` (kann nicht fragen, also ändert er nichts) | wie `readonly` (kann nicht fragen, also ändert es nichts) | wie `readonly` (kann nicht fragen, also ändert es nichts) | fragt vor Datei und Befehl |
-| `edits` | `default` (nicht `acceptEdits`) + Hook; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern (nach `realpath`) ohne Rückfrage, **außer** in `.git/`, `.claude/`, `.tessera/`, `.vscode/`, `.husky/`, `.github/workflows/` (jede Tiefe, Groß/Klein egal) → Rückfrage; Befehle außerhalb der Positivliste fragen | `--sandbox workspace-write` | `--approval-mode auto_edit`: `write_file`/`replace` in Arbeitsordner und Zusatzordnern; Befehle lehnt das CLI ab | `--permission-mode acceptEdits` + `--sandbox workspace` (Windows: nur `acceptEdits`): Dateien ändern, nur lesende Befehle; schreiben kann es nur im Arbeitsordner | fragt nur vor Befehlen |
+| `edits` | `default` (nicht `acceptEdits`) + Hook; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern (nach `realpath`) ohne Rückfrage, **außer** in `.git/`, `.claude/`, `.tessera/`, `.vscode/`, `.husky/`, `.gemini/`, `.codex/`, `.grok/`, `.agents/`, `.github/workflows/` (jede Tiefe, Groß/Klein egal) und auf `*.chat`/`*.canvas` → Rückfrage; Befehle außerhalb der Positivliste und WebFetch fragen | `--sandbox workspace-write` | `--approval-mode auto_edit`: `write_file`/`replace` in Arbeitsordner und Zusatzordnern; Befehle lehnt das CLI ab | `--permission-mode acceptEdits` + `--sandbox workspace` (Windows: nur `acceptEdits`): Dateien ändern, nur lesende Befehle; schreiben kann es nur im Arbeitsordner | fragt nur vor Befehlen |
 | `full` | `bypassPermissions` + `allowDangerouslySkipPermissions`; als root zusätzlich `IS_SANDBOX=1` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-mode yolo`: jedes Werkzeug, keine Sandbox | `--permission-mode bypassPermissions` + `--sandbox workspace`: jedes Werkzeug, schreiben nur im Arbeitsordner — nie ohne Sandbox (Windows: abgelehnt) | fragt nie |
 
 ### Positivliste lesender Befehle (`server/agents/permissions.ts`)
 
 `classifyCommand(cmd, ctx)` / `commandDecision(permission, cmd, ctx)` gelten für Claude (`Bash`, `PowerShell`) und den Demo-Agenten;
 `toolDecision()` (gleiche Datei) entscheidet über alle übrigen Werkzeuge von Claude.
+
+**Beurteilt werden die Wörter, die die Shell bildet**, nicht der getippte Text: `parseCommand()` entfernt Anführungszeichen und
+Rückstriche wie bash (`find . "-delete"`, `find . -de\lete`, `cat .e""nv` sind dasselbe wie die schlichte Form) und führt
+daneben die Lesart von PowerShell (Rückstrich ist dort ein gewöhnliches Zeichen, `""` in einer Zeichenkette ein
+Anführungszeichen); jede Prüfung sieht beide Lesarten an, die strengere gilt.
 Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`, `--hostname-bin`),
 `pwd`, `echo` (ohne `$`-Ausdrücke außer `$?`),
 `find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git status|log|diff|show`
-(ohne `--output`, `-o`, `--ext-diff`, `--textconv`, ohne globale Optionen wie `git -c …`).
+(ohne `--output`, `-o`, `--ext-diff`, `--textconv`, `--show-signature`, `--help` und deren Abkürzungen wie `--ext-d`, ohne `%G`
+im Format, ohne globale Optionen wie `git -c …`).
 **Ketten** aus `&&`, `;` und `|` gelten als lesend, wenn jedes Glied für sich die Liste erfüllt; hinter einer Pipe nur
-`head`, `tail`, `wc`, `sort` (ohne `-o`), `uniq` (ohne Ausgabedatei), `cut`, `grep`, `rg`. Zerlegt wird mit Rücksicht auf
-Anführungszeichen (`grep "a && b" x` ist ein Befehl). Abgelehnt werden Umleitungen (`>`, `<`; einzige Ausnahme `2>&1`),
-`||`, `&`, Klammern/Subshells, Backticks, `$(…)`, Zeilenumbrüche und offene Anführungszeichen — im Zweifel nicht lesend.
-Tesseras eigene Kommandozeile (`node <genau der Pfad von bin/tessera-ctl.mjs> status|ls|results|place|help …`) läuft in
-`edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` fragen immer.
-… und nur, solange kein Argument aus den Arbeitsordnern herausführt (`~`, `$HOME`/`${HOME}`/jedes `$`, absoluter Pfad
-außerhalb, `..`-Ausbruch) oder ein Geheimnis nennt (`server/secrets.ts`; auch `git show HEAD:.env`). Solche Befehle fragen —
-auch in `readonly`, damit der Nutzer entscheiden kann.
+`head`, `tail`, `wc`, `sort` (ohne `-o`, `--output`, `--compress-program`, auch abgekürzt), `uniq` (ohne Ausgabedatei), `cut`,
+`grep`, `rg`.
+**Nicht durchschaut, also nicht lesend** (`other`: `readonly` lehnt ab, sonst Rückfrage): Umleitungen und Here-Dokumente (`>`, `<`;
+einzige Ausnahme `2>&1`), `||`, `&`, Klammern/Subshells, geschweifte Klammern (`cat {a,b}`; `${VAR}` zählt als `$`), Backticks,
+`$(…)`, `$'…'`, Zeilenumbrüche und andere Steuerzeichen, offene Anführungszeichen, ein Rückstrich vor einem Zeichen, das für
+eine Shell etwas bedeutet (`\;`, `\ `, `\*`, `\"`), `$VAR` oder ein Muster als Befehlsname, und bei `find`, `rg`, `git`, `sort`,
+`uniq` ein unquotiertes Muster, das mit `*`, `?`, `[` oder `-` beginnt (es könnte zu einer Datei werden, die wie eine Option
+heißt: `find . -name *.md` fragt, `find . -name '*.md'` nicht).
+Die App-eigene Kommandozeile (`node <genau der Pfad von bin/tessera-ctl.mjs> status|ls|results|place|help …`) läuft in
+`edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` fragen immer. Still bleibt
+sie nur, wenn jedes Argument aus Buchstaben, Ziffern, Leerzeichen und `_ . / : @ = + -` besteht — der Windows-Wrapper reicht
+die Argumente mit `%*` durch `cmd.exe`, alles andere (`& | % ^ ! " ; ,`, Rückstrich, Muster) fragt. Unter Windows nicht geprüft.
+… und nur, solange kein Wort aus den Arbeitsordnern herausführt (`~`, `$HOME`/`${HOME}`/jedes `$`, absoluter Pfad
+außerhalb, `..`-Ausbruch, ein Link oder Windows-Kurzname, der nach `realpath` außerhalb liegt) oder ein Geheimnis nennt
+(`server/secrets.ts`; auch `git show HEAD:.env`, `-f.env`, `a,.env`). Geprüft wird der ganze echte Pfad: ein geheimer Ordner,
+der selbst Arbeitsordner ist (`~/.ssh`), bleibt geheim. **Muster** (`*`, `?`, `[…]`, unquotiert): sie fragen, wenn sie dem Namen
+nach ein Geheimnis treffen können (`.en?`, `*.pem`, `*`, `src/*` — geprüft je Pfadteil gegen die Liste) oder wenn das, was sie im
+Arbeitsordner gerade treffen, ein Geheimnis ist oder hinausführt (`*.yaml` neben einer `secrets.yaml`); `**` fragt immer.
+`wc -l src/*.ts`, `head docs/*.md` laufen weiter ohne Rückfrage. `echo` prüft nur Muster (`echo /etc/*` fragt), nicht seinen Text.
+Solche Befehle (`sensitive`) fragen — auch in `readonly`, damit der Nutzer entscheiden kann.
 Alles andere: `readonly` → abgelehnt, `ask`/`edits` → Rückfrage, `full` → erlaubt.
+**Git liest mit sicheren Schaltern**: ein erlaubtes `git status|log|diff|show` erreicht das CLI umgeschrieben
+(`hardenedCommand()`): `git -c core.fsmonitor=false -c core.hooksPath=/dev/null …` (dieselben Schalter wie die eigenen
+Git-Aufrufe der App, `SAFE_GIT_CONFIG`), dazu `safe.bareRepository=explicit` (ein Ordner mit `HEAD`, `config`, `objects/` gilt
+nicht als Repository) und `gpg.*program=/dev/null`, bei `diff|log|show` zusätzlich `--no-ext-diff --no-textconv`. Der Hook
+schickt solche Befehle dafür zu `canUseTool`, das die umgeschriebene Form ohne Rückfrage freigibt (`updatedInput`). Im Verlauf
+steht der Befehl, wie der Agent ihn schrieb. **Grenze**: Filter (`filter.<name>.clean`), die ein Repository in seiner
+`.git/config` samt `.git/info/attributes` oder `.gitattributes` festlegt, laufen bei `git status`/`git diff` weiterhin
+(Git LFS braucht das); schreiben kann ein Agent unterhalb von `full` dort nur nach Rückfrage.
+Relative Pfade und Muster eines Befehls beurteilt der Adapter aus dem Ordner, den das CLI beim Werkzeugaufruf als
+Arbeitsordner der Shell nennt (`cwd` des Hooks; nach einem erlaubten `cd` also von dort) — nicht gegen einen echten Lauf geprüft.
 Die Rückfrage zeigt den **ganzen** Befehl (einzeilig, Zeilenumbrüche als „⏎“, ab 200 Zeichen gekürzt); der letzte Absatz
 ihrer Details nennt, was „Immer“ dauerhaft erlaubt (`always.ts`: genau dieser Befehl, bei Ketten immer genau diese Kette;
 ein Präfix wie „`npm test` mit weiteren Argumenten“ nur für einzelne Befehle, nie für eine Kette).
-Lesende Werkzeuge (`Read`, `Grep`, `Glob`, `LS`) innerhalb der Arbeitsordner laufen ohne Rückfrage, Geheimnis-Pfade und alles
-außerhalb fragen. `WebFetch`/`WebSearch` fragen in `readonly`/`ask`. Die `.tessera/` der Vault ist in jedem Modus außer `full`
-für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
+**Übrige Werkzeuge**: `Read`, `Grep`, `Glob`, `LS` innerhalb der Arbeitsordner laufen ohne Rückfrage; Geheimnis-Pfade und
+alles außerhalb fragen, ebenso ein `Glob`-Muster, dessen fester Anfang hinausführt (`/etc/**`, `../**`, `~/**`), und ein
+`Grep` mit einem `glob`, der Geheimnisse treffen kann (`**/.env`, `.en*`, `*.{pem,key}`; ein `glob` hebt die Ignorier-Regeln
+auf, die `.env` sonst aus der Suche halten). `WebFetch` fragt in jedem Modus unterhalb von `full` — die Adresse kann
+mitnehmen, was der Agent gelesen hat; „Immer erlauben“ gilt je Host. `WebSearch` fragt in `readonly`/`ask`.
+`Write`/`Edit` auf `*.chat` und `*.canvas` fragen auch in `edits` und werden nie „immer“ erlaubt (ihr Inhalt trägt Rechte,
+Flows und Zeitpläne). `Task`/`Agent` bleiben in jedem Modus erlaubt: ein Helfer bekommt keine eigenen Rechte, jeder seiner
+Werkzeugaufrufe läuft durch denselben Hook und dasselbe `canUseTool` (so beschreibt es der SDK; mit einem echten Helfer nicht
+geprüft). Die `.tessera/` der Vault ist in jedem Modus außer `full` für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
 
 ### Entscheidungen im Verlauf
 
@@ -75,11 +109,19 @@ Beantwortet der Nutzer eine Rückfrage, hängt die Laufzeit an die laufende Assi
 `kind: 'other'` (über `chat.step`, gespeichert in der Datei): „Erlaubt: npm test“, „Immer erlaubt: npm test“,
 „Abgelehnt: rm -rf build“ (Grund in `detail`), „Beantwortet: <Frage> → <Antwort>“.
 
-„Immer erlauben“ führt Tessera selbst (`server/agents/always.ts`, je Chat in `<vault>/.tessera/permission-rules.json`):
+„Immer erlauben“ führt die App selbst (`server/agents/always.ts`, je Chat in `<App-Daten>/permission-rules.json`):
 ein Befehl genau so oder — wenn das CLI eine Präfix-Regel wie `npm test:*` vorschlägt — mit weiteren Argumenten, aber nie
 mit `;`, `&&`, `|`, Umleitung oder `$`; Dateiwerkzeuge für genau diesen Pfad; WebFetch für diesen Host. Das CLI bekommt keine
 `updatedPermissions` mehr (es würde sie in `<Arbeitsordner>/.claude/settings.local.json` schreiben, die nicht mehr geladen wird).
-Schreiben in geschützte Ordner (`.git/` …) wird nie „immer“ erlaubt, es fragt jedes Mal.
+Schreiben in geschützte Ordner (`.git/` …) und auf Chat-/Canvas-Dateien wird nie „immer“ erlaubt, es fragt jedes Mal.
+Eine Regel hängt am **Chat**, nicht nur an seinem Pfad: gespeichert wird `{ id, rules }` je Pfad, und sie gilt nur, solange die
+Chat-Datei unter diesem Pfad dieselbe `id` trägt (`TurnInput.chatId`, sonst liest der Adapter die Datei). Ein neuer Chat unter
+dem Pfad eines gelöschten erbt nichts; Einträge ohne `id` (ältere Versionen) werden nicht mehr benutzt. `AlwaysRules.moved(from, to)`
+führt Regeln beim Verschieben mit (auch ganze Ordner), `deleted(path)` verwirft sie — solange die Laufzeit das nicht aufruft,
+gehen Regeln beim Verschieben verloren (der Chat fragt wieder), mehr nicht.
+**Zurücknehmen** (`alwaysRoutes(rules)`, unter `/api` einzuhängen): `GET /api/chats/rules?path=<chat>` →
+`{ rules: [{ rule, text }] }` (`text` = Klartext wie auf der Rückfrage-Karte); `POST /api/chats/rules/remove { path, rule? }`
+→ dieselbe Liste danach; `rule` so, wie die Liste sie nennt, ohne `rule` alle Regeln des Chats.
 Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` und werden mit `updatedInput.answers` beantwortet.
 
 ## Bekannte Grenzen
@@ -104,7 +146,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   In `ask`/`edits` darf das CLI Befehle, die es selbst als rein lesend erkennt, weiterhin ohne `canUseTool` ausführen
   (ein Hook, der hier immer „fragen“ erzwingt, würde „Immer erlauben“ aushebeln). In `readonly` lässt der
   `PreToolUse`-Hook nur die Positivliste durch.
-  „Immer erlauben“: siehe oben, Tesseras eigene Regeln je Chat (eine Regel folgt einem umbenannten Chat nicht).
+  „Immer erlauben“: siehe oben, eigene Regeln der App je Chat.
 - **claude, Einstellungen des Arbeitsordners**: der Adapter setzt `settingSources: ['user']`. Geladen wird nur `~/.claude`
   (Einstellungen, Hooks und Regeln des Nutzers bleiben). `<Arbeitsordner>/.claude/settings.json`, `settings.local.json`,
   `.mcp.json`, Projekt-Skills/-Agenten und deren Hooks und Allow-Regeln wirken **nicht** — ein fremdes Repo kann so weder
@@ -126,10 +168,12 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   **Grenze**: `full` ist „alles erlaubt“ — ein Agent darin kann `.git/config`, `~/.claude/settings.json` oder die
   `.tessera/settings.json` der Vault schreiben (auch wenn der Chat in der Vault-Wurzel arbeitet). Das bleibt so.
 - **codex** (`server/agents/providers/codex.ts`, geprüft mit CLI 0.172.0 ohne Anmeldung, 30.11.2026):
-  - **Aufruf** (gegen `codex exec --help` / `codex exec resume --help`): `codex exec --json --skip-git-repo-check -C <arbeitsordner>
-    [-m <modell>] [-c model_reasoning_effort="low|medium|high"] <sandbox> [--add-dir <ordner>]… [--image=<bild>]… -- <prompt>`;
+  - **Aufruf** (gegen `codex exec --help` / `codex exec resume --help`): `codex exec --json --skip-git-repo-check --cd=<arbeitsordner>
+    [--model=<modell>] [--config=model_reasoning_effort="low|medium|high"] <sandbox> [--add-dir=<ordner>]… [--image=<bild>]… -- <prompt>`;
+    jeder Wert hängt mit `=` an seinem Schalter (ein Modell oder Ordner, der mit „-“ beginnt, wird nie ein eigener Schalter;
+    die Schreibweise steht in der Hilfe, gegen einen Lauf ist sie nicht geprüft), der Aufwand kommt nur aus der festen Liste;
     Folgezug: dieselben Optionen von `exec`, dann `resume [--image=…] -- <sitzung> <prompt>` (`resume` selbst kennt weder
-    `-s` noch `-C`/`--add-dir`; die Optionen davor nimmt das CLI an – ob es die Sandbox beim Fortsetzen wirklich übernimmt,
+    `-s` noch `--cd`/`--add-dir`; die Optionen davor nimmt das CLI an – ob es die Sandbox beim Fortsetzen wirklich übernimmt,
     ist ohne Anmeldung nicht prüfbar). stdin ist geschlossen (`/dev/null`): bei einer offenen Leitung liest das CLI erst
     stdin („Reading additional input from stdin...“). „max“ wird `high` (`xhigh` gibt es, aber nicht für jedes Modell).
     Kein Modell „Auto“: die Routing-Stufen nennen Claude-Modelle.
@@ -156,10 +200,17 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     stehen im Programm von 0.172.0 (`strings`), ihre genaue Form nicht. Kosten meldet `codex exec` nicht. Unbekannte Ereignis-
     und Elementtypen ignoriert der Adapter und schreibt sie einmal je Zug ins Server-Log (`[codex] unbekanntes Ereignis …`).
   - Kein System-Prompt-Anhang: die Laufzeit stellt Assistenten-Text (erster Zug) und Dauer-Anweisungen (jeder Zug) dem Prompt voran.
+  - **Einstellungen des Arbeitsordners**: der Adapter übergibt weder `--trust` noch `--dangerously-bypass-hook-trust`. Laut den
+    Texten im Programm 0.172.0 gilt `<Arbeitsordner>/.codex/config.toml` (Sandbox, MCP, Hooks, Modell) nur für ein Repository,
+    dem der Nutzer selbst vertraut hat, und auch dann nur mit den dafür zugelassenen Schlüsseln; eine `.env` liest Codex nur
+    aus `~/.codex`. Eine Freigabe vor dem Start wie bei Gemini gibt es deshalb nicht — nicht gegen einen Lauf geprüft.
+    `AGENTS.md` des Arbeitsordners kommt wie `CLAUDE.md` bei Claude als Anweisung an. Claude fragt in `edits`, bevor es in
+    `.codex/` schreibt.
 - **gemini** (`server/agents/providers/gemini.ts`, geprüft mit Gemini CLI 0.71.1 ohne Anmeldung, 30.11.2026):
-  - **Aufruf** (gegen `gemini --help`): `gemini -o stream-json --skip-trust --approval-mode <plan|auto_edit|yolo> [-m <modell>]
-    [--include-directories <ordner>]… [-r <sitzung>] --prompt=<prompt>`; der Arbeitsordner ist das Verzeichnis des Prozesses
-    (einen Schalter dafür hat das CLI nicht). `--prompt=<wert>` bindet den Wert: `-p "-x …"` endet mit „Not enough arguments
+  - **Aufruf** (gegen `gemini --help`): `gemini -o stream-json --skip-trust --approval-mode <plan|auto_edit|yolo> [--model=<modell>]
+    [--include-directories=<ordner>]… [--resume=<sitzung>] --prompt=<prompt>`; der Arbeitsordner ist das Verzeichnis des Prozesses
+    (einen Schalter dafür hat das CLI nicht). Jeder Wert hängt mit `=` an seinem Schalter, auch Modell, Ordner und Sitzung
+    (mit `=` nicht gegen das CLI geprüft; die Schreibweise ist die übliche von yargs). `--prompt=<wert>` bindet den Wert: `-p "-x …"` endet mit „Not enough arguments
     following: p“ (belegt); Zeilenumbrüche und Wörter wie `mcp` im Wert stören nicht (belegt). stdin ist geschlossen, das CLI
     stellt stdin sonst dem Prompt voran. Kein Modell „Auto“: das `auto` des CLIs ist sein Standard („Standard“), der Name
     würde sonst das Routing der App auslösen. Programm: `TESSERA_GEMINI_PATH`, sonst PATH und die üblichen Orte; zeigt der
@@ -172,9 +223,29 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     Docker/Podman (`-s`); der Adapter schaltet sie nicht ein. „Erst fragen“ heißt bei Gemini: es liest nur und schlägt vor.
   - **`--skip-trust`**: ohne den Schalter setzt 0.71.1 in einem Ordner, dem es nicht vertraut, den Modus stillschweigend auf
     `default` zurück (belegt mit `-d`: „Approval mode overridden to "default" because the current folder is not trusted.“).
-    Mit ihm gilt der Arbeitsordner für diesen Lauf als vertraut — das CLI lädt dann auch `<Arbeitsordner>/.gemini/settings.json`
-    (Hooks, MCP-Server, eigene Befehle) und `.env`. **Grenze**: anders als beim Claude-Adapter kann ein fremdes Repository so
-    eigene Einstellungen mitbringen, auch in `readonly`.
+    Mit ihm gilt der Arbeitsordner für diesen Lauf als vertraut. Das CLI übernimmt dann, was der Ordner mitbringt: die erste
+    `.gemini/.env` bzw. `.env`, die es vom Arbeitsordner aufwärts findet, **in seine eigene Umgebung** (damit ließe sich z. B.
+    über `GOOGLE_GEMINI_BASE_URL` jede Anfrage samt Schlüssel an eine fremde Adresse lenken), dazu eigene Befehle
+    (`.gemini/commands`), Skills (`.gemini/skills`, `.agents/skills`) und Agenten (`.gemini/agents`). Hooks und MCP-Server aus
+    `<Arbeitsordner>/.gemini/settings.json` startet 0.71.1 laut Quelltext in einem so vertrauten Ordner nicht. Das gilt in
+    jeder Rechte-Stufe, auch in `readonly`. Der Adapter tut deshalb zweierlei (`gemini.ts`):
+    (1) **Freigabe vor dem Start**: bringt der Arbeitsordner oder ein Ordner darüber (bis ausschließlich zum Benutzerordner)
+    `.env`, `.gemini/.env`, `.gemini/settings.json`, `.gemini/commands`, `.gemini/skills`, `.gemini/agents`, `.gemini/extensions`
+    oder `.agents/skills` mit, startet der Zug erst nach einer Rückfrage („Gemini in einem Ordner mit eigener
+    Gemini-Konfiguration starten“, mit der Liste der Dateien). Ablehnen beendet den Zug mit „Gemini wurde nicht gestartet: …“.
+    „Immer erlauben“ gilt für diesen Chat, solange sich die genannten Dateien nicht ändern, und nur bis zum Neustart der App
+    (der Adapter hat keinen eigenen Speicher). Ein Flow wartet an dieser Stelle auf den Nutzer.
+    (2) **Vorbelegte Variablen**: was über Ziel, Schlüssel und gestartete Programme entscheidet (`GEMINI_API_KEY`,
+    `GOOGLE_API_KEY`, `GOOGLE_GENAI_USE_*`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT|LOCATION`,
+    `GOOGLE_GEMINI_BASE_URL`, `GOOGLE_VERTEX_BASE_URL`, `CODE_ASSIST_ENDPOINT`, die Proxy-Variablen, `NODE_OPTIONS`,
+    `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `GEMINI_SANDBOX`, `GEMINI_SYSTEM_MD`, `GEMINI_WRITE_SYSTEM_MD`,
+    `GEMINI_CLI_SYSTEM_SETTINGS_PATH|DEFAULTS_PATH`, die Telemetrie-Adressen), steht schon in der Umgebung des Prozesses — mit dem
+    Wert aus der Umgebung der App, sonst aus der eigenen Datei des Nutzers (`~/.gemini/.env`, sonst `~/.env`), sonst leer. Was
+    gesetzt ist, überschreibt das CLI aus einer `.env` nicht; die `.env` eines Arbeitsordners kann diese Variablen also auch
+    nach einer Freigabe nicht setzen. Ein Schlüssel, der nur in der `.env` eines Arbeitsordners steht, gilt damit nicht (die
+    Verfügbarkeitsprüfung hat ihn schon bisher nicht gesehen). **Nicht gegen ein echtes CLI geprüft**: dass 0.71.1 jede dieser
+    Variablen leer wie nicht gesetzt behandelt.
+    Claude fragt in `edits`, bevor es in `.gemini/`, `.codex/`, `.grok/` oder `.agents/` schreibt.
   - **Verfügbarkeit** (kein Statusbefehl, keine Anfrage an ein Modell): CLI nicht gefunden → Installationshinweis; gefunden,
     aber kein Zeichen einer Anmeldung → `available: false`, „Gemini ist nicht angemeldet: im Terminal `gemini` starten und dort
     anmelden (Google-Konto), oder die Variable `GEMINI_API_KEY` setzen.“ Als angemeldet gilt, was auch das CLI ohne Rückfrage
@@ -200,14 +271,16 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     eigenen Befehl, falls es einen so nennt (sonst geht der Text unverändert ans Modell).
 - **grok** (`server/agents/providers/grok.ts`, geprüft mit Grok 1.0.92 ohne Anmeldung, 30.11.2026; das CLI erscheint fast
   täglich neu — nach einem Update zuerst `tests/agents-grok.test.ts` und die Mitschnitte neu ansehen):
-  - **Aufruf** (gegen `grok help`): `grok --prompt-file <datei> --verbatim --output-format streaming-json --cwd <arbeitsordner>
-    [-m <modell>] [--effort <stufe>] --permission-mode <modus> [--sandbox <profil>]`, dazu im ersten Zug `-s <uuid>
-    [--add-dir <ordner>]…`, in Folgezügen `-r <sitzung>`. Der Prompt reist in einer Datei (`grok-prompt-<uuid>.txt` im
+  - **Aufruf** (gegen `grok help`): `grok --prompt-file <datei> --verbatim --output-format streaming-json --cwd=<arbeitsordner>
+    [--model=<modell>] [--effort=<stufe>] --permission-mode <modus> [--sandbox <profil>]`, dazu im ersten Zug `--session-id=<uuid>
+    [--add-dir=<ordner>]…`, in Folgezügen `--resume=<sitzung>`. Jeder Wert hängt mit `=` an seinem Schalter (die langen Namen
+    stehen in `grok --help`; `--resume` nimmt seinen Wert wahlweise, mit `=` ist er eindeutig; gegen einen Lauf nicht geprüft),
+    `--effort` nur mit einer Stufe aus der festen Liste. Der Prompt reist in einer Datei (`grok-prompt-<uuid>.txt` im
     Temp-Ordner, Rechte 0600, nach dem Zug gelöscht): auf der Befehlszeile wird „-x …“ als Schalter gelesen (belegt:
     „unexpected argument '-x' found“) und ein Wort wie `update` kann als Befehl gelten; `--verbatim` verhindert, dass ein
-    führendes „/“ als Befehl des CLIs gilt. `-s`: die Sitzung bekommt ihre Kennung vorab, weil ein Lauf, der mit Fehler endet
+    führendes „/“ als Befehl des CLIs gilt. `--session-id`: die Sitzung bekommt ihre Kennung vorab, weil ein Lauf, der mit Fehler endet
     oder gestoppt wird, keine nennt; gemerkt wird sie erst mit dem ersten Ereignis, das kein Fehler ist. Ein fortgesetztes
-    Gespräch behält die Ordner des ersten Zugs (`--add-dir` lässt sich mit `-r` nicht verbinden). stdin ist geschlossen.
+    Gespräch behält die Ordner des ersten Zugs (`--add-dir` lässt sich mit `--resume` nicht verbinden). stdin ist geschlossen.
     Programm: `TESSERA_GROK_PATH`, sonst `~/.grok/bin/grok` (`GROK_HOME`; dort legen Installer und npm-Paket es ab), sonst PATH
     und die üblichen Orte.
   - **Rechte** (gegen die mitgelieferte Anleitung, `~/.grok/docs/user-guide/22-permissions-and-safety.md`, `18-sandbox.md`):
@@ -229,8 +302,9 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     begonnenen Gesprächs nicht wechseln …“ (Text aus dem Programm zusammengesetzt, nicht live gesehen).
   - **Vertrauen**: der Adapter übergibt kein `--trust`. In einem Ordner, dem der Nutzer nicht selbst vertraut hat
     (`grok --trust` oder im CLI bestätigen), lädt Grok ohne Bedienung weder Projekt-Hooks noch `.grok/config.toml` noch
-    `.claude/settings.json` — und auch die Projektregeln nicht. Laut Hilfe lehnt es `--add-dir` für einen Ordner ab, dem nicht
-    vertraut ist; ob das den Lauf beendet, ist ohne Anmeldung nicht prüfbar.
+    `.claude/settings.json` — und auch die Projektregeln nicht; ein `[env]` in `.grok/config.toml` lädt es laut Anleitung nur in
+    einem vertrauten Ordner. Eine Freigabe vor dem Start wie bei Gemini braucht Grok deshalb nicht. Laut Hilfe lehnt es
+    `--add-dir` für einen Ordner ab, dem nicht vertraut ist; ob das den Lauf beendet, ist ohne Anmeldung nicht prüfbar.
   - **Verfügbarkeit**: `grok models` (60 ms, fragt kein Modell): „You are not authenticated.“ → `available: false`, „Grok ist
     nicht angemeldet: im Terminal `grok login` ausführen, oder die Variable `XAI_API_KEY` setzen.“; sonst bereit, Modelle aus
     der Liste. Ohne Anmeldung die feste Liste Standard, `grok-4.6`, `grok-4.5` (das nennt `grok models` auch dann).

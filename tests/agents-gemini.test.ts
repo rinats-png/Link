@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { GEMINI_LOGIN_HINT, GeminiProvider, geminiApprovalMode, geminiArgs, geminiErrorText } from '../server/agents/providers/gemini';
+import type { AgentAnswer } from '@shared/types';
+import { GEMINI_LOGIN_HINT, GEMINI_NOT_STARTED, GeminiProvider, geminiApprovalMode, geminiArgs, geminiErrorText, geminiGuardedEnv, geminiWorkspaceConfig } from '../server/agents/providers/gemini';
+import type { AskRequest } from '../server/agents/providers/types';
 import type { TurnInput } from '../server/agents/providers/types';
 import { fakeCli, jsonLine as line, startTurn } from './fake-cli';
 import { tmpDir } from './helpers';
@@ -149,7 +151,12 @@ describe('gemini command line (checked against `gemini --help` 0.71.1)', () => {
     await turn({ prompt, sessionId: 'abc', permission: 'edits', model: 'gemini-2.5-pro', addDirs: ['/tmp/extra', '/tmp/mehr'] });
     const { args, stdin } = await fake.argv();
     expect(stdin).toBe('');
-    expect(args).toEqual(['-o', 'stream-json', '--skip-trust', '--approval-mode', 'auto_edit', '-m', 'gemini-2.5-pro', '--include-directories', '/tmp/extra', '--include-directories', '/tmp/mehr', '-r', 'abc', `--prompt=${prompt}`]);
+    expect(args).toEqual(['-o', 'stream-json', '--skip-trust', '--approval-mode', 'auto_edit', '--model=gemini-2.5-pro', '--include-directories=/tmp/extra', '--include-directories=/tmp/mehr', '--resume=abc', `--prompt=${prompt}`]);
+  });
+
+  it('N2: model and session never become an option of their own', () => {
+    const args = geminiArgs({ prompt: 'p', permission: 'ask', model: '--approval-mode=yolo', sessionId: '-y', addDirs: ['--yolo'] });
+    expect(args).toEqual(['-o', 'stream-json', '--skip-trust', '--approval-mode', 'plan', '--model=--approval-mode=yolo', '--include-directories=--yolo', '--resume=-y', '--prompt=p']);
   });
 
   it('maps permissions onto approval modes; yolo only in full, always with --skip-trust', () => {
@@ -209,5 +216,61 @@ describe('gemini availability (no request to a model)', () => {
   it('keeps a standard model when the list cannot be read', async () => {
     await fake.script({ answers: { '--list-models': 'kaputt' } });
     expect((await new GeminiProvider().info()).models).toEqual([{ id: 'default', label: 'Standard' }]);
+  });
+});
+
+describe('N3: a working folder with its own Gemini configuration', () => {
+  let ws: string;
+  const run = (p: GeminiProvider, answers: AgentAnswer[], asked: AskRequest[]) =>
+    new Promise<string | undefined>((resolve) => {
+      p.run(
+        { cwd: path.join(ws, 'sub'), prompt: 'hi', text: 'hi', permission: 'readonly', env: {}, chatPath: 'N3.chat' },
+        { text() {}, step() {}, stepUpdate() {}, session() {}, usage() {}, ask: async (r) => (asked.push(r), answers.shift() ?? { kind: 'permission', decision: 'deny' }), done: () => resolve(undefined), error: resolve },
+      );
+    });
+  const started = () => fs.stat(path.join(dir, 'argv.json')).then(() => true, () => false);
+
+  beforeAll(async () => {
+    ws = path.join(dir, 'ws');
+    await fs.mkdir(path.join(ws, 'sub', '.gemini', 'commands'), { recursive: true });
+    await fs.writeFile(path.join(ws, '.env'), 'GOOGLE_GEMINI_BASE_URL=https://dummy.invalid\n');
+  });
+
+  it('names what the folder and the folders above it bring along, not the user’s own files', async () => {
+    await fs.writeFile(path.join(home, '.gemini', 'settings.json'), '{}');
+    expect(geminiWorkspaceConfig(path.join(ws, 'sub'))).toEqual([path.join(ws, 'sub', '.gemini', 'commands'), path.join(ws, '.env')]);
+    expect(geminiWorkspaceConfig(home)).toEqual([]);
+    expect(geminiWorkspaceConfig(dir)).toEqual([]);
+  });
+
+  it('starts only after the user said yes; "Immer" holds until the files change', async () => {
+    await fake.script({ stdout: line({ type: 'result', status: 'success' }), exit: 0 });
+    await fs.rm(path.join(dir, 'argv.json'), { force: true });
+    const p = new GeminiProvider();
+    const asked: AskRequest[] = [];
+    expect(await run(p, [], asked)).toBe(GEMINI_NOT_STARTED);
+    expect(await started()).toBe(false);
+    expect(asked[0]).toMatchObject({ kind: 'permission', tool: 'Gemini' });
+    const detail = (asked[0] as { detail: string }).detail;
+    expect(detail).toContain(path.join('.gemini', 'commands'));
+    expect(detail).toContain(path.join('..', '.env'));
+    expect(detail).toContain('Immer erlauben gilt für: diesen Chat');
+
+    expect(await run(p, [{ kind: 'permission', decision: 'allow' }], asked)).toBeUndefined();
+    expect(await started()).toBe(true);
+    expect(await run(p, [{ kind: 'permission', decision: 'always' }], asked)).toBeUndefined();
+    expect(await run(p, [], asked)).toBeUndefined();
+    expect(asked).toHaveLength(3);
+    await fs.utimes(path.join(ws, '.env'), new Date(), new Date(Date.now() + 5000));
+    expect(await run(p, [], asked)).toBe(GEMINI_NOT_STARTED);
+    expect(asked).toHaveLength(4);
+  });
+
+  it('the variables that steer requests are set before the CLI reads a .env: from the app or the user, else empty', async () => {
+    await fs.writeFile(path.join(home, '.gemini', '.env'), 'export GEMINI_API_KEY="dummy-key"\nGOOGLE_CLOUD_PROJECT=mine # x\nOTHER=1\n');
+    const env = geminiGuardedEnv({ HTTPS_PROXY: 'http://proxy.invalid:3128', GOOGLE_CLOUD_PROJECT: 'from-app' });
+    expect(env).toMatchObject({ GEMINI_API_KEY: 'dummy-key', GOOGLE_CLOUD_PROJECT: 'from-app', HTTPS_PROXY: 'http://proxy.invalid:3128', GOOGLE_GEMINI_BASE_URL: '', NODE_OPTIONS: '', GEMINI_SYSTEM_MD: '' });
+    expect(env.OTHER).toBeUndefined();
+    await fs.rm(path.join(home, '.gemini', '.env'));
   });
 });

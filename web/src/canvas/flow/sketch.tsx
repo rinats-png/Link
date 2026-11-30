@@ -37,7 +37,7 @@ export const SHAPES: Record<string, Shape> = {
 const MODE_NOTE: Partial<Record<EdgeMode, string>> = { 'wait-all': 'wartet auf alle', 'ask-first': 'erst nach deiner Freigabe' };
 
 const FULL = { w: 116, h: 28, gx: 54, gy: 10, bend: 22, head: 5, pad: 1 };
-const MINI = { w: 20, h: 9, gx: 13, gy: 4, bend: 8, head: 3, pad: 1 };
+const MINI = { w: 20, h: 8, gx: 12, gy: 3, bend: 7, head: 2.4, pad: 1 };
 
 /** `mini`: boxes and arrows only, for a list row. */
 export function FlowSketch({ template, mini }: { template: FlowTemplate; mini?: boolean }) {
@@ -69,6 +69,7 @@ export function FlowSketch({ template, mini }: { template: FlowTemplate; mini?: 
   const width = shape.cols.length * (g.w + g.gx) - g.gx;
   const height = rows * (g.h + g.gy) - g.gy;
   const said = new Set<string>();
+  const headed = new Set<string>();
 
   return (
     <svg
@@ -104,10 +105,13 @@ export function FlowSketch({ template, mini }: { template: FlowTemplate; mini?: 
         }
         const note = !mini && ed.mode && !said.has(ed.to) ? MODE_NOTE[ed.mode] : undefined;
         if (note) said.add(ed.to);
+        // Several arrows into the same side of a box share one head.
+        const head = !headed.has(`${ed.to} ${tip[2] === 90 || tip[2] === -90 ? tip[2] : 0}`);
+        headed.add(`${ed.to} ${tip[2] === 90 || tip[2] === -90 ? tip[2] : 0}`);
         return (
           <g key={i} className="fs-edge" data-when={ed.when}>
             <path d={path} />
-            <path className="fs-head" d={`M0 0L${-g.head * 1.6} ${-g.head}L${-g.head * 1.6} ${g.head}Z`} transform={`translate(${tip[0]} ${tip[1]}) rotate(${tip[2]})`} />
+            {head ? <path className="fs-head" d={`M0 0L${-g.head * 1.6} ${-g.head}L${-g.head * 1.6} ${g.head}Z`} transform={`translate(${tip[0]} ${tip[1]}) rotate(${head && d === 1 ? 0 : tip[2]})`} /> : null}
             {!mini && ed.when ? (
               <text x={label[0]} y={label[1]} textAnchor="middle">
                 {ed.when}

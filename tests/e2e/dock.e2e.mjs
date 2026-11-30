@@ -154,7 +154,7 @@ await scenario('dock', async ({ app, browser, step }) => {
 
   step('binary / image / secret');
   // ── binary / image / secret ──
-  assert.equal((await fetch(`${app.baseUrl}/api/project/file?folder=Demo&path=.env`)).status, 403);
+  assert.equal((await app.fetch('/api/project/file?folder=Demo&path=.env')).status, 403);
 
   step('Terminal');
   // ── Terminal ──

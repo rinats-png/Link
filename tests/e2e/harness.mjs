@@ -9,6 +9,10 @@
 // Environment: E2E_BASE_URL (+ E2E_VAULT) runs against a live instance instead · E2E_SKIP_BUILD=1 · E2E_TRACE=off
 //   (silences the step lines) · E2E_TIMEOUT_S (per script, default 120) · E2E_ACTION_TIMEOUT_MS (per Playwright wait, default 15000)
 //   · E2E_SHOTS=<dir> (screenshots of stations, default scratch dir or test-results/shots).
+//
+// The server answers only to who shows the secret of its start. An own server hands the window cookie to this
+// process over the IPC channel it was spawned with; every browser context and `app.api`/`app.fetch` carry it.
+// Against a live instance (E2E_BASE_URL) pass it as E2E_COOKIE ("name=value").
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { rmSync } from 'node:fs';
@@ -104,21 +108,33 @@ const asText = (content) => (typeof content === 'string' || Buffer.isBuffer(cont
 export async function startApp(opts = {}) {
   if (process.env.E2E_BASE_URL) {
     const vault = path.resolve(ROOT, process.env.E2E_VAULT ?? '.vault-dev');
-    await waitForUrl(process.env.E2E_BASE_URL + '/api/vault');
-    return makeApp({ baseUrl: process.env.E2E_BASE_URL, vault, stop: async () => {}, restart: async () => { throw new Error('restart needs an own server'); } }, opts);
+    await waitForUrl(process.env.E2E_BASE_URL + '/manifest.webmanifest');
+    return makeApp({ baseUrl: process.env.E2E_BASE_URL, cookie: process.env.E2E_COOKIE ?? '', vault, stop: async () => {}, restart: async () => { throw new Error('restart needs an own server'); } }, opts);
   }
   buildWeb();
   const tmp = opts.vault ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-e2e-'));
   const vault = opts.vault ?? path.join(tmp, 'Vault');
   const port = opts.port ?? (await freePort());
-  const env = { ...process.env, TESSERA_VAULT: vault, PORT: String(port), TESSERA_DEV: '', TESSERA_DEMO_SPEED: String(opts.demoSpeed ?? 4), ...opts.env };
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit'] });
+  // App data next to the vault's parent, never in the user's own app-data folder; a restart on the same vault finds it again.
+  const dataDir = path.join(path.dirname(vault), 'data');
+  const env = { ...process.env, TESSERA_VAULT: vault, AETHER_DATA_DIR: dataDir, PORT: String(port), TESSERA_DEV: '', TESSERA_DEMO_SPEED: String(opts.demoSpeed ?? 4), ...opts.env };
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   children.add(child);
   let exited = false;
   child.once('exit', () => (exited = true));
   const baseUrl = `http://127.0.0.1:${port}`;
+  let cookie;
   try {
-    await waitForUrl(baseUrl + '/api/vault');
+    // The server reports "ready" with its window cookie over the IPC channel (server/index.ts).
+    cookie = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Server not ready: ${baseUrl}`)), 30_000);
+      child.on('message', (m) => {
+        if (m?.type !== 'ready') return;
+        clearTimeout(timer);
+        resolve(m.cookie);
+      });
+      child.once('exit', (code) => (clearTimeout(timer), reject(new Error(`Server exited (${code}) before it was ready`))));
+    });
   } catch (err) {
     child.kill('SIGKILL');
     throw err;
@@ -135,6 +151,7 @@ export async function startApp(opts = {}) {
   const app = makeApp(
     {
       baseUrl,
+      cookie,
       vault,
       port,
       stop: async () => {
@@ -154,8 +171,10 @@ export async function startApp(opts = {}) {
 
 function makeApp(base, opts) {
   const abs = (rel) => path.join(base.vault, rel);
+  /** fetch as the window at the computer (with the server's window cookie). `url`: a path or a full address of this server. */
+  const appFetch = (url, init = {}) => fetch(url.startsWith('/') ? base.baseUrl + url : url, { ...init, headers: { cookie: base.cookie, ...init.headers } });
   const api = async (method, url, body) => {
-    const res = await fetch(base.baseUrl + url, { method, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await appFetch(url, { method, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, ok: res.ok, json: await res.json().catch(() => null) };
   };
   const apiOk = async (method, url, body) => {
@@ -172,6 +191,7 @@ function makeApp(base, opts) {
     abs,
     api,
     apiOk,
+    fetch: appFetch,
     exists: (rel) => fs.access(abs(rel)).then(() => true, () => false),
     readText: (rel) => fs.readFile(abs(rel), 'utf8'),
     readJson: async (rel) => JSON.parse(await fs.readFile(abs(rel), 'utf8')),
@@ -295,9 +315,14 @@ export async function scenario(name, optsOrBody, maybeBody) {
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (o) => {
       const context = await newContext(o);
+      // Every context is a window at the computer: it holds the server's window cookie, as after the sign-in address.
+      const cookie = state.app?.cookie;
+      if (cookie) await context.addCookies([{ name: cookie.slice(0, cookie.indexOf('=')), value: cookie.slice(cookie.indexOf('=') + 1), url: state.app.baseUrl, httpOnly: true, sameSite: 'Strict' }]);
       instrument(context);
       return context;
     };
+    // newPage() would make a context of its own, past the wrapper above.
+    browser.newPage = async (o) => (await browser.newContext(o)).newPage();
     return browser;
   };
 

@@ -100,7 +100,7 @@ ${probe}
   await frame.locator('body[data-theme]').waitFor();
   assert.match(await frame.locator('body').getAttribute('data-theme'), /^(dark|light):14$/, 'theme and 14 tokens delivered');
   await frame.locator('#set').click();
-  await eventually(async () => JSON.stringify((await (await fetch(`${app.baseUrl}/api/cards/data?path=${encodeURIComponent(card)}`)).json()).data) === '{"wert":42}', 5000, 'card data saved');
+  await eventually(async () => JSON.stringify((await (await app.fetch(`/api/cards/data?path=${encodeURIComponent(card)}`)).json()).data) === '{"wert":42}', 5000, 'card data saved');
   await page.getByRole('button', { name: 'Neu laden' }).first().click();
   await frame.locator('#out').getByText('daten:{"wert":42}').waitFor({ timeout: 8000 });
   assert.equal(await page.locator('iframe.card-frame').getAttribute('sandbox'), 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
@@ -141,7 +141,7 @@ async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name,
   await write(probeCard, cardHtml(probe));
   await open(probeCard);
   const probeData = async () =>
-    (await (await fetch(`${app.baseUrl}/api/cards/data?path=${encodeURIComponent(probeCard)}`)).json()).data;
+    (await (await app.fetch(`/api/cards/data?path=${encodeURIComponent(probeCard)}`)).json()).data;
   await eventually(async () => (await probeData())?.done === true, 10000, 'probe finished');
   const probeResult = await probeData();
   console.log('sandbox probe:', JSON.stringify(probeResult));
@@ -154,7 +154,7 @@ async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name,
   assert.match(probeResult.fetchGetNoCors, /^blocked/, 'no-cors GET is blocked by the card CSP');
   assert.match(probeResult.putJson, /^blocked/, 'JSON PUT fails at the preflight');
   assert.ok(page.url().startsWith(app.baseUrl) && !page.url().includes('hijack'), 'top navigation blocked');
-  const stored = (await (await fetch(`${app.baseUrl}/api/cards/data?path=${encodeURIComponent(card)}`)).json()).data;
+  const stored = (await (await app.fetch(`/api/cards/data?path=${encodeURIComponent(card)}`)).json()).data;
   assert.deepEqual(stored, { wert: 42 }, 'preflight-blocked write did not land');
   // Findings that depend on the server (reported, not asserted):
   const exists = async (n) => fs.stat(path.join(app.vault, n)).then(() => true, () => false);

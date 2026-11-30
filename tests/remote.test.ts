@@ -396,8 +396,9 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     for (const p of ['/ws/term?folder=', '/ws/./term?folder=', '/ws/%2e/term?folder=', '/ws/../ws/term?folder=', '/ws/%2e%2e/ws/term', '/WS/term', '/ws/term/', '/ws/other'])
       expect(await wsStatus(`ws://${lan}:${port}${p}`, cookie), p).toBe(403);
     expect(await wsStatus(`ws://${lan}:${port}/ws`, cookie)).toBe('open');
-    // from this computer the terminal handshake is not blocked by the remote module (it answers on its own terms)
-    expect(await wsStatus(`ws://127.0.0.1:${port}/ws/./term?folder=`)).not.toBe(401);
+    // from this computer only the window gets through (it shows the server's secret); then the terminal answers on its own terms
+    expect(await wsStatus(`ws://127.0.0.1:${port}/ws/./term?folder=`)).toBe(401);
+    expect(await wsStatus(`ws://127.0.0.1:${port}/ws/./term?folder=`, t.ctx.auth.windowCookie())).not.toBe(401);
   });
 
   it('a paired device cannot raise rights or widen what agents may do', async () => {

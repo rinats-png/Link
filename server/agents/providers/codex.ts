@@ -38,14 +38,20 @@ export function codexPermissionArgs(permission: PermissionMode): string[] {
   }
 }
 
-/** The command line for one turn (options of `exec` before `resume`; the prompt behind `--`). */
+/** "xhigh" exists in 0.172.0 but not for every model; "xhigh" and "max" stay "high". Nothing else reaches the `-c` value. */
+const CODEX_EFFORT: Partial<Record<string, string>> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' };
+
+/**
+ * The command line for one turn (options of `exec` before `resume`; the prompt behind `--`). Every value is bound
+ * to its option (`--model=<m>`), so one that starts with "-" is never an option of its own.
+ */
 export function codexArgs(turn: Pick<TurnInput, 'cwd' | 'prompt' | 'sessionId' | 'model' | 'effort' | 'permission' | 'addDirs' | 'attachments'>): string[] {
-  const args = ['exec', '--json', '--skip-git-repo-check', '-C', turn.cwd];
-  if (turn.model) args.push('-m', turn.model);
-  // "xhigh" exists in 0.172.0 but not for every model; "xhigh" and "max" stay "high".
-  if (turn.effort) args.push('-c', `model_reasoning_effort="${turn.effort === 'max' || turn.effort === 'xhigh' ? 'high' : turn.effort}"`);
+  const args = ['exec', '--json', '--skip-git-repo-check', `--cd=${turn.cwd}`];
+  if (turn.model) args.push(`--model=${turn.model}`);
+  const effort = CODEX_EFFORT[turn.effort ?? ''];
+  if (effort) args.push(`--config=model_reasoning_effort="${effort}"`);
   args.push(...codexPermissionArgs(turn.permission));
-  for (const d of turn.addDirs ?? []) args.push('--add-dir', d);
+  for (const d of turn.addDirs ?? []) args.push(`--add-dir=${d}`);
   // `--image=<path>` binds the value (a bare `-i` takes several values); `--` ends the options, so a prompt
   // or session id starting with "-" is never read as one. `resume` has its own `--image`.
   const images = (turn.attachments ?? []).filter((a) => a.kind === 'image' && path.isAbsolute(a.path)).map((a) => `--image=${a.path}`);

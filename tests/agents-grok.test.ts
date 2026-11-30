@@ -103,7 +103,7 @@ describe('grok adapter against a fake program printing the documented events', (
     expect(r.usage).toEqual([{ inputTokens: 7300, outputTokens: 1893, cacheReadTokens: 41000, costUsd: 0.0127, model: 'grok-4.6' }]);
     // First the id handed to the CLI with -s, then the one the CLI names itself.
     const { args } = await fake.argv();
-    expect(r.sessions).toEqual([args[args.indexOf('-s') + 1], 'vom-cli']);
+    expect(r.sessions).toEqual([args.find((a) => a.startsWith('--session-id='))!.slice('--session-id='.length), 'vom-cli']);
     expect(r.sessions[0]).toMatch(UUID);
   });
 
@@ -158,7 +158,7 @@ describe('grok command line (checked against `grok help` 1.0.92)', () => {
     expect(promptFile).toBe(prompt);
     expect(args.join(' ')).not.toContain('Zweite Zeile');
     const file = args[1];
-    expect(args).toEqual(['--prompt-file', file, '--verbatim', '--output-format', 'streaming-json', '--cwd', dir, '-m', 'grok-4.6', '--effort', 'xhigh', '--permission-mode', 'acceptEdits', '--sandbox', 'workspace', '-s', expect.stringMatching(UUID), '--add-dir', '/tmp/extra']);
+    expect(args).toEqual(['--prompt-file', file, '--verbatim', '--output-format', 'streaming-json', `--cwd=${dir}`, '--model=grok-4.6', '--effort=xhigh', '--permission-mode', 'acceptEdits', '--sandbox', 'workspace', expect.stringMatching(/^--session-id=[0-9a-f-]{36}$/), '--add-dir=/tmp/extra']);
     // The file with the prompt is gone when the turn is over.
     await until(async () => !(await fs.stat(file).catch(() => null)));
   });
@@ -167,9 +167,14 @@ describe('grok command line (checked against `grok help` 1.0.92)', () => {
     await fake.script({ stdout: done, exit: 0 });
     await turn({ sessionId: 'abc', addDirs: ['/tmp/extra'] });
     const { args } = await fake.argv();
-    expect(args.slice(-2)).toEqual(['-r', 'abc']);
-    expect(args).not.toContain('-s');
-    expect(args).not.toContain('--add-dir');
+    expect(args.at(-1)).toBe('--resume=abc');
+    expect(args.join(' ')).not.toMatch(/--session-id|--add-dir/);
+  });
+
+  it('N2: model, effort and session never become an option of their own', () => {
+    const first = grokArgs({ cwd: '/w', permission: 'ask', model: '--permission-mode=bypassPermissions', effort: '--sandbox=off' as never, addDirs: ['--yolo'] }, '/tmp/p.txt', 'id', 'linux');
+    expect(first).toEqual(['--prompt-file', '/tmp/p.txt', '--verbatim', '--output-format', 'streaming-json', '--cwd=/w', '--model=--permission-mode=bypassPermissions', '--permission-mode', 'plan', '--sandbox', 'read-only', '--session-id=id', '--add-dir=--yolo']);
+    expect(grokArgs({ cwd: '/w', permission: 'ask', sessionId: '--always-approve' }, '/tmp/p.txt', 'id', 'linux').at(-1)).toBe('--resume=--always-approve');
   });
 
   it('maps permissions onto mode and sandbox; everything allowed never without the sandbox', () => {

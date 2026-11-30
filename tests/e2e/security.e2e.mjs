@@ -57,7 +57,7 @@ await scenario('security', async ({ app, browser, step }) => {
   await open(page, 'Netz.html');
   const card = page.frameLocator('iframe.card-frame, iframe[title="Netz"]').first();
   await card.locator('#s').filter({ hasText: 'fertig:' }).waitFor({ timeout: 15000 });
-  const stored = await (await fetch(`${app.baseUrl}/api/cards/data?path=Netz.html`)).json();
+  const stored = await (await app.fetch('/api/cards/data?path=Netz.html')).json();
   assert.deepEqual(stored.data, { https: 'blockiert', local: 'blockiert', img: 'blockiert' });
 
   step('Beispielkarte lädt und speichert');
@@ -67,7 +67,7 @@ await scenario('security', async ({ app, browser, step }) => {
   await seed.locator('#status').filter({ hasText: /Gespeichert|Neu/ }).waitFor({ timeout: 15000 });
   await seed.locator('[aria-pressed]').first().click();
   await eventually(async () => {
-    const d = await (await fetch(`${app.baseUrl}/api/cards/data?path=${encodeURIComponent('Beispiel/Gewohnheiten.html')}`)).json();
+    const d = await (await app.fetch(`/api/cards/data?path=${encodeURIComponent('Beispiel/Gewohnheiten.html')}`)).json();
     return d.data !== null;
   }, 8000, 'seed card saved its data');
 
