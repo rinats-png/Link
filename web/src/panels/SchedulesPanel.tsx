@@ -137,7 +137,7 @@ export function SchedulesPanel({ title }: { title: string }) {
                       </span>
                     ) : null}
                   </div>
-                  <button className="icon-btn sm sched-del" aria-label="Zeitplan löschen" onClick={() => void remove(s)}>
+                  <button className="icon-btn sm sched-del" aria-label="Zeitplan löschen" title="Zeitplan löschen" onClick={() => void remove(s)}>
                     <X size={14} strokeWidth={1.75} />
                   </button>
                 </li>

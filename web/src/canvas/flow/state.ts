@@ -230,9 +230,18 @@ export function flowEdges(canvas: string, groupId: string): CanvasEdge[] {
 }
 
 /** Member chats without an incoming arrow from another member: where a start goes. */
+/** Same rule as the engine (server/flows/model.ts startNodes): chats without an incoming arrow; in a loop, arrows
+ *  with a word do not count; failing that, the leftmost chat. */
 export function startChats(nodes: CanvasNode[], edges: CanvasEdge[]): CanvasNode[] {
-  const fed = new Set(edges.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));
-  return nodes.filter((n) => n.type === 'file' && n.file.endsWith('.chat') && !fed.has(n.id));
+  const chats = nodes.filter((n) => n.type === 'file' && n.file.endsWith('.chat'));
+  const free = (list: CanvasEdge[]) => {
+    const fed = new Set(list.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));
+    return chats.filter((n) => !fed.has(n.id));
+  };
+  let starts = free(edges);
+  if (!starts.length) starts = free(edges.filter((e) => !e.when?.trim()));
+  if (!starts.length && chats.length) starts = [chats.reduce((a, b) => (b.x < a.x ? b : a))];
+  return starts;
 }
 
 export const isFlow = (n: CanvasNode | undefined): n is CanvasGroupNode & { flow: object } => n?.type === 'group' && !!n.flow;

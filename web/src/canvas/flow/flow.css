@@ -89,6 +89,11 @@
   font-size: var(--fs-sm);
   font-weight: 500;
 }
+.flow-pop-hint {
+  margin: calc(-1 * var(--s1)) 0 var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
 .flow-startfield textarea {
   min-height: 64px;
   resize: none;

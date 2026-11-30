@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronRight, File as FileIcon, Folder, FolderOpen, GitBranch, MessageSquare, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, File as FileIcon, Folder, FolderOpen, FolderSymlink, GitBranch, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import type { ProjectFileEntry } from '@shared/types';
 import { api } from '../lib/api';
 import { basename, dirname, displayName } from '../lib/paths';
 import { openMenu, toast } from '../ui/overlays';
 import { request } from '../views/actions';
+import { startProject } from '../app/starts';
 import { useFiles, type Tree } from './files-store';
 import type { Scope } from './scope';
 import { fileKey, useDock } from './store';
@@ -134,7 +135,11 @@ export function FilesPanel({ scope, visible }: { scope: Scope; visible: boolean 
     return (
       <div className="view-empty">
         <strong>Kein Arbeitsordner</strong>
-        <span>Verknüpfe einen Ordner mit einem Arbeitsordner, um seine Dateien hier zu sehen.</span>
+        <span>Ein Arbeitsordner ist ein Ordner auf deinem Rechner, etwa dein Code-Projekt. Verknüpfst du einen, siehst du seine Dateien hier und Agenten arbeiten darin.</span>
+        <button className="btn sm" onClick={startProject}>
+          <FolderSymlink size={14} aria-hidden />
+          Ordner verknüpfen …
+        </button>
       </div>
     );
   if (tree?.error && !tree.dirs[''])

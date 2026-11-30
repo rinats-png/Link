@@ -105,6 +105,12 @@ await scenario('connect', { demoSpeed: 6, env: { TESSERA_CODEX_PATH: fakeCodex }
   assert.equal(back.tries, 3);
   assert.equal((await readCanvas()).edges.length, 2, 'the arrow A → B is not doubled');
   await page.locator('.edge-label .edge-tag', { hasText: '3 Runden' }).waitFor();
+  // The round count belongs to the pair: the flow frame grew to take it in.
+  await eventually(async () => {
+    const l = await page.locator('.edge-label', { hasText: '3 Runden' }).boundingBox();
+    const g = await page.locator('.canvas-group.is-flow').first().boundingBox();
+    return l && g && l.y >= g.y && l.y + l.height <= g.y + g.height && l.x >= g.x && l.x + l.width <= g.x + g.width;
+  }, 3000, 'round count inside the flow frame');
   await toast.getByText('Verbunden: Ideen und Kritik antworten einander im Wechsel · 3 Runden').waitFor();
   await page.keyboard.press('Escape');
 

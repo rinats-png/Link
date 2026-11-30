@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
-import type { CanvasEdge, FlowLogEntry, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
+import type { CanvasEdge, FlowLogEntry, FlowStateInfo, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
 import { RESTART_ERROR } from '../agents/runtime';
 import { updateCardData } from '../cards';
 import type { ServerContext, TurnInfo } from '../context';
@@ -1058,11 +1058,11 @@ export class FlowEngine {
     return [...this.state(canvas, groupId).log].reverse().slice(0, LOG_PAGE);
   }
 
-  async status(canvas: string, groupId: string): Promise<{ runId?: string; state?: RunState; paused: boolean; running: boolean }> {
+  async status(canvas: string, groupId: string): Promise<FlowStateInfo> {
     await this.ready;
     const st = this.state(canvas, groupId);
     const run = this.current(st);
-    return { runId: run?.id, state: run?.state, paused: st.paused, running: !!run && !run.stopped && this.active(st, run.id) };
+    return { runId: run?.id, state: run?.state ?? 'idle', paused: st.paused, running: !!run && !run.stopped && this.active(st, run.id) };
   }
 
   decide(canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback', text?: string): Promise<void> {

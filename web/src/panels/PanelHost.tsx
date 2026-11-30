@@ -50,7 +50,7 @@ export function PanelHost() {
         {shown === 'usage' ? <UsagePanel title={TITLE.usage} /> : null}
         {shown === 'schedules' ? <SchedulesPanel title={TITLE.schedules} /> : null}
         {shown === 'skills' ? <SkillsPanel title={TITLE.skills} /> : null}
-        <button className="icon-btn panel-close" aria-label="Schließen" onClick={closePanel}>
+        <button className="icon-btn panel-close" aria-label="Schließen" title="Schließen" onClick={closePanel}>
           <X size={16} strokeWidth={1.75} />
         </button>
       </aside>

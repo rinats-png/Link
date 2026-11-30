@@ -38,21 +38,31 @@ const SUGGESTIONS = [
   { label: 'Prüfe meine noch nicht committeten Änderungen', text: 'Prüfe meine noch nicht committeten Änderungen.' },
   { label: 'Bau mir eine Karte, die …', text: 'Bau mir eine Karte, die ' },
 ];
+/** The demo agent reacts to the words frage, datei and karte: suggestions that show what it can do. */
+const DEMO_SUGGESTIONS = [
+  SUGGESTIONS[0]!,
+  { label: 'Stell mir eine Rückfrage', text: 'Stell mir eine Frage, bevor du anfängst.' },
+  { label: 'Leg eine Datei an', text: 'Leg eine Datei mit einer kurzen Notiz an.' },
+  { label: 'Bau mir eine Karte mit einem Zähler', text: 'Bau mir eine Karte mit einem Zähler.' },
+];
 
-function StartScreen({ path, workdir, model, provider }: { path: string; workdir: string; model: string; provider: string }) {
+function StartScreen({ path, workdir, model, provider, providerName }: { path: string; workdir: string; model: string; provider: string; providerName: string }) {
+  const demo = provider === 'demo';
   return (
     <div className="start">
       <div className="start-inner">
         <h2 className="start-title">Woran arbeiten wir in {workdir}?</h2>
         <div className="start-meta">
-          <span className="chip">
+          <span className="chip" title="Welche KI antwortet und mit welchem Modell. Wechseln: unten im Eingabefeld.">
             <span className="pdot" style={{ background: toneVar(provider) }} />
-            {model}
+            {providerName} · {model}
           </span>
-          <span className="chip">{workdir}</span>
+          <span className="chip" title="Der Ordner, in dem die KI liest und schreibt">
+            {workdir}
+          </span>
         </div>
         <div className="start-suggest">
-          {SUGGESTIONS.map((s) => (
+          {(demo ? DEMO_SUGGESTIONS : SUGGESTIONS).map((s) => (
             <button key={s.label} className="suggest" onClick={() => useChats.getState().fillComposer(path, s.text)}>
               {s.label}
             </button>
@@ -131,6 +141,7 @@ export function ChatView({ path, mode, active }: ViewProps) {
           <button
             className="icon-btn"
             aria-label="Mehr"
+            title="Mehr"
             onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), getEntryActions(path, mode === 'focus' ? 'focus' : 'tab'))}
           >
             <MoreHorizontal size={16} strokeWidth={1.75} />
@@ -139,7 +150,7 @@ export function ChatView({ path, mode, active }: ViewProps) {
       )}
       {chat.messages.length === 0 ? (
         <div className="thread-scroll">
-          <StartScreen path={path} workdir={workdir.name} model={modelName} provider={chat.provider} />
+          <StartScreen path={path} workdir={workdir.name} model={modelName} provider={chat.provider} providerName={prov?.name ?? chat.provider} />
         </div>
       ) : (
         <Thread path={path} chat={chat} status={status} note={note} />

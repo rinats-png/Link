@@ -46,7 +46,7 @@ export async function createEntry(folder: string, kind: EntryKind): Promise<stri
 
 /** Asks for a name, makes the folder at the vault top and offers to link a working folder. */
 export async function newProject(): Promise<void> {
-  const name = await promptDialog({ title: 'Neues Projekt', text: 'Ein Projekt ist ein Ordner, der mit einem Arbeitsordner auf deinem Rechner verknüpft ist.', placeholder: 'Name des Projekts', confirmLabel: 'Weiter' });
+  const name = await promptDialog({ title: 'Neues Projekt', text: 'Gib dem Projekt einen Namen. Danach wählst du den Ordner auf deinem Rechner (den Arbeitsordner), in dem seine Agenten arbeiten.', placeholder: 'Name des Projekts', confirmLabel: 'Weiter' });
   if (!name) return;
   try {
     const entry = await useVault.getState().create('', 'folder', name);

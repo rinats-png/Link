@@ -228,6 +228,9 @@ kbd {
   color: var(--text-2);
   font-weight: 500;
 }
+.view-empty > .btn {
+  justify-self: center;
+}
 .view-empty,
 .view-empty strong {
   text-wrap: balance;

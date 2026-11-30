@@ -9,6 +9,9 @@ import { useChats } from '../../store/chats';
 import { useSettings } from '../../store/settings';
 import { useTabs } from '../../store/tabs';
 import { useVault } from '../../store/vault';
+import { markStep } from '../../store/firstSteps';
+import { readiness, READINESS_LABEL } from '../../lib/providers';
+import { request } from '../actions';
 import { useAttachments, type Att } from './attachments';
 import { Tile } from './Tile';
 import {
@@ -55,10 +58,11 @@ function loadSkills(): Promise<Skill[]> {
 /** Providers list "default" and "auto" themselves; the menu has its own entries for those. */
 const realModels = (p?: ProviderInfo) => (p?.models ?? []).filter((m) => m.id !== 'default' && m.id !== 'auto');
 
+/** Which KI answers, and with which model: "Demo · Schnell". */
 function modelLabel(chat: ChatFile, prov?: ProviderInfo): string {
-  if (chat.model === 'auto') return 'Auto';
   const id = chat.model || prov?.defaultModel;
-  return prov?.models.find((m) => m.id === id)?.label ?? id ?? 'Standard';
+  const model = chat.model === 'auto' ? 'Auto' : (prov?.models.find((m) => m.id === id)?.label ?? id ?? 'Standard');
+  return `${prov?.name ?? chat.provider} · ${model}`;
 }
 
 function setMeta(path: string, patch: Parameters<ReturnType<typeof useChats.getState>['setMeta']>[1]) {
@@ -117,10 +121,10 @@ function modelMenu(path: string, chat: ChatFile, providers: ProviderInfo[]): Men
         label: p.name,
         checked: p.id === chat.provider,
         disabled: !p.available,
-        hint: p.available ? undefined : (p.hint ?? 'nicht verfügbar'),
+        hint: p.available ? undefined : READINESS_LABEL[readiness(p)],
         onSelect: () => p.id !== chat.provider && setMeta(path, { provider: p.id, model: '' }),
       }),
-    ),
+    ).concat(['sep', { label: 'KIs einrichten …', onSelect: () => void request('open-settings', { section: 'providers' }) }]),
   });
   return items;
 }
@@ -244,6 +248,7 @@ export function Composer({
       setSending(true);
       try {
         await useChats.getState().send(path, message);
+        markStep('chat');
         return true;
       } catch {
         return false; // the store shows the error
@@ -453,7 +458,7 @@ export function Composer({
             <li key={q.id}>
               <span className="queue-tag">Eingereiht</span>
               <span className="queue-text">{q.text}</span>
-              <button className="icon-btn sm" aria-label="Aus der Warteschlange nehmen" onClick={() => void useChats.getState().removeQueued(path, q.id).catch((e: Error) => toast(e.message))}>
+              <button className="icon-btn sm" aria-label="Aus der Warteschlange nehmen" title="Aus der Warteschlange nehmen" onClick={() => void useChats.getState().removeQueued(path, q.id).catch((e: Error) => toast(e.message))}>
                 <X size={13} strokeWidth={1.75} />
               </button>
             </li>
@@ -485,7 +490,7 @@ export function Composer({
             {skills.map((s) => (
               <span key={s.name} className="chip skill-chip">
                 /{s.name}
-                <button aria-label="Entfernen" onClick={() => setSkills((l) => l.filter((x) => x !== s))}>
+                <button aria-label="Entfernen" title="Entfernen" onClick={() => setSkills((l) => l.filter((x) => x !== s))}>
                   <X size={11} strokeWidth={2} />
                 </button>
               </span>
@@ -501,7 +506,7 @@ export function Composer({
           rows={1}
           value={text}
           aria-label="Nachricht"
-          placeholder={busy ? 'Nachricht einreihen …' : 'Nachricht schreiben …'}
+          placeholder={busy ? 'Nachricht einreihen …' : 'Nachricht schreiben … Enter sendet'}
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart);
@@ -516,6 +521,7 @@ export function Composer({
             className="chat-model"
             data-chat-model={path}
             aria-label="Modell und Rechte"
+            title="KI, Modell und Rechte wählen"
             onClick={(e) => menuAt(e.currentTarget, modelMenu(path, chat, providers))}
           >
             <span className="pdot" style={{ background: toneVar(chat.provider) }} />
@@ -541,7 +547,7 @@ export function Composer({
               <Square size={13} strokeWidth={0} fill="currentColor" />
             </button>
           ) : mode === 'queue' ? (
-            <button className="send queue-btn" aria-label="Einreihen" disabled={sending || uploading} onClick={() => void submit()}>
+            <button className="send queue-btn" aria-label="Einreihen" title="Einreihen" disabled={sending || uploading} onClick={() => void submit()}>
               <ListPlus size={14} strokeWidth={1.75} />
               <span>Einreihen</span>
             </button>

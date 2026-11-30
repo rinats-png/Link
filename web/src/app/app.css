@@ -442,6 +442,34 @@
     background: var(--surface-3);
   }
 }
+.first-steps .foot-head {
+  padding-right: 0;
+}
+@media (hover: hover) {
+  .first-steps .foot-head:hover {
+    background: none;
+    color: var(--text-2);
+  }
+}
+.first-count {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.first-step {
+  grid-template-columns: 13px minmax(0, 1fr);
+}
+.first-step svg {
+  color: var(--text-3);
+}
+.first-step .foot-name {
+  font-weight: 400;
+}
+.first-step.is-done svg {
+  color: var(--ok);
+}
+.first-step.is-done .foot-name {
+  color: var(--text-3);
+}
 .foot-empty {
   padding: var(--s1) var(--s2) var(--s2);
   color: var(--text-3);
@@ -760,12 +788,102 @@
   color: var(--text-2);
   line-height: 1.6;
 }
-.start-actions {
+.start-view {
+  align-content: safe center;
+  overflow-y: auto;
+}
+.start-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+  width: min(640px, 100%);
+  margin-top: var(--s2);
+}
+.start-tile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  gap: var(--s1) var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  color: var(--text-2);
+  text-align: left;
+  line-height: 1.5;
+  transition: transform var(--t-press) var(--ease-out);
+}
+.start-tile svg {
+  grid-row: span 2;
+  margin-top: 2px;
+  color: var(--accent-2);
+}
+.start-tile strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.start-tile span {
+  font-size: var(--fs-sm);
+}
+.start-tile:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .start-tile:hover {
+    border-color: var(--accent-line);
+  }
+}
+@media (max-width: 900px) {
+  .start-tiles {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(460px, 100%);
+  }
+}
+.start-kis {
+  display: grid;
+  gap: var(--s2);
+  width: min(640px, 100%);
+  text-align: left;
+}
+.start-kis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.start-kis ul {
+  display: grid;
+  gap: var(--s1);
+}
+.start-view .start-kis-note {
+  max-width: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.start-ki {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
-  margin-top: var(--s2);
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  font-size: var(--fs-sm);
+}
+.start-ki .pdot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.start-ki strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.start-ki-default {
+  color: var(--text-3);
+}
+.start-ki-step {
+  flex: 1 1 260px;
+  color: var(--text-3);
+}
+.ki-chip {
+  height: 20px;
+  font-size: var(--fs-xs);
 }
 .start-hint {
   color: var(--text-3);

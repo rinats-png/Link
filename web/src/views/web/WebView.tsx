@@ -106,13 +106,13 @@ export function WebView({ path, mode, active }: ViewProps) {
     <div className={`web-view mode-${mode}`}>
       {showBar ? (
         <div className="web-bar">
-          <button className="icon-btn" aria-label="Zurück" disabled={stack.at <= 0} onClick={() => go(-1)}>
+          <button className="icon-btn" aria-label="Zurück" title="Zurück" disabled={stack.at <= 0} onClick={() => go(-1)}>
             <ArrowLeft size={14} strokeWidth={1.75} />
           </button>
-          <button className="icon-btn" aria-label="Vor" disabled={stack.at >= stack.items.length - 1} onClick={() => go(1)}>
+          <button className="icon-btn" aria-label="Vor" title="Vor" disabled={stack.at >= stack.items.length - 1} onClick={() => go(1)}>
             <ArrowRight size={14} strokeWidth={1.75} />
           </button>
-          <button className="icon-btn" aria-label="Neu laden" onClick={reload}>
+          <button className="icon-btn" aria-label="Neu laden" title="Neu laden" onClick={reload}>
             <RotateCw size={14} strokeWidth={1.75} />
           </button>
           <input
@@ -135,6 +135,7 @@ export function WebView({ path, mode, active }: ViewProps) {
           <button
             className="icon-btn"
             aria-label="Im Browser öffnen"
+            title="Im Browser öffnen"
             disabled={!url}
             onClick={() => openExternal(url)}
           >
@@ -152,6 +153,7 @@ export function WebView({ path, mode, active }: ViewProps) {
           <button
             className="icon-btn sm"
             aria-label="Hinweis ausblenden"
+            title="Hinweis ausblenden"
             onClick={() => {
               setHintOff(true);
               try {

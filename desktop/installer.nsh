@@ -1,6 +1,6 @@
 ; Additions to electron-builder's assisted NSIS installer (desktop/electron-builder.yml → nsis.include).
-; A page with an optional desktop shortcut (fresh installs only; on updates electron-builder keeps whatever the
-; user did with the old shortcut). The start menu entry is always created.
+; A page with an optional desktop shortcut; a shortcut the user deleted stays deleted when a newer version is
+; installed over the old one (customInit). The start menu entry is always created.
 ; Neither installer nor uninstaller touches the vault (Documents\Aether Vault) or the app data (%APPDATA%\Aether).
 
 !ifndef BUILD_UNINSTALLER
@@ -39,6 +39,16 @@
     FunctionEnd
 
     Page custom AetherShortcutPage AetherShortcutPageLeave
+  !macroend
+
+  ; A newer version run by hand (assistant or /S) is no auto-update, so electron-builder would recreate the desktop
+  ; shortcut. Already installed and the user removed it: keep it removed (and untick the box on the page).
+  !macro customInit
+    ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${if} $0 != ""
+    ${andIfNot} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
+      StrCpy $AetherDesktopShortcut "0"
+    ${endif}
   !macroend
 
   !macro customInstall

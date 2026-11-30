@@ -117,7 +117,7 @@ function FileList() {
               ) : null}
               {f.added || f.removed ? <Stat added={f.added} removed={f.removed} /> : null}
             </button>
-            <button className="icon-btn sm dv-file-more" aria-label="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(f))}>
+            <button className="icon-btn sm dv-file-more" aria-label="Datei-Menü" title="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(f))}>
               <Ellipsis size={14} strokeWidth={1.75} />
             </button>
           </li>
@@ -185,10 +185,10 @@ function CommentNote({ c }: { c: DraftComment }) {
       <MessageSquare size={13} strokeWidth={1.75} className="dv-note-icon" />
       <p>{c.text}</p>
       <span className="dv-note-actions">
-        <button className="icon-btn sm" aria-label="Anmerkung bearbeiten" onClick={() => diffActions.editComment(c.id)}>
+        <button className="icon-btn sm" aria-label="Anmerkung bearbeiten" title="Anmerkung bearbeiten" onClick={() => diffActions.editComment(c.id)}>
           <Pencil size={13} strokeWidth={1.75} />
         </button>
-        <button className="icon-btn sm" aria-label="Anmerkung löschen" onClick={() => diffActions.removeComment(c.id)}>
+        <button className="icon-btn sm" aria-label="Anmerkung löschen" title="Anmerkung löschen" onClick={() => diffActions.removeComment(c.id)}>
           <Trash2 size={13} strokeWidth={1.75} />
         </button>
       </span>
@@ -321,7 +321,7 @@ function FileView() {
         {undone ? <span className="chip">zurückgesetzt</span> : null}
         <span className="dv-grow" />
         {file.added || file.removed ? <Stat added={file.added} removed={file.removed} /> : null}
-        <button className="icon-btn" aria-label="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(file))}>
+        <button className="icon-btn" aria-label="Datei-Menü" title="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(file))}>
           <Ellipsis size={15} strokeWidth={1.75} />
         </button>
       </header>
@@ -448,7 +448,7 @@ export function DiffPanel() {
               </button>
             )
           ) : null}
-          <button className="icon-btn" aria-label="Schließen (Esc)" onClick={() => diffActions.close()}>
+          <button className="icon-btn" aria-label="Schließen (Esc)" title="Schließen (Esc)" onClick={() => diffActions.close()}>
             <X size={16} strokeWidth={1.75} />
           </button>
         </header>
@@ -463,7 +463,10 @@ export function DiffPanel() {
         ) : data.files.length === 0 ? (
           <div className="view-empty">
             <strong>Keine Änderungen</strong>
-            <span>{scope === 'turn' ? 'Dieser Zug hat im Arbeitsordner nichts verändert.' : 'Dieser Chat hat im Arbeitsordner bisher nichts verändert.'}</span>
+            <span>{scope === 'turn' ? 'Diese Antwort hat im Arbeitsordner nichts verändert.' : 'Dieser Chat hat im Arbeitsordner bisher nichts verändert.'}</span>
+            <button className="btn sm" onClick={() => diffActions.close()}>
+              Zurück zum Chat
+            </button>
           </div>
         ) : (
           <div className="dv-body">

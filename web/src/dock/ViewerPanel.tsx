@@ -253,7 +253,7 @@ export function ViewerPanel({ visible }: { visible: boolean }) {
               <button className="dock-filetab-name" aria-pressed={k === active} onClick={() => setActive(k)} onAuxClick={(e) => e.button === 1 && close(k)}>
                 {basename(f.path)}
               </button>
-              <button className="icon-btn sm" aria-label={`${basename(f.path)} schließen`} onClick={() => close(k)}>
+              <button className="icon-btn sm" aria-label={`${basename(f.path)} schließen`} title={`${basename(f.path)} schließen`} onClick={() => close(k)}>
                 <X size={12} strokeWidth={1.75} />
               </button>
             </div>

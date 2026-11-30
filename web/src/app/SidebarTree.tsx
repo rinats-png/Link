@@ -106,7 +106,7 @@ const TreeRow = memo(function TreeRow({ entry, depth, open, active, selected, fo
       {status && !renaming && <span className="dot" data-status={status} title={status === 'working' ? 'Arbeitet' : 'Wartet auf dich'} />}
       {SHOW_KIND.has(entry.kind) && !renaming && <span className="tree-kind">{KIND_LABEL[entry.kind]}</span>}
       {!renaming && (
-        <button className="icon-btn sm tree-more" aria-label="Mehr" tabIndex={-1} onClick={(e) => h.current.more(entry, e)} onDoubleClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn sm tree-more" aria-label="Mehr" title="Mehr" tabIndex={-1} onClick={(e) => h.current.more(entry, e)} onDoubleClick={(e) => e.stopPropagation()}>
           <MoreHorizontal size={14} />
         </button>
       )}

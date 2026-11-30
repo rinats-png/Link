@@ -29,6 +29,7 @@ import { api } from '../lib/api';
 import { formatShortcut, isMac } from '../lib/commands';
 import { useTabs } from '../store/tabs';
 import { useChats } from '../store/chats';
+import { markStep } from '../store/firstSteps';
 import { kindOfPath } from '../lib/paths';
 import { openMenu, promptDialog, toast, type MenuItem } from '../ui/overlays';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
@@ -985,6 +986,21 @@ function Board({ path, active }: { path: string; active: boolean }) {
 
   const dot = 20 * view.zoom < 9 ? 40 * view.zoom : 20 * view.zoom;
   const empty = doc && doc.nodes.length === 0;
+  const twoChats = chatFiles.length >= 2;
+  useEffect(() => {
+    if (twoChats) markStep('canvas');
+  }, [twoChats]);
+  const middle = () => ({ x: (size.width / 2 - view.x) / view.zoom, y: (size.height / 2 - view.y) / view.zoom });
+  const pingPong = () => {
+    const at = middle();
+    void api.flows
+      .fromTemplate(path, 'ping-pong', Math.round(at.x - 500), Math.round(at.y - 300))
+      .then(({ groupId }) => {
+        canvas.select([groupId]);
+        markStep('connect');
+      })
+      .catch((err: Error) => toast(`Anlegen ging nicht: ${err.message}`));
+  };
 
   return (
     <BoardContext.Provider value={board}>
@@ -1035,9 +1051,19 @@ function Board({ path, active }: { path: string; active: boolean }) {
         {!doc && !error && <div className="view-empty">Lädt …</div>}
         {empty && (
           <div className="view-empty canvas-empty">
-            <strong>Leere Canvas</strong>
-            <span>Doppelklick für einen Chat · Rechtsklick für mehr</span>
-            <span>Scrollen schwenkt, {isMac ? '⌘' : 'Strg'}+Scroll zoomt</span>
+            <strong>Eine leere Canvas</strong>
+            <span>Eine freie Fläche: Leg Chats nebeneinander und verbinde sie, damit sie sich Antworten weiterreichen.</span>
+            <span className="canvas-empty-actions">
+              <button className="btn primary" onClick={() => void createAt(canvas, 'chat', middle())}>
+                {icon(MessageSquarePlus)}
+                Chat hinzufügen
+              </button>
+              <button className="btn" onClick={pingPong}>
+                {icon(ArrowLeftRight)}
+                Zwei Agenten im Wechsel
+              </button>
+            </span>
+            <span>Doppelklick für einen Chat · Rechtsklick für mehr · Scrollen schwenkt, {isMac ? '⌘' : 'Strg'}+Scroll zoomt</span>
           </div>
         )}
         <SelectionToolbar />

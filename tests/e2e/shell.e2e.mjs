@@ -69,7 +69,7 @@ await scenario('shell', async ({ app, browser, step }) => {
   step('Start view without tabs');
   // ── Start view without tabs ──
   await page.locator('.start-view').waitFor();
-  await page.getByRole('button', { name: 'Projekt anlegen' }).waitFor();
+  await page.locator('.start-view').getByRole('button', { name: 'Eigenen Ordner verknüpfen' }).waitFor();
 
   step('Braucht dich / Weiter');
   // ── Braucht dich / Weiter ──

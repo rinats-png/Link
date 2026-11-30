@@ -79,7 +79,7 @@ export function Sidebar() {
           }}
         />
         {query && (
-          <button className="icon-btn sm" aria-label="Filter leeren" onClick={() => setQuery('')}>
+          <button className="icon-btn sm" aria-label="Filter leeren" title="Filter leeren" onClick={() => setQuery('')}>
             <X size={13} />
           </button>
         )}

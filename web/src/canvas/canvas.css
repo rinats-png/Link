@@ -560,6 +560,14 @@
   transform: translate(-50%, -100%);
   /* No entry fade: it appears with every selection change (also by keyboard). */
 }
+.canvas-toolbar .tb-text {
+  display: inline-flex;
+  gap: var(--s1);
+  width: auto;
+  padding: 0 var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
 .canvas-toolbar.below {
   transform: translate(-50%, 0);
 }
@@ -693,6 +701,19 @@
 }
 .canvas-empty strong {
   font-size: var(--fs-lg);
+}
+.canvas-empty span {
+  max-width: 460px;
+  justify-self: center;
+}
+.canvas-empty .canvas-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s2);
+  max-width: none;
+  margin: var(--s2) 0;
+  pointer-events: auto;
 }
 .canvas-error {
   position: absolute;

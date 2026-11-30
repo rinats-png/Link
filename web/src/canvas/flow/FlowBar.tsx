@@ -97,6 +97,14 @@ export function FlowBar({ canvas, group, nodes, edges }: GroupBarProps) {
     return () => clearInterval(t);
   }, [live.state]);
 
+  // Asked from elsewhere (a start tile) to open the start field.
+  const startWanted = useFlowUi((s) => s.start?.canvas === canvas && s.start.groupId === group.id);
+  useEffect(() => {
+    if (!startWanted) return;
+    useFlowUi.setState({ start: null });
+    setOpen('start');
+  }, [startWanted]);
+
   // Nothing waits any more: the popover has nothing to show.
   useEffect(() => {
     if (open === 'waiting' && live.waiting.length === 0) setOpen(null);
@@ -192,6 +200,7 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
         <label className="flow-pop-title" htmlFor={`flow-start-${group.id}`}>
           Womit soll der Flow starten?
         </label>
+        <p className="flow-pop-hint">Ein Flow reicht Antworten entlang der Pfeile von Chat zu Chat weiter. Gib hier die Aufgabe.</p>
         <textarea
           id={`flow-start-${group.id}`}
           className="input"

@@ -149,8 +149,9 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
       ) : (
         <>
           {files.length > 0 && (
-            <button className="icon-btn" aria-label="Fokus" title="Fokus" onClick={() => void openFocus(canvas, ids)}>
+            <button className="icon-btn tb-text" aria-label="Fokus" title="Fokus: die gewählten Elemente bildschirmfüllend nebeneinander" onClick={() => void openFocus(canvas, ids)}>
               <Columns3 {...I} />
+              <span>Fokus</span>
             </button>
           )}
           <button className="icon-btn" aria-label="Rahmen (Strg+G)" title="Rahmen (Strg+G)" onClick={() => groupSelection(canvas)}>
@@ -179,13 +180,14 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
             <>
               <span className="toolbar-sep" />
               <button
-                className="icon-btn"
+                className="icon-btn tb-text"
                 aria-label="Verbinden"
                 aria-haspopup="menu"
-                title="Verbinden"
+                title="Verbinden: Antworten gehen von einem Chat zum anderen weiter"
                 onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), connectMenuItems(canvas, ids))}
               >
                 <Link2 {...I} />
+                <span>Verbinden</span>
               </button>
               <button className="icon-btn" aria-label="An alle senden" title="An alle senden" onClick={() => setBroadcast('')}>
                 <Megaphone {...I} />
@@ -347,7 +349,7 @@ export function SearchBox({ onClose, onJump }: { onClose(): void; onJump(id: str
         }}
       />
       {q.trim() && <span className="cs-count">{hits.length ? `${at < 0 ? '–' : at + 1}/${hits.length}` : 'keine'}</span>}
-      <button className="icon-btn sm" aria-label="Suche schließen" onClick={onClose}>
+      <button className="icon-btn sm" aria-label="Suche schließen" title="Suche schließen" onClick={onClose}>
         <X size={14} strokeWidth={1.75} />
       </button>
     </div>

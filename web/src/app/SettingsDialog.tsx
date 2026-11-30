@@ -8,6 +8,8 @@ import { toast } from '../ui/overlays';
 import { RemoteSettings } from '../remote/RemoteSettings';
 import { closeSettings, useShell, type SettingsSection } from './shell';
 import { useModal } from '../ui/useModal';
+import { readiness, READINESS_LABEL } from '../lib/providers';
+import { ReadyChip, StepText, useProviders as useKiProviders } from './KiStatus';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'look', label: 'Aussehen', icon: <PaletteIcon size={15} /> },
@@ -69,7 +71,7 @@ function Inner({ initial }: { initial: SettingsSection }) {
           ))}
         </nav>
         <div className="settings-body">
-          <button className="icon-btn settings-close" aria-label="Schließen" onClick={closeSettings}>
+          <button className="icon-btn settings-close" aria-label="Schließen" title="Schließen" onClick={closeSettings}>
             <X size={15} />
           </button>
           {section === 'look' && <LookSection />}
@@ -216,11 +218,15 @@ function ChatsSection() {
           {providers.map((p) => (
             <option key={p.id} value={p.id} disabled={!p.available && p.id !== settings.defaultProvider}>
               {p.name}
-              {p.available ? '' : ' (nicht verfügbar)'}
+              {p.available ? '' : ` (${READINESS_LABEL[readiness(p)]})`}
             </option>
           ))}
         </select>
-        {provider && !provider.available && <span className="hint warn">{provider.hint ?? `${provider.name} wurde auf diesem Rechner nicht gefunden.`}</span>}
+        {provider && !provider.available && (
+          <span className="hint warn">
+            {provider.name} ist {READINESS_LABEL[readiness(provider)]}: <StepText provider={provider} />
+          </span>
+        )}
         {providers.length === 0 && <span className="hint">Der Server meldet noch keine KI.</span>}
       </div>
 
@@ -359,18 +365,7 @@ function RoutingSection() {
 // ───────────── KIs ─────────────
 
 function ProvidersSection() {
-  const providers = useProviders();
-  const [busy, setBusy] = useState(false);
-  const check = async () => {
-    setBusy(true);
-    try {
-      await useChats.getState().loadProviders(true);
-    } catch (err) {
-      toast(`Prüfen fehlgeschlagen: ${(err as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { providers, recheck: check, busy } = useKiProviders();
   return (
     <>
       <Head title="KIs" text="Tessera startet die Programme der KIs auf diesem Rechner. Hier siehst du, welche es gefunden hat." />
@@ -383,9 +378,11 @@ function ProvidersSection() {
               <span className="provider-dot" style={{ background: `var(--tone-${['claude', 'codex', 'demo'].includes(p.id) ? p.id : 'other'})` }} aria-hidden />
               <span className="provider-main">
                 <strong>{p.name}</strong>
-                <span>{p.available ? `${p.models.length} ${p.models.length === 1 ? 'Modell' : 'Modelle'}` : (p.hint ?? 'Nicht gefunden')}</span>
+                <span>
+                  <StepText provider={p} />
+                </span>
               </span>
-              <span className={`chip${p.available ? '' : ' muted-chip'}`}>{p.available ? 'verfügbar' : 'nicht gefunden'}</span>
+              <ReadyChip provider={p} />
             </li>
           ))}
         </ul>

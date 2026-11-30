@@ -145,13 +145,13 @@ export function CardView({ path, mode, active }: ViewProps) {
       {bar ? (
         <div className="card-bar">
           <span className="card-title">{title}</span>
-          <button className="icon-btn" aria-label="Neu laden" onClick={reload}>
+          <button className="icon-btn" aria-label="Neu laden" title="Neu laden" onClick={reload}>
             <RotateCw size={14} strokeWidth={1.75} />
           </button>
-          <button className="icon-btn" aria-label="Quelltext" aria-pressed={source} onClick={() => setSource((s) => !s)}>
+          <button className="icon-btn" aria-label="Quelltext" title="Quelltext" aria-pressed={source} onClick={() => setSource((s) => !s)}>
             <Code2 size={14} strokeWidth={1.75} />
           </button>
-          <button className="icon-btn" aria-label="In neuem Tab öffnen" onClick={() => window.open(api.vault.rawUrl(path), '_blank', 'noopener')}>
+          <button className="icon-btn" aria-label="In neuem Tab öffnen" title="In neuem Tab öffnen" onClick={() => window.open(api.vault.rawUrl(path), '_blank', 'noopener')}>
             <ExternalLink size={14} strokeWidth={1.75} />
           </button>
         </div>

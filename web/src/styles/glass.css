@@ -33,6 +33,7 @@
 :root .focus-tile,
 :root .wall-tile,
 :root .composer,
+:root .start-tile,
 :root .chat-view .bubble {
   background: var(--glass-2-bg);
   -webkit-backdrop-filter: var(--glass-blur-2);

@@ -168,6 +168,12 @@ describe('flow model', () => {
 });
 
 describe('flow engine', () => {
+  it('reports "idle" before the first run, as the contract says', async () => {
+    const d = await folder();
+    const c = await board(d, { a: await chat(d, 'A') }, []);
+    expect(await state(c)).toEqual({ state: 'idle', paused: false, running: false });
+  });
+
   it('finds start chats and carries answers to a chat, a note and a card', async () => {
     const d = await folder();
     const a = await chat(d, 'A');

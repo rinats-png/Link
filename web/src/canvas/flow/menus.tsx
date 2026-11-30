@@ -10,8 +10,9 @@ import { kindOfPath } from '../../lib/paths';
 
 const icon = (C: LucideIcon) => <C size={14} strokeWidth={1.75} />;
 
-/** Which flow shows its log panel (one at a time). */
-export const useFlowUi = create<{ log: { canvas: string; groupId: string } | null }>(() => ({ log: null }));
+type FlowRef = { canvas: string; groupId: string };
+/** Which flow shows its log panel (one at a time); `start`: a flow whose start field should open once it is on screen. */
+export const useFlowUi = create<{ log: FlowRef | null; start?: FlowRef | null }>(() => ({ log: null }));
 
 // ───────────── frame menu ─────────────
 

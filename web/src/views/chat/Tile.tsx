@@ -12,7 +12,7 @@ export function Tile({ path, name, busy, onRemove }: { path?: string; name?: str
       {img ? <img src={api.vault.rawUrl(path)} alt="" loading="lazy" /> : busy ? <Loader size={13} strokeWidth={1.75} className="spin" /> : <Paperclip size={13} strokeWidth={1.75} />}
       <span className="tile-name">{label}</span>
       {onRemove ? (
-        <button className="tile-x" aria-label="Entfernen" onClick={onRemove}>
+        <button className="tile-x" aria-label="Entfernen" title="Entfernen" onClick={onRemove}>
           <X size={11} strokeWidth={2} />
         </button>
       ) : null}

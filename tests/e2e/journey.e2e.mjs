@@ -17,6 +17,12 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   let app = app0;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  // The tree fills up during the journey; the "Erste Schritte" list would take the empty area the test right-clicks.
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('tessera.firstSteps', JSON.stringify({ done: [], hidden: true }));
+    } catch {} // sandboxed card frames have no storage
+  });
   const snap = (name) => shot(page, `journey-${name}`);
   const readBoard = () => app.readJson(BOARD);
   const known = new Set(['Beispiel/Erster Chat.chat', 'Beispiel/Zweiter Chat.chat']);

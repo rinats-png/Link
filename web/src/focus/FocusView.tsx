@@ -293,7 +293,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
       <div className="view-empty focus-empty">
         <Columns3 size={20} strokeWidth={1.5} aria-hidden />
         <strong>Dieser Fokus ist leer</strong>
-        <span>Zieh Chats, Notizen oder Karten aus der Seitenleiste hierher.</span>
+        <span>Ein Fokus zeigt mehrere Chats bildschirmfüllend nebeneinander. Zieh Chats, Notizen oder Karten aus der Seitenleiste hierher.</span>
         <button className="btn" onClick={() => void newChat()}>
           <MessageSquarePlus {...ic} />
           Neuer Chat

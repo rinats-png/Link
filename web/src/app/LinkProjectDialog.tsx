@@ -6,6 +6,7 @@ import { displayName } from '../lib/paths';
 import { toast } from '../ui/overlays';
 import { closeLinkDialog, useShell } from './shell';
 import { useModal } from '../ui/useModal';
+import { markStep } from '../store/firstSteps';
 
 /** Picks the working folder of a vault folder: path line, subfolder list, "up", "take this one". */
 export function LinkProjectDialog() {
@@ -56,6 +57,7 @@ function Inner({ folder }: { folder: string }) {
       await api.projects.set({ folder, workdir: dir });
       await useVault.getState().refresh();
       closeLinkDialog();
+      markStep('project');
       toast(`„${displayName(folder) || 'Vault'}“ ist mit ${dir} verknüpft`);
     } catch (err) {
       setError((err as Error).message);

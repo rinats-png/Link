@@ -3,8 +3,9 @@ import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, CanvasSide } 
 import { displayName, kindOfPath } from '../../lib/paths';
 import { toast, type MenuItem } from '../../ui/overlays';
 import { registerConnectHandler, type CanvasStore } from '../api';
-import { bounds, center, contains, rectOf, sideToward, type Rect } from '../geometry';
+import { bounds, center, contains, edgeEnds, edgePath, rectOf, sideToward, type Rect } from '../geometry';
 import { newId } from '../store';
+import { markStep } from '../../store/firstSteps';
 
 /**
  * Connecting agents by hand: an arrow from a chat to a chat, note or card is a connection. When one of its ends
@@ -43,6 +44,16 @@ function nextName(doc: CanvasFile): string {
   return `Verbindung ${i}`;
 }
 
+/** Where the round count of a pair's arrow back sits (its curve can dip far below the chats). */
+function roundsRect(doc: CanvasFile, e: CanvasEdge): Rect | null {
+  const a = doc.nodes.find((n) => n.id === e.fromNode);
+  const b = doc.nodes.find((n) => n.id === e.toNode);
+  if (e.tries === undefined || !a || !b) return null;
+  const ends = edgeEnds(e, rectOf(a), rectOf(b));
+  const { mid } = edgePath(ends.a, ends.aSide, ends.b, ends.bSide);
+  return { x: mid.x - 50, y: mid.y - 14, width: 100, height: 28 };
+}
+
 const pad = (r: Rect): Rect => ({ x: Math.round(r.x - PAD), y: Math.round(r.y - PAD), width: Math.round(r.width + PAD * 2), height: Math.round(r.height + PAD * 2) });
 
 export interface Connected {
@@ -76,6 +87,8 @@ export function connectEdges(store: CanvasStore, wanted: CanvasEdge[]): Connecte
     .map((id) => doc.nodes.find((n) => n.id === id))
     .filter((n): n is CanvasNode => !!n);
   const loose = ends.filter((n) => !flowOf(doc, n));
+  // The flow frame also takes in the round count of a pair, so it is seen as part of it.
+  const labels = edges.map((e) => roundsRect(doc, e)).filter((r): r is Rect => !!r);
   if (loose.length) {
     const existing = ends.map((n) => flowOf(doc, n)).find((g): g is CanvasGroupNode => !!g);
     // Everything joined to the ends by arrows that is not in another flow.
@@ -95,13 +108,17 @@ export function connectEdges(store: CanvasStore, wanted: CanvasEdge[]): Connecte
       }
     }
     const rects = [...seen].map((id) => rectOf(doc.nodes.find((n) => n.id === id)!));
-    const around = pad(bounds(rects)!);
+    const around = pad(bounds([...rects, ...labels])!);
     if (existing) {
       const grown = bounds([rectOf(existing), around])!;
       flow = { group: existing, created: false, rect: grown };
     } else {
       flow = { group: { id: newId(), type: 'group', label: nextName(doc), ...around, flow: { freshRuns: false } }, created: true, rect: around };
     }
+  } else if (labels.length) {
+    const own = ends.map((n) => flowOf(doc, n)).find((g): g is CanvasGroupNode => !!g);
+    const grown = own && bounds([rectOf(own), pad(bounds(labels)!)])!;
+    if (own && grown && (grown.width !== own.width || grown.height !== own.height)) flow = { group: own, created: false, rect: grown };
   }
 
   store.mutate((d) => {
@@ -135,7 +152,8 @@ function undoAction(store: CanvasStore, done: Connected, before: CanvasFile) {
 }
 
 function say(store: CanvasStore, done: Connected, before: CanvasFile, text: string) {
-  toast(text, { action: { label: 'Rückgängig', onSelect: undoAction(store, done, before) } });
+  markStep('connect');
+  toast(`${text}. Schreib einem der Chats, dann geht es los.`, { action: { label: 'Rückgängig', onSelect: undoAction(store, done, before) } });
 }
 
 // ───────────── an arrow drawn by hand ─────────────
