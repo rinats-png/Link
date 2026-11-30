@@ -24,8 +24,8 @@ Das Original ist eine Desktop-App (Windows/Mac/Linux). Die tragenden Ideen:
 | 7 | Flows | Rahmen mit Chats/Karten, durch Pfeile verbunden: Ist ein Chat fertig, geht seine Antwort an den nächsten. |
 | 8 | Drumherum | Tabs, geteilte Ansicht, Befehlspalette (Strg+K), Hell/Dunkel, Suche, Papierkorb (3 Tage), Notizen. |
 
-Bewusst **nicht** in dieser Version: Plugin-Marktplatz, Fernsteuerung per Handy, Spracheingabe, Rangliste,
-Skins/Wallpaper, „eigene Kopie“ per Worktree, Zug rückgängig machen. (Kandidaten für eine zweite Runde.)
+Bewusst **nicht** in dieser Version: Plugin-Marktplatz, Spracheingabe, Rangliste, Skins/Wallpaper, Maskottchen.
+Das vollständige Inventar, die Schwächen des Vorbilds und was Tessera besser macht: `docs/ANALYSE.md`.
 
 ## 2. Architektur
 
@@ -83,35 +83,48 @@ Start: an alle Knoten ohne eingehenden Pfeil. Schutz vor Endlosschleifen: höchs
 | Rolle | Modell | Aufgaben |
 |-------|--------|----------|
 | Erkennen, Planen, Vertrag, Abnahme | **Fable 5.2** | Recon der Website/Docs, dieser Plan, `shared/types.ts`, Integration, Endprüfung im Browser |
-| Schwer | **Opus 5.5** | Fundament (Server-Kern + Web-Shell), Agenten-Laufzeit + Flow-Engine, Canvas-Engine, Fokus + Flow-Oberfläche |
-| Mittel | **Sonnet 5.5** | Chat-Oberfläche, Notizen/Karten/Web-Views, Seitenleiste/Tabs/Palette/Einstellungen, Terminal, E2E-Tests, Startseite |
-| Leicht | **Haiku 5.5** | README, Beispiel-Vault, Lizenzhinweise, kleine Aufräumarbeiten |
+| Schwer | **Opus 5.5** | Fundament, Agenten-Laufzeit, Canvas-Engine, Flow-Engine, Flow-Oberfläche + Fokus, Änderungen/Review, Code-Review |
+| Mittel | **Sonnet 5.5** | Chat-Oberfläche, Inhalts-Views, Shell, Dock/Terminal, Zeitpläne/Verbrauch/Suche, Fernzugriff, E2E-Tests, Startseite, Changelog-Auswertung |
+| Leicht | **Haiku 5.5** | README, Beispiel-Vault, kleine Aufräumarbeiten |
 
 ## 4. Phasen
 
-**Phase 0 — Erkennen und Planen (Fable).** Website + 22 Docs-Seiten erfasst, 11 Repos eingerichtet
-(`scripts/setup-tools.sh`), Vertrag und Plan geschrieben. ✔
+Der Umfang ist seit der ersten Fassung gewachsen: Nach der vollständigen Durchsicht der Docs und des Changelogs
+(siehe `docs/ANALYSE.md`) kommen Review mit Zeilenkommentaren, Zug rückgängig, eigene Kopie, Verbrauch,
+Modell-Routing, Zeitpläne, Volltextsuche, Inbox und Fernzugriff dazu.
 
-**Phase 1 — Fundament (Opus, allein).** Projektgerüst, Server-Kern (Vault-API, Watcher, WS, Projekte,
-Einstellungen, Papierkorb), Web-Shell mit Stores, API-Client, Seitenleiste, Tabs und View-Registry mit
-Platzhaltern. Abnahme: `npm run typecheck`, `npm test`, App startet, Baum zeigt Seed-Vault, Datei öffnen/anlegen/umbenennen/löschen geht.
+**Phase 0 — Erkennen und Planen (Fable).** Website, 33 Docs-Seiten, Changelog, Roadmap und Vergleichsartikel
+ausgewertet; 11 Repos eingerichtet; Vertrag (`shared/types.ts`), Design-Tokens, Design-Leitfaden, gemeinsame
+Oberflächen-Bausteine und dieser Plan. ✔
 
-**Phase 2 — parallel.**
-- Opus: Agenten-Laufzeit (`server/agents`), Flow-Engine (`server/flows`), `tessera-ctl`, Tests gegen echtes Claude-CLI + Demo-Provider.
-- Opus: Canvas-Engine (`web/src/canvas`).
-- Sonnet: ChatView (`web/src/views/chat`).
-- Sonnet: NoteView, CardView + Brücke, ImageView, WebView.
-- Sonnet: Shell-Ausbau: Kontextmenüs, Drag-and-drop im Baum, Befehlspalette, Einstellungen, Hell/Dunkel, „Weiter“-Liste, Arbeitsordner verknüpfen.
-- Haiku: README, Beispiel-Vault, Lizenzhinweise.
+**Phase 1 — Fundament (Opus).** Projektgerüst, Server-Kern (Vault-API mit Pfadsicherheit, Verweis-Nachzug,
+Papierkorb, Reihenfolge, Watcher, WS, Projekte, Einstellungen), Web-Shell mit Stores, API-Client und
+View-Registry. 42 Tests. ✔
 
-**Phase 3 — parallel.**
-- Opus: Fokus-Modus + Flow-Oberfläche (Rahmen, Start, Pfeile zeichnen, Lauf sichtbar), geteilte Ansicht.
-- Sonnet: Terminal je Projekt.
-- Sonnet: Ende-zu-Ende-Tests mit Playwright über die Kernabläufe.
+**Phase 2 — Kern (parallel).**
+- Opus: Agenten-Laufzeit (`server/agents`): Chat-Dienst, Provider-Adapter Claude/Codex/Demo, Rückfragen, Warteschlange, Modell-Routing, Assistent, `tessera-ctl`.
+- Opus: Canvas-Engine (`web/src/canvas`): Viewport, Elemente, Auswahl, Einrasten, Rahmen, Pfeile, Minimap, Rückgängig, „An alle senden“, Fokus anlegen.
+- Sonnet: Chat-Oberfläche (`web/src/views/chat`): Verlauf, gefaltete Schritte, Rückfrage-Karten, Modell-/Rechte-Menü, Slash- und @-Menü, Anhänge.
+- Sonnet: Inhalts-Views: Notiz (Live-Markdown), Karte (Sandbox + Brücke), Bild, Web-Seite.
+- Sonnet: Shell: Seitenleiste mit Kontextmenüs und Drag-and-drop, Tabs, geteilte Ansicht, Befehlspalette, Einstellungen, „Braucht dich“, „Weiter“.
+- Haiku: README und Beispiel-Vault.
+
+**Phase 3 — Zusammenarbeit und Prüfen (parallel).**
+- Opus: Flow-Engine (`server/flows`): Pfeilarten, PASS/FAIL-Wörter, Auftrag und Rollen, Zeitplan, Protokoll, Vorlagen inkl. Modell-Routing („Plan → Bau → Prüfung“, „Rat der Modelle“, „Team“).
+- Opus: Flow-Oberfläche (`web/src/canvas/flow`) und Fokus-Modus (`web/src/focus`: Kacheln, Bühne, Wand).
+- Opus: Änderungen (`server/changes`, `web/src/views/diff`): Schattenkopien je Zug, Diff, Zug rückgängig, Review mit Zeilenkommentaren, eigene Kopie per Worktree.
+- Sonnet: Dock: Terminal, Projektdateien mit Git-Status, Dateibetrachter.
+- Sonnet: Zeitpläne, Verbrauch, Volltextsuche (Server + Oberfläche).
+- Sonnet: Fernzugriff (Kopplungs-Code, QR) und Handy-Layout.
+
+**Phase 4 — Härten (parallel).**
+- Sonnet: Ende-zu-Ende-Tests über alle Kernabläufe.
+- Opus: Code-Review (Sicherheit, stille Fehler, React) mit den ECC-Prüf-Agenten; Befunde beheben.
 - Sonnet: Startseite (Test der Design-Skills taste-skill/hallmark).
 
-**Phase 4 — Abnahme (Fable).** Alles bauen, im Browser durchspielen (echter Claude-Agent + Demo), Befunde
-an Agenten zurück, Wissensgraph mit graphify, Ergebnisbericht mit ehrlicher Bewertung der Werkzeuge.
+**Phase 5 — Abnahme (Fable).** Alles im Browser durchspielen (echter Claude-Agent + Demo), Befunde zurück
+an Agenten, Wissensgraph mit graphify, `docs/ANALYSE.md` auf Stand bringen, Ergebnisbericht mit ehrlicher
+Bewertung der Werkzeuge.
 
 ## 5. Die eingerichteten Werkzeuge
 
