@@ -18,7 +18,6 @@ const UNIT_MS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 } as const
 /** A failed send is tried again after RETRY_MS, at most MAX_TRIES times per due date. */
 export const RETRY_MS = 2 * 60_000;
 export const MAX_TRIES = 3;
-const FLOW_START_TIMEOUT_MS = 30_000;
 
 export type ScheduleX = Schedule;
 

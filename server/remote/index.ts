@@ -96,7 +96,7 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
       // Two requests carry something the gate must look at in the body: chat rights and settings.
       const p = req.path.replace(/\/+$/, '').toLowerCase();
       if ((req.method === 'PUT' && p === '/api/settings') || (req.method === 'PATCH' && p === '/api/chats/meta')) {
-        express.json({ limit: '1mb' })(req, res, (err?: unknown) => {
+        express.json({ limit: '1mb', inflate: false })(req, res, (err?: unknown) => {
           if (err) return next(err);
           void checkDeviceBody(req, p).then((problem) => {
             if (problem) res.status(403).json({ error: problem });

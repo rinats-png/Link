@@ -386,8 +386,10 @@ export class ChatRuntime implements ChatService {
     await this.lock(p, async () => {
       const { content } = await this.ctx.vault.readFile(p);
       const chat = JSON.parse(content) as ChatFile;
-      const rec = recordOf(chat);
-      if (max && PERMISSION_RANK[rec.permission] > PERMISSION_RANK[max]) rec.permission = max;
+      // Rights and KI come from the settings, not from the file just written (it lies where agents write).
+      const s = this.ctx.settings.get();
+      const { id } = await this.register.resolve(p, { id: chat.id });
+      const rec = { id, permission: max && PERMISSION_RANK[s.defaultPermission] > PERMISSION_RANK[max] ? max : s.defaultPermission, provider: s.defaultProvider };
       await this.register.set(p, rec);
       if (applyRecord(chat, rec)) await this.writeDisk(p, chat);
     });

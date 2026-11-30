@@ -263,8 +263,7 @@ function ModesDialog({ target, close }: { target?: ModesTarget; close: () => voi
                       <li key={p.id}>
                         <span className="modes-tone" style={{ background: toneVar(p.id) }} aria-hidden />
                         <span>
-                          {p.name} ist {READINESS_LABEL[readiness(p)]}
-                          {p.hint ? <> – {code(p.hint)}</> : null}
+                          {p.name} – {p.hint ? code(p.hint) : READINESS_LABEL[readiness(p)]}
                         </span>
                       </li>
                     ))}
@@ -352,7 +351,7 @@ function Role({ role, pick, set }: { role: FlowTemplateRole; pick: Choice; set: 
         <label>
           <span>Modell</span>
           <select className="input" aria-label={`Modell von ${role.name}`} value={pick.model} onChange={(e) => set({ model: e.target.value })}>
-            <option value="default">Vorgabe der KI{ki?.defaultModel ? ` (${modelLabel(ki.defaultModel)})` : ''}</option>
+            <option value="default">{ki?.defaultModel ? `Vorgabe: ${modelLabel(ki.defaultModel)}` : 'Vorgabe der KI'}</option>
             {models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.id === 'auto' ? 'Automatisch' : m.label}
@@ -373,7 +372,7 @@ function Role({ role, pick, set }: { role: FlowTemplateRole; pick: Choice; set: 
               ))}
             </select>
           ) : (
-            <span className="modes-none">entfällt – {ki?.name ?? pick.provider} kennt keine Stufen</span>
+            <span className="modes-none">{ki?.name ?? pick.provider} kennt keine Stufen</span>
           )}
         </label>
         <label>

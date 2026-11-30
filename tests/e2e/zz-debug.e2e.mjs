@@ -1,0 +1,25 @@
+import { scenario, sleep } from './harness.mjs';
+const now = Date.now();
+const chatFile = (over) => ({ version: 1, id: 'c1', provider: 'demo', model: 'demo-schnell', permission: 'full', messages: [], createdAt: now, updatedAt: now, ...over });
+await scenario('zz', { demoSpeed: 2, seed: { 'Chats/Verlauf.chat': chatFile({ messages: [{ id: 'u', role: 'user', text: 'danach das' }, { id: 'a', role: 'assistant', text: 'ok', status: 'done' }] }), 'Chats/Zweiter.chat': chatFile({ id: 'c2' }) } }, async ({ app, browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  page.on('response', (r) => { if (r.status() >= 400) console.log('HTTP', r.status(), r.url()); });
+  await page.goto(app.baseUrl);
+  const tree = page.getByRole('tree');
+  await tree.getByRole('treeitem', { name: /Chats/ }).click();
+  await tree.getByRole('treeitem', { name: /Verlauf/ }).click();
+  const box = page.getByRole('textbox', { name: 'Nachricht' });
+  await box.fill('Schau in @Zwei');
+  await page.getByRole('listbox', { name: 'Vault' }).getByText('Zweiter', { exact: true }).waitFor();
+  await page.keyboard.press('Enter');
+  console.log('value1', JSON.stringify(await box.inputValue()));
+  await box.press('End');
+  console.log('listboxes', await page.getByRole('listbox').allInnerTexts());
+  await box.press('Shift+Enter');
+  console.log('value2', JSON.stringify(await box.inputValue()));
+  await box.pressSequentially('/erkl');
+  await sleep(500);
+  console.log('value3', JSON.stringify(await box.inputValue()));
+  console.log('listboxes', await page.getByRole('listbox').allInnerTexts());
+  console.log('skills', JSON.stringify((await app.api('GET', '/api/skills')).json.map((s) => s.name)));
+});

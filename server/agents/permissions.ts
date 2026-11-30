@@ -273,16 +273,39 @@ function pathSensitive(p: string, glob: boolean, ctx?: PathContext): boolean {
   return isSecretPath(real) || !ctx.roots.some((r) => isInsideDir(realPath(r), real));
 }
 
-/** A glob segment as a regular expression; `[…]` stands for any one character (wider than a shell, never narrower). */
-const segmentRe = (seg: string) =>
-  new RegExp(`^${seg.replace(/\[[^\]]*\]?|\*+|\?|[.+^${}()|\\\]]/g, (m) => (m[0] === '*' ? '.*' : m === '?' || m[0] === '[' ? '.' : `\\${m}`))}$`, 'i');
+/**
+ * Does one segment of a glob match `name`? Letter case does not count and `[…]` stands for any one character
+ * (wider than a shell, never narrower). Linear in both lengths, whatever pattern an agent writes.
+ */
+function segmentMatches(seg: string, name: string): boolean {
+  const p = seg.toLowerCase().replace(/\[[^\]]*\]?/g, '?');
+  const s = name.toLowerCase();
+  let i = 0;
+  let star = -1;
+  let mark = 0;
+  for (let j = 0; j < s.length; ) {
+    if (p[i] === '?' || p[i] === s[j]) {
+      i++;
+      j++;
+    } else if (p[i] === '*') {
+      star = i++;
+      mark = j;
+    } else if (star < 0) return false;
+    else {
+      i = star + 1;
+      j = ++mark;
+    }
+  }
+  while (p[i] === '*') i++;
+  return i === p.length;
+}
 
 /** Names a pattern is tried against: every secret folder and file name, a `*` in the list once empty and once filled. */
 const SECRET_SAMPLES = ['.git', ...SECRET_DIRS, ...SECRET_FILES.flatMap((f) => [f.replace(/\*/g, ''), f.replace(/\*/g, 'x')])];
 
 /** True when a glob can match a secret by name, segment by segment (`**` before further segments only names folders). */
 export function globHitsSecret(pattern: string): boolean {
-  return pattern.split(/[\\/]+/).some((seg, i, all) => /[*?[]/.test(seg) && !(seg === '**' && i < all.length - 1) && SECRET_SAMPLES.some((s) => segmentRe(seg).test(s)));
+  return pattern.split(/[\\/]+/).some((seg, i, all) => /[*?[]/.test(seg) && !(seg === '**' && i < all.length - 1) && SECRET_SAMPLES.some((s) => segmentMatches(seg, s)));
 }
 
 /**
@@ -300,8 +323,7 @@ function expandGlob(pattern: string, cwd: string): string[] | null {
         continue;
       }
       try {
-        const re = segmentRe(seg);
-        for (const name of readdirSync(path.resolve(cwd, dir))) if (re.test(name)) next.push(path.join(dir, name));
+        for (const name of readdirSync(path.resolve(cwd, dir))) if (segmentMatches(seg, name)) next.push(path.join(dir, name));
       } catch (err) {
         if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) return null;
       }
@@ -382,8 +404,10 @@ export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']
 export const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 
 export interface ToolContext extends PathContext {
-  /** Vault root: its `.tessera/` (the app's settings, rights, worktree records) is never written in a mode below `full`. */
+  /** Vault root: its `.tessera/` is never written in a mode below `full`. */
   vaultRoot?: string;
+  /** The app's data folder (settings, rights, registers): never written below `full` either, except in a root inside it (a chat's own copy). */
+  appDir?: string;
 }
 
 /** The path a file tool works on (absolute, unresolved), or undefined when it has none. */
@@ -401,7 +425,7 @@ export function toolPath(name: string, input: Record<string, unknown>, cwd: stri
  *    `readonly`/`ask`;
  *  - edits: `readonly` denies, `ask` asks, `edits` passes inside the working folders except protected folders
  *    (PROTECTED_DIRS, `.github/workflows/`) and chat/canvas files, which ask;
- *  - the vault's own `.tessera/` is refused in every mode below `full`;
+ *  - the vault's own `.tessera/` and the app's data folder are refused in every mode below `full`;
  *  - shell commands: commandDecision; everything else asks (`readonly`: denied).
  * Secret and protected names are looked for in the whole real path, so a root that is itself such a folder counts.
  */
@@ -427,6 +451,7 @@ export async function toolDecision(permission: PermissionMode, name: string, inp
   }
   if (EDIT_TOOLS.has(name)) {
     if (real && ctx.vaultRoot && isInsideDir(path.join(realPath(ctx.vaultRoot), '.tessera'), real)) return 'deny';
+    if (real && ctx.appDir && isInsideDir(realPath(ctx.appDir), real) && !inside(real)) return 'deny';
     if (permission === 'readonly') return 'deny';
     if (permission === 'ask' || !real || !inside(real)) return 'ask';
     return isProtectedPath(real) || isAuthorityFile(real) ? 'ask' : 'allow';

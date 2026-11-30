@@ -16,8 +16,9 @@ Linux, siehe [`WINDOWS-BUILD.md`](WINDOWS-BUILD.md)); macOS (`dmg`) und Linux (`
 | Paket | `desktop/electron-builder.yml`, `desktop/installer.nsh`, `desktop/after-pack.cjs` | Whitelist der Dateien, Fuses, NSIS-Assistent, fremde node-pty-Binärdateien entfernen |
 
 Ablauf beim Start: Einzelinstanz-Sperre (ein zweiter Start holt das Fenster nach vorn) → PATH ergänzen → Server-Kindprozess
-mit `PORT=0` (freier Port auf `127.0.0.1`, stört keine Entwickler-Instanz auf 4517) → Statusdatei → Fenster auf
-`http://127.0.0.1:<port>/`. Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad.
+mit `PORT=0` (freier Port auf `127.0.0.1`, stört keine Entwickler-Instanz auf 4517) und `AETHER_DATA_DIR` = `userData` →
+der Server-Wirt meldet Port und **Fenster-Cookie** über den IPC-Kanal → Statusdatei → Cookie in die Sitzung des Fensters
+(`session.cookies.set`, HttpOnly, SameSite=Strict) → Fenster auf `http://127.0.0.1:<port>/`. Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad.
 
 **Schließen:** Arbeiten oder warten Agenten (`GET /api/activity`), fragt ein Dialog „N Agenten arbeiten noch“:
 *Im Hintergrund weiterlaufen lassen* (Fenster zu, Server läuft, Tray-Symbol mit „Öffnen“/„Beenden“), *Beenden*
@@ -26,6 +27,9 @@ mit `PORT=0` (freier Port auf `127.0.0.1`, stört keine Entwickler-Instanz auf 4
 **Agenten und `tessera-ctl`:** Die Hülle legt in den App-Daten (`bin/tessera-ctl.cmd` bzw. `bin/tessera-ctl`) einen
 Wrapper an, der `bin/tessera-ctl.mjs` mit Electrons Node startet, und gibt seinen Pfad als `TESSERA_CTL_COMMAND` an den
 Server. Der Assistenten-Prompt nennt dann diesen Aufruf statt `node …`, und die Rechteprüfung behandelt ihn wie `node <ctl>`.
+`tessera-ctl` meldet sich mit `AETHER_TOKEN` an, das jeder Agent für seinen Zug bekommt: nur die ctl-Routen, an seinen Chat
+gebunden, nie mehr Rechte als dieser Chat (`docs/MODULES.md`, „Sicherheit“). Das Fenster-Cookie bekommt kein Agent: es
+steht in keiner Umgebungsvariable und in keiner Datei.
 
 ## Sicherheit
 
@@ -35,6 +39,12 @@ Server. Der Assistenten-Prompt nennt dann diesen Aufruf statt `node …`, und di
   bzw. das Mailprogramm. Neue App-Seiten (z. B. „in neuem Tab öffnen“) bekommen ein Fenster mit denselben Einstellungen; Dateien aus
   `/vault-raw` (Karten) öffnen im Browser, dort mit ihrer Sandbox-CSP. Berechtigungen nur für Benachrichtigungen, Zwischenablage, Vollbild.
 - Die Host-/Origin-Prüfung des Servers passt unverändert: Seiten-Origin und Host sind beide `127.0.0.1:<port>`.
+- Der Server antwortet lokal nur, wer das Geheimnis seines Starts zeigt. Die Hülle bekommt es als einzige über den
+  IPC-Kanal des Kindprozesses und gibt es nur dem Fenster (Cookie) und ihren eigenen Anfragen (`/api/activity`) mit. Nach
+  einem Neustart des Servers setzt sie das neue Cookie, bevor das Fenster neu lädt.
+- Vault-Dateien, die im Browser des Nutzers öffnen (`/vault-raw`), bekommen dort kein Cookie: die Hülle fragt den Server
+  nach der Adresse mit Ticket (`?ticket=1` → Umleitung auf `/vault-raw/~<Ticket>/…`, gültig für den Ordner der Datei) und
+  übergibt diese.
 - Fuses: `runAsNode` bleibt **bewusst an** (Server-Kindprozess und `tessera-ctl` brauchen es; wer die exe mit
   `ELECTRON_RUN_AS_NODE=1` startet, bekommt also ein Node — das kann er als angemeldeter Nutzer ohnehin);
   aus: `NODE_OPTIONS`, `--inspect`-Argumente; an: `onlyLoadAppFromAsar`, Cookie-Verschlüsselung.
@@ -71,10 +81,11 @@ scripts/build-windows.sh  Windows-Installer und portable exe nach dist/windows/ 
 | Was | Windows | macOS | Linux |
 |---|---|---|---|
 | Vault | `Dokumente\Aether Vault` | `~/Documents/Aether Vault` | `~/Documents/Aether Vault` (bzw. XDG-Dokumente) |
-| App-Daten (Fenster, Wrapper, Statusdatei) | `%APPDATA%\Aether` | `~/Library/Application Support/Aether` | `~/.config/Aether` |
+| App-Daten (Fenster, Wrapper, Statusdatei; je Vault `vaults/<Hash>/` mit Einstellungen, Rechte-Register, Geräten, Zeitplänen, Schattenkopien) | `%APPDATA%\Aether` | `~/Library/Application Support/Aether` | `~/.config/Aether` |
 | Server-Protokoll | `%APPDATA%\Aether\logs\server.log` | `~/Library/Logs/Aether/server.log` | `~/.config/Aether/logs/server.log` |
 
-`TESSERA_VAULT` überschreibt den Vault-Ort; `TESSERA_DESKTOP_STATUS` den Pfad der Statusdatei (`desktop-status.json`
+`TESSERA_VAULT` überschreibt den Vault-Ort, `AETHER_DATA_DIR` den App-Daten-Ordner (er darf nicht in der Vault liegen);
+`TESSERA_DESKTOP_STATUS` den Pfad der Statusdatei (`desktop-status.json`
 mit `pid`, `serverPid`, `port`, `url`, `vault`, `version`), die Skripte und Tests zum Finden des Ports lesen.
 
 ## Voraussetzungen beim Nutzer
@@ -91,3 +102,6 @@ in der Seitenleiste. Der Demo-Agent funktioniert immer.
 - Windows bisher nur unter Wine geprüft, nicht auf echtem Windows. macOS ungeprüft.
 - Die Windows-Zweige oben (taskkill, cmd.exe-Maskierung, Shim-Auflösung) sind durch Unit-Tests mit gestelltem `process.platform` belegt, nicht auf echtem Windows.
 - Unter Windows ist das Terminal (node-pty/ConPTY) unter Wine nicht prüfbar.
+- Fenster-Cookie und Ticket-Adressen in der Hülle (`setWindowCookie`, `openVaultFile`) sind typgeprüft, aber nicht in einem
+  laufenden Electron-Fenster ausprobiert. Die Windows-Regeln für Pfade (`:` und Punkte/Leerzeichen am Segmentende) greifen
+  nur unter `win32` und sind dort ungeprüft.

@@ -312,7 +312,13 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await frames(page);
   await page.mouse.click(vbox.x + 120, vbox.y + 160, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Neuer Flow' }).hover();
-  await page.getByRole('menuitem', { name: 'Plan → Bau → Prüfung' }).click();
+  await page.getByRole('menuitem', { name: 'Arbeitsweise wählen …' }).click();
+  const modes = page.getByRole('dialog', { name: 'Agenten zusammenarbeiten lassen' });
+  await modes.getByRole('option', { name: /^Plan → Bau → Prüfung/ }).click();
+  await modes.getByRole('button', { name: 'Anlegen', exact: true }).click();
+  await modes.waitFor({ state: 'detached' });
+  // Made without a task, the flow opens its start field by itself; this station starts from the name bar below.
+  await page.getByRole('textbox', { name: 'Womit soll der Flow starten?' }).press('Escape');
   const flowGroup = await eventually(async () => (await readBoard()).nodes.find((n) => n.type === 'group' && n.flow), 8000, 'flow frame in the board file');
   const board = await readBoard();
   const members = board.nodes.filter((n) => n.type === 'file' && n.x >= flowGroup.x && n.y >= flowGroup.y && n.x + n.width <= flowGroup.x + flowGroup.width && n.y + n.height <= flowGroup.y + flowGroup.height);

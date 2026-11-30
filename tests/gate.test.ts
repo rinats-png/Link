@@ -195,6 +195,23 @@ describe('F2/N3/N5: files that carry authority, and protected folders as roots',
   });
 });
 
+describe('the app’s data folder outside the vault', () => {
+  it('is refused below full, except inside a chat’s own copy that lies in it', async () => {
+    const appDir = path.join(dir, 'data', 'vaults', 'abc');
+    const copy = path.join(appDir, 'worktrees', 'w1');
+    await fs.mkdir(copy, { recursive: true });
+    const f = (p: string) => ({ file_path: p, content: 'x' });
+    const inVault = { ...ctx, appDir };
+    for (const mode of ['readonly', 'ask', 'edits'] as const) {
+      expect(await toolDecision(mode, 'Write', f(path.join(appDir, 'chat-register.json')), inVault)).toBe('deny');
+      expect(await toolDecision(mode, 'Edit', f(path.join(appDir, 'worktrees.json')), { ...inVault, cwd: copy, roots: [copy] })).toBe('deny');
+    }
+    expect(await toolDecision('full', 'Write', f(path.join(appDir, 'chat-register.json')), inVault)).toBe('allow');
+    expect(await toolDecision('edits', 'Write', f(path.join(copy, 'src', 'a.ts')), { ...inVault, cwd: copy, roots: [copy] })).toBe('allow');
+    expect(await toolDecision('edits', 'Write', f(path.join(copy, '.git')), { ...inVault, cwd: copy, roots: [copy] })).toBe('ask');
+  });
+});
+
 describe('N1: the web and search patterns', () => {
   it('WebFetch asks below full, WebSearch as before', async () => {
     for (const mode of ['readonly', 'ask', 'edits'] as const) expect(await toolDecision(mode, 'WebFetch', { url: 'https://x.example/a' }, ctx)).toBe('ask');

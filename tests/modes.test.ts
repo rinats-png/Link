@@ -207,8 +207,8 @@ describe('casting roles with a fallback chain', () => {
     expect(mapEffort('low', info('codex').efforts)).toBe('low');
     expect(mapEffort('high', info('demo').efforts)).toBeUndefined();
     expect(mapEffort('medium', ['low', 'max'])).toBe('low');
-    expect(codexArgs({ cwd: '/w', prompt: 'p', effort: 'max', permission: 'readonly' })).toEqual(expect.arrayContaining(['model_reasoning_effort="high"', '--sandbox', 'read-only']));
-    expect(codexArgs({ cwd: '/w', prompt: 'p', effort: 'xhigh', permission: 'readonly' })).toContain('model_reasoning_effort="high"');
+    expect(codexArgs({ cwd: '/w', prompt: 'p', effort: 'max', permission: 'readonly' })).toEqual(expect.arrayContaining(['--config=model_reasoning_effort="high"', '--sandbox', 'read-only']));
+    expect(codexArgs({ cwd: '/w', prompt: 'p', effort: 'xhigh', permission: 'readonly' })).toContain('--config=model_reasoning_effort="high"');
   });
 
   it('"another KI" may be Gemini or Grok: Codex → Gemini → Grok → Claude on another model', () => {

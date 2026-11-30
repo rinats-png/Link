@@ -23,11 +23,13 @@ Aus ist der Normalzustand: Tessera hört sonst nur auf `127.0.0.1`.
   per Portfreigabe ins offene Internet stellen. Namen (MagicDNS) lässt die Host-Prüfung nicht zu, nur IP-Adressen.
 
 ## Regeln (so setzt der Server sie durch)
-**Wer ist „der Rechner“?** Eine Anfrage vom Loopback (`127.0.0.1`, `::1`). Hinter dem Vite-Entwicklungs-Proxy zählt der
-letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy über `vite --host` nicht als Rechner gilt.
+**Wer ist „der Rechner“?** Das Fenster, das das Geheimnis dieses Serverstarts zeigt (Cookie, siehe `docs/MODULES.md`,
+„Sicherheit“) — nicht jede Anfrage vom Loopback (`127.0.0.1`, `::1`): die kann jedes Programm und jedes Konto auf dem
+Rechner stellen. Ein Agent mit seinem Token für `tessera-ctl` ist nicht der Rechner. Hinter dem Vite-Entwicklungs-Proxy
+zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy über `vite --host` nicht als lokal gilt.
 
 **Ablauf** (`server/remote/access.ts`, `authorize()`):
-1. Vom Rechner: alles erlaubt, wie bisher.
+1. Vom Loopback: nur mit dem Geheimnis des Serverstarts (Fenster: alles; Agenten-Token: nur die ctl-Routen); sonst 401.
 2. Fernzugriff aus: alles von außen → 403.
 3. Host-Header muss eine eigene Adresse sein (`refusalReason`, schützt gegen DNS-Rebinding) → sonst 403.
 4. Ohne gültiges Geräte-Cookie erreichbar sind nur `GET /pair` (die Kopplungsseite), `POST /api/remote/pair`,
@@ -45,12 +47,20 @@ letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy 
 | `POST /api/project/open` | kein Editor auf dem Rechner starten |
 | `POST/DELETE /api/schedules`, `PUT/DELETE /api/skills` | Zeitpläne und Skills schicken Agenten Aufträge |
 | `POST /api/chats/worktree`, `POST /api/flows/from-template` | legen Kopien und Abläufe auf dem Rechner an |
+| `POST /api/chats/undo`, `/api/chats/redo` | schreiben Dateien im Arbeitsordner |
+| Schreiben, Hochladen oder Umbenennen **in eine `.chat`-Datei** (`PUT /api/vault/file`, `POST /api/vault/upload`, `POST /api/vault/move` von etwas anderem) | Chat-Dateien schreibt nur die App (Name klein verglichen, Punkte und Leerzeichen am Ende zählen nicht); einen Chat umbenennen geht |
+| `PATCH /api/chats/meta` mit anderer `provider` | die KI bestimmt, wie Rechte durchgesetzt werden |
 | `PATCH /api/chats/meta`, wenn `permission` erhöht wird | Reihenfolge readonly < ask < edits < full; gleich oder strenger ist erlaubt |
-| `PUT /api/settings` mit geändertem `defaultPermission`, `defaultProvider`, `routing`, `editor` oder `maxConcurrentAgents` | weiten aus, was Agenten dürfen, oder starten Programme (Thema, Akzent, Benachrichtigungen gehen) |
+| `PUT /api/settings` mit geändertem `defaultPermission`, `defaultProvider`, `defaultModel`, `routing`, `editor` oder `maxConcurrentAgents` | weiten aus, was Agenten dürfen, oder starten Programme (Thema, Akzent, Benachrichtigungen gehen) |
 | jeder WebSocket außer `/ws` | gilt für alles, was nicht vom Rechner kommt, gleich wie der Pfad geschrieben ist |
 
-Erlaubt bleibt der Rest: Chats lesen, senden, stoppen, beantworten, Chat-Einstellungen, Vault lesen und schreiben,
-Flows starten, Suche, Einstellungen (außer `editor`). Den Pfad normalisiert der Server einmal wie die
+Erlaubt bleibt der Rest: Chats lesen, senden, stoppen, beantworten, Chat-Einstellungen (Modell, Name, Anweisungen), Vault
+lesen und schreiben, bestätigte Flows starten, Suche, Einstellungen (außer den genannten). Selbst wenn ein Gerät eine
+Chat-Datei doch veränderte: die Rechte stehen im Register der App-Daten, die Datei zeigt sie nur an.
+**Flows:** Ein Gerät darf eine Canvas ändern, aber was es dort an einem Flow ändert (Pfeile, Teilnehmer, Zeitplan), gilt
+nicht als bestätigt: der Flow ruht (Start vom Gerät: 409), bis er am Rechner einmal gestartet wird. Ein Zeitplan, den ein
+Gerät in eine Canvas schreibt, läuft also nie — auch nicht nach dem Entkoppeln.
+`GET /api/skills` liefert einem Gerät nur die Skills der App, nicht die aus `~/.claude/skills`. Den Pfad normalisiert der Server einmal wie die
 WebSocket-Handler (`new URL(...).pathname`, also `/ws/./term` und `/ws/%2e/term` werden zu `/ws/term`), vergleicht ihn klein
 geschrieben und ohne doppelte Schrägstriche und lässt für WebSockets von außen **nur** `/ws` zu: das Terminal ist damit für alles,
 was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
@@ -65,14 +75,19 @@ was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur
   nur der SHA-256-Hash plus Name (grob aus dem User-Agent: iPhone, iPad, Android, Browser), Erstzeitpunkt und „zuletzt
   gesehen“. Der Vergleich läuft in konstanter Zeit.
 - Höchstens 8 Geräte; das am längsten ungenutzte fliegt raus. 30 Tage ungenutzt: das Gerät verfällt.
-- Entkoppeln (`DELETE /api/remote/device?id=`, nur am Rechner) sperrt sofort, offene WebSockets des Geräts werden getrennt.
+- Entkoppeln (`DELETE /api/remote/device?id=`, nur am Rechner) sperrt sofort. In allen drei Fällen — entkoppelt, von einem
+  neunten Gerät verdrängt, verfallen — werden die offenen WebSockets des Geräts getrennt (`DeviceStore.onDrop`).
+- Die Kopplungsroute ist offen für das ganze Netz und liest darum höchstens 1 KiB, unkomprimiert, egal wie der Körper
+  ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64) und Wartezeiten.
   Ausschalten schließt die Listener und trennt alle Geräte; die gekoppelten Geräte bleiben gespeichert.
 
 **Technik:** Beim Einschalten öffnet der Server je nicht-interner IPv4-Adresse einen zusätzlichen HTTP-Listener auf demselben
 Port, der dieselbe Express-App bedient; Upgrades gehen an den Hauptserver, damit `guardUpgrades` und die Geräteprüfung
 (`addUpgradeCheck` in `server/security.ts`) greifen. Die Sperre sitzt als erste Schicht im Express-Stapel, vor `express.static`.
 Ändert sich das Netz (WLAN-Wechsel, VPN), zieht die Liste der Listener binnen 10 Sekunden nach. Zustand:
-`<vault>/.tessera/remote.json` (an/aus, Geräte-Hashes), überlebt den Neustart.
+`<App-Daten>/remote.json` (an/aus, Geräte-Hashes; außerhalb der Vault, damit kein Agent ein Gerät eintragen kann),
+überlebt den Neustart. Karten laden ihre eigenen Dateien über eine Adresse mit Ticket (`/vault-raw/~…`), weil ihre Sandbox
+kein Cookie sendet.
 
 ## Handy-Layout (bis 760 px Breite)
 `App.tsx` zeigt statt Seitenleiste und Arbeitsbereich `MobileShell`: die **Startliste** (`MobileHome`: Braucht dich, Arbeitet,

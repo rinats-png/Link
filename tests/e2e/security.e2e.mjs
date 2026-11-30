@@ -13,7 +13,11 @@ await scenario('security', async ({ app, browser, step }) => {
   // ── M6: the app refuses to be framed ──
   const res = await page.goto(app.baseUrl);
   assert.equal(res.headers()['x-frame-options'], 'DENY');
-  assert.equal(res.headers()['content-security-policy'], "frame-ancestors 'none'");
+  const csp = res.headers()['content-security-policy'];
+  assert.match(csp, /frame-ancestors 'none'/);
+  // second layer behind the chat's sanitizer: no media, plugins or form targets elsewhere
+  assert.match(csp, /media-src 'self' blob:/);
+  assert.match(csp, /object-src 'none'/);
 
   step('K1: javascript:-Links auf einer Canvas laufen nicht');
   // ── K1: a canvas link node with javascript: runs nothing ──

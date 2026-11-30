@@ -336,15 +336,15 @@ export class GeminiProvider implements Provider {
     else {
       const files = found.map((f) => path.relative(turn.cwd, f) || f).join('\n');
       const detail = `${WORKSPACE_WARNING}\n\n${files}\n\nImmer erlauben gilt für: diesen Chat, solange sich diese Dateien nicht ändern (bis zum Neustart der App)`;
-      sink.ask({ kind: 'permission', tool: 'Gemini', summary: 'Gemini in einem Ordner mit eigener Gemini-Konfiguration starten', detail }).then(
-        (answer) => {
+      sink
+        .ask({ kind: 'permission', tool: 'Gemini', summary: 'Gemini in einem Ordner mit eigener Gemini-Konfiguration starten', detail })
+        .then((answer) => {
           if (stopped) return finish();
           if (answer.kind !== 'permission' || answer.decision === 'deny') return finish(GEMINI_NOT_STARTED);
           if (answer.decision === 'always') this.trusted.set(turn.chatPath, state);
           start();
-        },
-        (err) => finish(String(err)),
-      );
+        })
+        .catch((err) => finish(err instanceof Error ? err.message : String(err)));
     }
 
     return {

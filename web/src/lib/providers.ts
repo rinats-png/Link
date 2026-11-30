@@ -9,10 +9,10 @@ export const READINESS_LABEL: Record<Readiness, string> = {
   'logged-out': 'nicht angemeldet',
 };
 
-/** The server only says `available` plus a hint; a hint about logging in means the program is there. */
+/** The server only says `available` plus a hint; "nicht angemeldet" means the program is there (a missing one may name `login` as a later step). */
 export function readiness(p: ProviderInfo): Readiness {
   if (p.available) return 'ready';
-  return /angemeldet|login/i.test(p.hint ?? '') ? 'logged-out' : 'missing';
+  return /nicht angemeldet/i.test(p.hint ?? '') ? 'logged-out' : 'missing';
 }
 
 /** One sentence: what this KI is, or the next step to make it ready. `code` is marked with backticks. */

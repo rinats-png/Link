@@ -11,8 +11,8 @@ npm run typecheck  tsc Server + Web        npm test    vitest (tests/*.test.ts, 
 npm run e2e        tests/e2e/*.e2e.mjs (Node + globales playwright; baut und startet eine eigene Instanz)
 scripts/dev-instance.sh <name> <server-port> <vite-port>   eigene Instanz mit eigener Vault (paralleles Arbeiten)
 ```
-Leere/fehlende Vault wird beim Start aus `seed/` befüllt. App-Daten: `<vault>/.tessera/` (settings, projects, order, card-data,
-trash, checkpoints, flows, schedules, worktrees, chat-queue, activity).
+Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim Start die Adresse zum Anmelden aus
+(`…/auth?token=…`, gilt einmal; danach steht die nächste im Terminal). App-Daten: siehe „App-Daten und Autorität“.
 
 ## Server (`server/`)
 `index.ts` baut mit `createTessera()` App und Kontext und registriert die Module. `ServerContext` (`context.ts`) =
@@ -45,7 +45,7 @@ ctx.chats.onTurn({ context?(info), before?(info), after?(info & { status, text }
 // SendOptions = { via?, hiddenContext?, fresh?, attachments?, model?, tag? }
 ```
 `send` liefert die messageId der Assistant-Nachricht. `context`-Haken landen im verborgenen Kontext jedes Zugs.
-Eingereihte Nachrichten überleben einen Neustart (`.tessera/chat-queue.json`). Bus: `chat.started`, `chat.finished`,
+Eingereihte Nachrichten überleben einen Neustart (`<appDir>/chat-queue.json`). Bus: `chat.started`, `chat.finished`,
 `vault.changed`, `vault.moved`, `vault.deleted`, `settings.changed`. Provider und Rechte: `docs/PROVIDERS.md`.
 Kommandozeile für Agenten und Skripte: `bin/tessera-ctl.mjs help`.
 
@@ -70,10 +70,70 @@ Kommandozeile für Agenten und Skripte: `bin/tessera-ctl.mjs help`.
   `SAFE_GIT_CONFIG`/`SAFE_GIT_ENV` (`changes/git.ts`) für jeden Git-Aufruf in einem Nutzer-Repo,
   `toolDecision`/`commandDecision` für Agentenrechte, `WorktreeRegistry` als einzige Quelle für eigene Kopien.
 
+## App-Daten und Autorität
+Was über Rechte entscheidet, liegt **nicht** in der Vault: dort (und in jedem Arbeitsordner) schreiben Agenten, und ein
+gekoppeltes Gerät schreibt Vault-Dateien. `config.appDir` ist der App-Daten-Ordner dieser Vault:
+`<Daten>/vaults/<Hash des aufgelösten Vault-Pfads>/`, `<Daten>` = `AETHER_DATA_DIR` (die Desktop-Hülle übergibt Electrons
+`userData`; Tests und `scripts/dev-instance.sh` eigene Ordner), sonst `%APPDATA%\Aether`,
+`~/Library/Application Support/Aether` bzw. `$XDG_CONFIG_HOME/Aether` (`~/.config/Aether`). Vault und App-Daten dürfen nicht
+ineinander liegen (der Start bricht sonst ab); ein Arbeitsordner, der die App-Daten enthält, wird abgelehnt.
+
+| Datei unter `config.appDir` | Trägt | Geschrieben von |
+|---|---|---|
+| `chats.json` | je Chat: Rechte-Stufe, KI, Kennung (Schlüssel zu `worktrees.json`), Assistent-Kennzeichen, Dauer-Anweisungen, Sitzungs-ID | Chat anlegen, `PATCH /api/chats/meta`, Vorlagen, Zweig (`ChatRegister`, `server/vault/chat-register.ts`) |
+| `flows-confirmed.json` | je Flow die Fassung, die der Nutzer am Rechner bestätigt hat (Teilnehmer, Pfeile, Einstellungen samt Zeitplan) | Canvas im Fenster speichern, Flow im Fenster starten, Vorlage anlegen (`FlowEngine`) |
+| `settings.json`, `projects.json` | Vorgaben (Rechte, KI, Editor-Befehl), Arbeitsordner | `PUT /api/settings`, `PUT /api/projects` |
+| `remote.json`, `permission-rules.json`, `schedules.json`, `skills/` | Geräte, „Immer erlauben“, Zeitpläne, Skills | die jeweiligen Routen (für Geräte gesperrt) |
+| `worktrees.json`, `worktrees/` | eigene Kopien; die Ordner darunter sind Arbeitsordner von Agenten, die Dateien daneben nicht | `POST /api/chats/worktree`, Vorlagen |
+| `checkpoints/`, `flows/`, `chat-queue.json`, `activity.json` | Schattenkopien (Git-Ordner, mit denen der Server Git aufruft), Flow-Läufe, eingereihte Nachrichten samt Text und Optionen, „Weiter“-Liste | Laufzeit |
+
+In der Vault bleibt unter `<vault>/.tessera/` (`config.vaultDir`) nur, was Inhalt ist und nichts entscheidet: `trash/`
+(Papierkorb; gleiches Laufwerk, damit Löschen ein Umbenennen bleibt), `order.json` (Reihenfolge im Baum), `card-data/`
+(Daten der Karten). Diese Dateien werden wie Eingaben gelesen (Pfade normalisiert, kaputtes JSON gesichert).
+
+**Die `.chat`-Datei zeigt nur an.** Die Laufzeit legt beim Lesen den Register-Eintrag über die Datei und schreibt sie
+zurecht. Eine Datei ohne Eintrag (hineinkopiert, wiederhergestellt, von einem Agenten geschrieben) bekommt höchstens die
+Vorgabe und nie „Alles erlaubt“; ihre Kennung nur, wenn kein anderer Chat sie hat. Eingereihte Nachrichten, die der Server
+nicht selbst eingereiht hat, werden nie gesendet. Modell, Aufwand und Sitzungs-ID werden vor jedem Start geprüft
+(`runtime.ts`: bekanntes Modell oder schlichter Name, feste Aufwandsliste, Muster für Sitzungs-IDs).
+`ctx.chats.update()` ist der vertrauenswürdige Schreiber: was ein Aufrufer im Server dort setzt, wird zum Eintrag.
+
+**Flows laufen nur bestätigt.** Die Engine handelt (Weitergabe, Zeitplan, Kontext im Prompt, Karten-Senden) nur, solange
+der Flow in der Canvas-Datei der bestätigten Fassung gleicht (`flowDef`, `flows/model.ts`). `vault.writeFile(…, { trusted })`:
+Servercode schreibt im Auftrag des Nutzers (Vorgabe `true`); Routen geben weiter, ob das Fenster schreibt, und was ein Agent
+auslöst (`placeCard`, `tessera-ctl place`) oder ein Gerät schreibt, ist `false` und bestätigt nichts. Ein außerhalb der App
+geänderter Flow ruht mit Hinweis, bis der Nutzer ihn im Fenster startet.
+
+**Einmalige Übernahme** eines alten `<vault>/.tessera` (`server/vault/appdata.ts`): übernommen werden Einstellungen ohne
+Editor-Befehl und ohne die Vorgabe „Alles erlaubt“ sowie Projekt-Verknüpfungen mit vorhandenem Ordner (im Hinweis
+aufgezählt). Verworfen, weil sie Rechte tragen und ein Agent sie dort hätte schreiben können: Geräte und der Schalter des
+Fernzugriffs, „Immer erlauben“-Regeln, Zeitpläne, Flow-Läufe, die Zuordnung eigener Kopien, Warteschlangen-Optionen,
+Schattenkopien, Skills. Die alten Dateien wandern nach `.tessera/alt-<Datum>/`; ein Hinweis (eine Woche lang bei jedem
+Start) sagt, was fehlt.
+
 ## Sicherheit
-`/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite oder von lokalen Werkzeugen an
-(`server/security.ts`, auch für neue Routen und Upgrade-Listener). App-Seiten und `/api` tragen `frame-ancestors 'none'`,
-`/vault-raw/*.html` die Karten-CSP ohne Netz. Karten senden nie selbst: `tessera.send`/`fill` warten auf einen Klick des Nutzers.
+**Wer fragt?** (`server/security.ts`, `Auth`; Entscheidung in `server/remote/access.ts`, erste Schicht im Express-Stapel
+und bei jedem WebSocket-Handshake.) Loopback allein beweist nichts. Jeder Serverstart würfelt ein Geheimnis; eine lokale
+Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
+- **Fenster**: Cookie `aether_session_<Port>` (HttpOnly, SameSite=Strict). Die Desktop-Hülle setzt es vor dem Laden; im
+  Browser setzt es die Adresse aus dem Terminal (`GET /auth?token=…`, einmal gültig, leitet auf `/` um). Ohne Cookie: 401
+  `{ login: true }`, die Oberfläche geht dann auf `/auth`. Wer den Server als Kindprozess mit IPC-Kanal startet
+  (E2E-Harness, Hülle), bekommt das Cookie über den Kanal; im selben Prozess: `ctx.auth.windowCookie()`.
+- **Agent**: je Zug ein eigenes Token (`AETHER_TOKEN`, neben `TESSERA_URL`) für `tessera-ctl`. Es erreicht nur
+  `activity`, `vault/tree`, `vault/file` (nur Canvases), `chats/get|send|stop`, `vault/create` (nur Chats), `chats/meta`
+  (nur für eben selbst angelegte Chats: KI, Modell, Rechte), `canvas/place`, `flows/start` — und nichts, was mehr darf als
+  der eigene Chat: kein Chat und kein Flow mit höheren Rechten, kein Chat im Rahmen eines Flows, kein Terminal, keine
+  Einstellungen. Mit dem Zug endet das Token.
+- **Karte**: ihre Sandbox sendet kein Cookie; `/vault-raw/x.html` leitet auf `/vault-raw/~<Ticket>/x.html` um, das Ticket
+  gilt für die Dateien ihres Ordners.
+- **Gekoppeltes Gerät**: eigenes Cookie, nie von Loopback (`docs/REMOTE.md`).
+Routen fragen `callerOf(req)` (`window` | `device` | `agent` | `ticket`). Der Hauptserver bindet nur an `127.0.0.1`.
+
+Dazu wie bisher: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite an (Host, Origin,
+Sec-Fetch-Site). App-Seiten und `/api` tragen `APP_CSP` (`frame-ancestors 'none'`, Medien nur von der eigenen Adresse, keine
+Plugins, Formulare nur an die eigene Adresse; dieselbe Zeile in `vite.config.ts`), `/vault-raw/*.html` die Karten-CSP ohne
+Netz. Karten senden nie selbst: `tessera.send`/`fill` warten auf einen Klick des Nutzers. Anfragekörper werden nicht
+entpackt (`inflate: false`); die offene Kopplungsroute liest höchstens 1 KiB.
 
 ## Konventionen
 - Vault-Pfade: POSIX, relativ, ohne führenden Slash; Wurzel = `""`.
@@ -83,6 +143,7 @@ Kommandozeile für Agenten und Skripte: `bin/tessera-ctl.mjs help`.
 ## Tests
 | Wo | Was |
 |---|---|
-| `tests/*.test.ts` | vitest; Server über `tests/harness.ts` (`startServer`, Skript-Provider, `writeBoard`), Client-Stores im Node-Lauf mit nachgebautem `fetch` (`client-stores.test.ts`), reine Logik (`ui-logic.test.ts`) |
+| `tests/*.test.ts` | vitest; Server über `tests/harness.ts` (`startServer`, Skript-Provider, `writeBoard`; `s.call` ist das Fenster, `s.cookie` sein Cookie; App-Daten unter `AETHER_DATA_DIR`, `appDirOf(root)` in `helpers.ts`), Client-Stores im Node-Lauf mit nachgebautem `fetch` (`client-stores.test.ts`), reine Logik (`ui-logic.test.ts`) |
 | `tests/security-*.test.ts`, `silent-*.test.ts` | Befunde der Reviews (`docs/reviews/`) |
+| `tests/authority.test.ts` | woher Rechte kommen: App-Daten außerhalb der Vault, Chat-Register, bestätigte Flows, Geheimnis je Serverstart, Agenten-Token, Geräte-Grenzen |
 | `tests/e2e/*.e2e.mjs` | Playwright gegen eine eigene Instanz (`harness.mjs`) |

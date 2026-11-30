@@ -16,7 +16,7 @@ type HookCallback = import('@anthropic-ai/claude-agent-sdk').HookCallback;
 type SDKMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 
 const READONLY_DENIAL = 'Dieser Chat darf nur lesen. Erkläre stattdessen, was du ändern würdest.';
-const APP_DATA_DENIAL = 'Die Einstellungen der App (.tessera/ in der Vault) sind für Agenten gesperrt.';
+const APP_DATA_DENIAL = 'Die Daten der App (Einstellungen, Rechte, Register) sind für Agenten gesperrt.';
 /** Project instructions (CLAUDE.md) the adapter reads itself, at most this many bytes. */
 const INSTRUCTIONS_MAX = 20 * 1024;
 
@@ -41,14 +41,16 @@ export class ClaudeProvider implements Provider {
   private sdk?: Promise<Sdk>;
   private costFile: string;
   private rules: AlwaysRules;
-  private vaultRoot: string;
+  private stateDir: string;
+  private vaultRoot?: string;
 
-  /** `vaultRoot`: needed as soon as the state folder is no longer `<vault>/.tessera`. */
+  /** `vaultRoot`: without it the turn's TESSERA_VAULT names the vault (the state folder no longer lies inside it). */
   constructor(opts: { stateDir: string; vaultRoot?: string }) {
     // total_cost_usd is cumulative per session (also across resumes); we keep the last total per session.
     this.costFile = path.join(opts.stateDir, 'claude-session-costs.json');
     this.rules = new AlwaysRules(opts.stateDir);
-    this.vaultRoot = opts.vaultRoot ?? path.dirname(opts.stateDir);
+    this.stateDir = opts.stateDir;
+    this.vaultRoot = opts.vaultRoot;
   }
 
   private cli(): string | undefined {
@@ -100,7 +102,8 @@ export class ClaudeProvider implements Provider {
     // Claude Code refuses --dangerously-skip-permissions as root unless it is told it runs in a sandbox.
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
-    const pctx: ToolContext = { cwd: turn.cwd, roots, vaultRoot: this.vaultRoot };
+    const vaultRoot = this.vaultRoot ?? turn.env.TESSERA_VAULT ?? path.dirname(this.stateDir);
+    const pctx: ToolContext = { cwd: turn.cwd, roots, vaultRoot, appDir: this.stateDir };
     // The shell keeps its folder between commands (the CLI names it with every tool call): relative paths and
     // patterns of a command are judged from there.
     let shellCwd = turn.cwd;
@@ -111,7 +114,7 @@ export class ClaudeProvider implements Provider {
       const command = hardenedCommand(input.command, ctxFor(name));
       return command === input.command ? input : { ...input, command };
     };
-    const chat = { path: turn.chatPath, id: turn.chatId ?? (await chatIdOf(this.vaultRoot, turn.chatPath)) };
+    const chat = { path: turn.chatPath, id: turn.chatId ?? (await chatIdOf(vaultRoot, turn.chatPath)) };
     const denial = () => ({ behavior: 'deny' as const, message: turn.permission === 'readonly' ? READONLY_DENIAL : APP_DATA_DENIAL });
     const canUseTool = async (
       name: string,

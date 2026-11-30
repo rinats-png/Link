@@ -356,7 +356,9 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
           : `Von ${who} führt kein Pfeil weiter, der zu dieser Antwort passt.`;
   const targetOf = (word: string) => {
     const doc = store.state.doc;
-    const to = doc?.edges.find((e) => e.fromNode === item.nodeId && e.when?.trim().toUpperCase() === word.toUpperCase())?.toNode;
+    // The chat that said it: the entry's node, or for a limit (whose node is where the arrow leads) the arrow's start.
+    const from = item.kind === 'limit' ? doc?.edges.find((e) => e.id === item.edgeId)?.fromNode : item.nodeId;
+    const to = doc?.edges.find((e) => e.fromNode === from && e.when?.trim().toUpperCase() === word.toUpperCase())?.toNode;
     const n = doc?.nodes.find((x) => x.id === to);
     return n?.type === 'file' ? `Geht an ${displayName(n.file)}` : undefined;
   };
@@ -457,7 +459,8 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
           ))}
         </dl>
       ) : null}
-      {item.preview ? (
+      {/* With both positions shown, the held answer stands there already. */}
+      {item.preview && !item.positions?.length ? (
         <button className={`fw-preview${expanded ? ' is-open' : ''}`} onClick={() => setExpanded(!expanded)} aria-expanded={expanded} title={expanded ? 'Weniger' : 'Ganz zeigen'}>
           {item.preview}
         </button>
@@ -486,6 +489,12 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
       ) : (
         <div className="fw-actions">{actions}</div>
       )}
+      {item.kind === 'limit' && sendback === null ? (
+        <p className="fw-hint">
+          „Weiter“ erlaubt noch einmal so viele.
+          {item.accept ? ` „Annehmen wie es ist“ gibt den letzten Stand als ${item.accept} weiter${targetOf(item.accept) ? ` (${targetOf(item.accept)!.replace(/^Geht/, 'geht')})` : ''}.` : ''}
+        </p>
+      ) : null}
     </li>
   );
 }

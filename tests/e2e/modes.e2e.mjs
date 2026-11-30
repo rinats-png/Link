@@ -11,13 +11,14 @@ await scenario('modes', { env: onlyDemoEnv() }, async ({ app, browser, step, sho
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(app.baseUrl);
   const dialog = page.getByRole('dialog', { name: 'Agenten zusammenarbeiten lassen' });
-  const option = (name) => dialog.getByRole('option', { name });
+  const list = dialog.getByRole('listbox', { name: 'Arbeitsweisen' });
+  const option = (name) => list.getByRole('option', { name });
   const pick = (what, role) => dialog.getByRole('combobox', { name: `${what} von ${role}`, exact: true });
 
   step('Startansicht: die Kachel öffnet den Dialog, sieben Arbeitsweisen, darunter die vier weiteren Vorlagen');
   await page.locator('.start-view').getByRole('button', { name: 'Agenten zusammenarbeiten lassen', exact: true }).click();
   await option(/^Bauen und prüfen/).waitFor();
-  assert.equal(await dialog.getByRole('option').count(), 11);
+  assert.equal(await list.getByRole('option').count(), 11);
   const names = await dialog.locator('.modes-name').allInnerTexts();
   assert.deepEqual(names.slice(0, 7), ['Bauen und prüfen', 'Richtung und Umsetzung', 'Zwei Entwürfe, ein Schiedsrichter', 'Fehlerjagd', 'Rat', 'Sparsam', 'Fachprüfung']);
   assert.equal(await dialog.locator('.modes-sub').innerText(), 'Weitere Vorlagen');
@@ -25,8 +26,8 @@ await scenario('modes', { env: onlyDemoEnv() }, async ({ app, browser, step, sho
   // What it is for, how it runs (as a drawing made of its roles), and where it will go.
   await option(/^Bauen und prüfen/).getByText('Für Änderungen am Code').waitFor();
   const sketch = dialog.getByRole('img', { name: /^Ablauf: Der Erbauer setzt um/ });
-  assert.deepEqual(await sketch.locator('.fs-node text').allInnerTexts(), ['Erbauer', 'Prüfer', 'Ergebnis']);
-  assert.deepEqual((await sketch.locator('.fs-edge text').allInnerTexts()).sort(), ['FAIL', 'PASS']);
+  assert.deepEqual(await sketch.locator('.fs-node text').allTextContents(), ['Erbauer', 'Prüfer', 'Ergebnis']);
+  assert.deepEqual((await sketch.locator('.fs-edge text').allTextContents()).sort(), ['FAIL', 'PASS']);
   await dialog.getByText('Kommt in einen neuen Ordner „Bauen und prüfen“').waitFor();
 
   step('Nur der Demo-Agent ist bereit: der Dialog sagt es, jede Rolle ist mit ihm besetzt, andere KIs sind ausgegraut');
@@ -34,14 +35,14 @@ await scenario('modes', { env: onlyDemoEnv() }, async ({ app, browser, step, sho
   for (const role of ['Erbauer', 'Prüfer']) {
     assert.equal(await pick('KI', role).inputValue(), 'demo');
     assert.equal(await pick('Aufwand', role).count(), 0, 'the demo agent knows no effort levels');
-    await dialog.getByRole('group', { name: role, exact: true }).getByText('entfällt – Demo kennt keine Stufen').waitFor();
+    await dialog.getByRole('group', { name: role, exact: true }).getByText('Demo kennt keine Stufen').waitFor();
   }
   assert.deepEqual(await pick('Rechte', 'Prüfer').locator('option').allInnerTexts(), ['Nur lesen', 'Erst fragen', 'Änderungen erlaubt', 'Alles erlaubt']);
   assert.equal(await pick('Rechte', 'Prüfer').inputValue(), 'readonly');
   const codex = pick('KI', 'Prüfer').locator('option[value="codex"]');
-  assert.equal(await codex.isDisabled(), true);
-  assert.match(await codex.innerText(), /^Codex – nicht/);
-  await dialog.getByRole('list', { name: 'Nicht bereit' }).getByText(/^Codex ist nicht/).waitFor();
+  assert.equal(await codex.evaluate((o) => o.disabled), true, 'a KI that is not ready cannot be chosen');
+  assert.equal(await codex.textContent(), 'Codex – nicht installiert');
+  await dialog.getByRole('list', { name: 'Nicht bereit' }).getByText(/^Codex – CLI codex nicht gefunden/).waitFor();
   await shot(page, 'modes-dialog-demo');
 
   step('Tastatur: Pfeile wählen, Esc schließt; über die Befehlspalette geöffnet erscheint er ohne Bewegung');
@@ -72,7 +73,7 @@ await scenario('modes', { env: onlyDemoEnv() }, async ({ app, browser, step, sho
 
   step('Aufgabe: Enter in der Liste führt ins Aufgabenfeld, mit Text heißt der Knopf „Anlegen und starten“, Strg+Enter legt an');
   await dialog.getByRole('button', { name: 'Anlegen', exact: true }).waitFor();
-  await dialog.getByRole('listbox', { name: 'Arbeitsweisen' }).focus();
+  await list.focus();
   await page.keyboard.press('Enter');
   assert.ok(await page.evaluate(() => document.activeElement?.id === 'modes-task'), 'Enter moves on to the task');
   await page.keyboard.type('Schreib einen kurzen Gruß.');
