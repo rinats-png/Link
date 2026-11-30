@@ -13,7 +13,7 @@ import { useModal } from '../ui/useModal';
 import { readiness, READINESS_LABEL } from '../lib/providers';
 import { ReadyChip, StepText, useProviders as useKiProviders } from './KiStatus';
 import { PRODUCT_NAME } from '../lib/product';
-import { PERMISSION_LABEL } from '../views/chat/util';
+import { PERMISSION_LABEL, toneVar } from '../views/chat/util';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'look', label: 'Aussehen', icon: <PaletteIcon size={15} /> },
@@ -380,7 +380,7 @@ function ProvidersSection() {
         <ul className="provider-list">
           {providers.map((p) => (
             <li key={p.id} className="provider">
-              <span className="provider-dot" style={{ background: `var(--tone-${['claude', 'codex', 'demo'].includes(p.id) ? p.id : 'other'})` }} aria-hidden />
+              <span className="provider-dot" style={{ background: toneVar(p.id) }} aria-hidden />
               <span className="provider-main">
                 <strong>{p.name}</strong>
                 <span>

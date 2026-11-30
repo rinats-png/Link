@@ -203,7 +203,7 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const perLine = !!group.flow?.oneTaskPerLine;
-  const starts = startChats(nodes, edges).map((n) => (n.type === 'file' ? displayName(n.file) : ''));
+  const starts = startChats(nodes, edges, group.flow?.start).map((n) => (n.type === 'file' ? displayName(n.file) : ''));
   useDismiss(true, [ref, anchor], close);
 
   const start = async (restart = false) => {
@@ -301,7 +301,7 @@ function WaitingPopover({ canvas, group, items, anchor, close }: { canvas: strin
   useDismiss(true, [ref, anchor], close);
   const shown = items.filter((i) => !gone.includes(i.id));
 
-  const decide = (item: WaitingItem, decision: 'keep' | 'drop' | 'sendback', text?: string) => {
+  const decide = (item: WaitingItem, decision: 'keep' | 'drop' | 'sendback' | 'accept', text?: string) => {
     setGone((g) => [...g, item.id]);
     api.flows
       .decide(canvas, group.id, item.id, decision, text)
@@ -328,7 +328,7 @@ function WaitingPopover({ canvas, group, items, anchor, close }: { canvas: strin
   );
 }
 
-function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingItem; decide: (d: 'keep' | 'drop' | 'sendback', text?: string) => void }) {
+function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingItem; decide: (d: 'keep' | 'drop' | 'sendback' | 'accept', text?: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [sendback, setSendback] = useState<string | null>(null);
   const store = getCanvasStore(canvas);
@@ -404,6 +404,11 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
           <button className="btn primary sm" onClick={() => decide('keep')}>
             Weiter
           </button>
+          {item.accept ? (
+            <button className="btn sm" title={`Die Antwort geht als ${item.accept} weiter`} onClick={() => decide('accept')}>
+              Annehmen wie es ist
+            </button>
+          ) : null}
           <button className="btn ghost sm" onClick={() => decide('drop')}>
             Stopp
           </button>
@@ -442,6 +447,16 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
         <span className="fw-kind">{KIND_LABEL[item.kind]}</span>
         <span>{text}</span>
       </button>
+      {item.positions?.length ? (
+        <dl className="fw-positions">
+          {item.positions.map((p) => (
+            <div key={p.name}>
+              <dt>{p.name}</dt>
+              <dd>{p.text}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {item.preview ? (
         <button className={`fw-preview${expanded ? ' is-open' : ''}`} onClick={() => setExpanded(!expanded)} aria-expanded={expanded} title={expanded ? 'Weniger' : 'Ganz zeigen'}>
           {item.preview}

@@ -4,8 +4,8 @@ import { nextStep, readiness, READINESS_LABEL } from '../lib/providers';
 import { useChats } from '../store/chats';
 import { useSettings } from '../store/settings';
 import { toast } from '../ui/overlays';
+import { toneVar } from '../views/chat/util';
 
-const tone = (id: string) => `var(--tone-${['claude', 'codex', 'demo'].includes(id) ? id : 'other'})`;
 
 /** The next step of a KI as text, with `commands` set in mono. */
 export function StepText({ provider }: { provider: ProviderInfo }) {
@@ -59,7 +59,7 @@ export function KiStatus() {
       <ul>
         {providers.map((p) => (
           <li key={p.id} className="start-ki" data-provider={p.id}>
-            <span className="pdot" style={{ background: tone(p.id) }} aria-hidden />
+            <span className="pdot" style={{ background: toneVar(p.id) }} aria-hidden />
             <strong>{p.name}</strong>
             <ReadyChip provider={p} />
             {p.id === def && <span className="start-ki-default">für neue Chats</span>}

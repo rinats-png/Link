@@ -53,6 +53,8 @@
   /* Provider-Töne: dezente Kennfarbe je KI */
   --tone-claude: #ecc170;
   --tone-codex: #7fb9c4;
+  --tone-gemini: #86a9dc;
+  --tone-grok: #a9c08a;
   --tone-demo: #9fc0c9;
   --tone-other: #94a6a3;
 
@@ -178,6 +180,8 @@
   --ok: #2a8069;
   --tone-claude: #b5502f;
   --tone-demo: #4d7f96;
+  --tone-gemini: #3f63a6;
+  --tone-grok: #5c7a3a;
   --c2: #b5502f;
   --c4: #2a8069;
   --ground:
@@ -222,6 +226,8 @@
     --ok: #2a8069;
     --tone-claude: #b5502f;
     --tone-demo: #4d7f96;
+    --tone-gemini: #3f63a6;
+    --tone-grok: #5c7a3a;
     --c2: #b5502f;
     --c4: #2a8069;
     --ground:

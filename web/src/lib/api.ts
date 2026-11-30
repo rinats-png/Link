@@ -174,7 +174,7 @@ export const api = {
       request<{ groupId: string }>('POST', '/api/flows/from-template', { canvas, templateId, x, y }),
     log: (canvas: string, groupId: string) => request<FlowLogEntry[]>('GET', '/api/flows/log' + q({ canvas, groupId })),
     waiting: (canvas: string, groupId: string) => request<FlowWaitingItem[]>('GET', '/api/flows/waiting' + q({ canvas, groupId })),
-    decide: (canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback', text?: string) =>
+    decide: (canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback' | 'accept', text?: string) =>
       request<object>('POST', '/api/flows/decide', { canvas, groupId, itemId, decision, text }),
     // TODO Vertrag: GET /api/flows/card-routes?path= and POST /api/flows/emit { canvas, groupId, nodeId, text } → { runId }.
     cardRoutes: (path: string) => request<CardRoute[]>('GET', '/api/flows/card-routes' + q({ path })),

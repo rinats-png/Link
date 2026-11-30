@@ -111,8 +111,8 @@ export function permissionAsk(tool: string, summary: string): { title: string; b
 
 export const EFFORT_LABEL = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximal' } as const;
 
-export const toneVar = (provider: string) =>
-  ['claude', 'codex', 'demo'].includes(provider) ? `var(--tone-${provider})` : 'var(--tone-other)';
+/** The KI's own tone if tokens.css has one (`--tone-<id>`), else the neutral one: no list of KIs to keep here. */
+export const toneVar = (provider: string) => (/^[a-z0-9-]+$/.test(provider) ? `var(--tone-${provider}, var(--tone-other))` : 'var(--tone-other)');
 
 export async function copyText(text: string): Promise<boolean> {
   try {

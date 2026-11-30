@@ -340,8 +340,11 @@ export function flowEdges(canvas: string, groupId: string): CanvasEdge[] {
 /** Member chats without an incoming arrow from another member: where a start goes. */
 /** Same rule as the engine (server/flows/model.ts startNodes): chats without an incoming arrow; in a loop, arrows
  *  with a word do not count; failing that, the leftmost chat. */
-export function startChats(nodes: CanvasNode[], edges: CanvasEdge[]): CanvasNode[] {
+export function startChats(nodes: CanvasNode[], edges: CanvasEdge[], named?: string[]): CanvasNode[] {
   const chats = nodes.filter((n) => n.type === 'file' && n.file.endsWith('.chat'));
+  // Named explicitly in the flow's config (`start`): these, whatever the arrows say.
+  const marked = chats.filter((n) => named?.includes(n.id));
+  if (marked.length) return marked;
   const free = (list: CanvasEdge[]) => {
     const fed = new Set(list.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));
     return chats.filter((n) => !fed.has(n.id));

@@ -303,7 +303,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await snap('g-undone');
   assert.equal(git('status', '--porcelain').toString().trim(), '', 'the repo is clean again');
 
-  step('h: Flow: Vorlage „Plan → Bau → Prüfung“, starten, wartet auf dich, „Als bestanden weiter“, Ergebnis, Protokoll');
+  step('h: Flow: Vorlage „Plan → Bau → Prüfung“, starten, eine Runde Nachbessern (FAIL, dann PASS), Ergebnis, Protokoll');
   assert.equal((await app.apiOk('GET', '/api/settings')).defaultProvider, 'demo', 'the flow chats start on the demo agent');
   await page.getByRole('tab', { name: /Board/ }).click();
   await view.waitFor();
@@ -332,22 +332,16 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   const startBox = page.getByRole('textbox', { name: 'Womit soll der Flow starten?' });
   await startBox.fill('Entwirf einen Plan für ein Haustier-Tagebuch.');
   await startBox.press('Enter');
-  // The demo agent writes no PASS/FAIL, so the check's answer fits no arrow: the flow waits for the user.
-  await bar.locator('.flow-state', { hasText: 'wartet auf dich' }).waitFor({ timeout: 30_000 });
-  const waiting = await app.apiOk('GET', `/api/flows/waiting?canvas=${encodeURIComponent(BOARD)}&groupId=${flowGroup.id}`);
-  assert.equal(waiting.length, 1);
-  assert.equal(waiting[0].kind, 'no-route');
-  assert.deepEqual([...waiting[0].options].sort(), ['FAIL', 'PASS']);
+  // Asked for a verdict, the demo agent ends with FAIL the first time and PASS after the rework: the flow runs one
+  // round back to the builder and finishes by itself. (The "wartet auf dich" popover and its decisions: flow.e2e, connect.e2e.)
+  await bar.locator('.flow-state', { hasText: 'fertig' }).waitFor({ timeout: 60_000 });
   for (const key of ['Planer', 'Bauer', 'Prüfer']) {
     const node = members.find((m) => m.file.includes(key));
     const c = await app.readJson(node.file);
     assert.ok(c.messages.some((m) => m.role === 'assistant' && m.text.includes('Demo-Agent')), `${key} answered`);
   }
-  await snap('h-flow-waiting');
-  await bar.locator('.flow-state').click();
-  const pop = page.getByRole('dialog', { name: 'Wartet auf dich' });
-  await pop.getByRole('button', { name: /Als bestanden weiter/ }).click();
-  await eventually(async () => (await app.readText(resultNode.file)).includes('Demo-Agent'), 20_000, 'result note has the answer');
+  await snap('h-flow-done');
+  await eventually(async () => /PASS\s*$/.test(await app.readText(resultNode.file)), 20_000, 'result note has the accepted answer');
   await bar.locator('.flow-state', { hasText: 'fertig' }).waitFor({ timeout: 20_000 });
   assert.equal((await app.apiOk('GET', `/api/flows/waiting?canvas=${encodeURIComponent(BOARD)}&groupId=${flowGroup.id}`)).length, 0);
   await bar.click({ button: 'right' });
@@ -358,7 +352,8 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   assert.ok((await log.locator('.flow-log-row').count()) >= 4, 'the log lists the hops of the run');
   const logText = await log.innerText();
   assert.match(logText, /Lauf/);
-  assert.match(logText, /PASS/);
+  assert.match(logText, /Prüfer → Bauer/, 'one round back to the builder');
+  assert.match(logText, /Prüfer → Ergebnis/);
   await eventually(async () => (await log.evaluate((el) => getComputedStyle(el).opacity)) === '1', 3000, 'log panel finished sliding in');
   await snap('h-flow-log');
   // With the frame selected, the first Esc only clears the selection; the second closes the log.

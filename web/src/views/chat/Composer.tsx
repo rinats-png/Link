@@ -343,7 +343,13 @@ export function Composer({
     if ((!raw && files.length === 0) || sending || uploading) return;
     if (!skills.length && (await runCommand(raw))) return;
     onNote(undefined);
-    if (await sendRaw(messageFromState())) clearAll();
+    const sent = text;
+    if (!(await sendRaw(messageFromState()))) return;
+    // What was typed while the request was on its way stays (the next message, to be queued).
+    setText((now) => (now === sent ? '' : now));
+    setSkills([]);
+    setRefs([]);
+    useAttachments.getState().clear(path);
   };
 
   // Fill requests (from other modules), also when the chat was just mounted.

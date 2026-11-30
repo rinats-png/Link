@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { CanvasGroupNode, CanvasNode, FlowConfig, FlowSchedule } from '@shared/types';
+import type { CanvasGroupNode, CanvasNode, EffortLevel, FlowConfig, FlowSchedule } from '@shared/types';
 import { api } from '../../lib/api';
 import { displayName } from '../../lib/paths';
 import { fetchChat, useChats } from '../../store/chats';
@@ -9,6 +9,7 @@ import { formatShortcut } from '../../lib/commands';
 import { getCanvasStore } from '../api';
 import { flowMembers } from './state';
 import { PRODUCT_NAME } from '../../lib/product';
+import { EFFORT_LABEL, toneVar } from '../../views/chat/util';
 
 /** Renders a dialog in its own root above everything; `close` unmounts it. */
 export function mountOverlay(render: (close: () => void) => ReactNode): void {
@@ -123,7 +124,7 @@ export function openRoles(canvas: string, groupId: string): void {
   mountOverlay((close) => <RolesDialog canvas={canvas} groupId={groupId} close={close} />);
 }
 
-type ChatMeta = { provider: string; model: string };
+type ChatMeta = { provider: string; model: string; effort: EffortLevel | '' };
 const modelName = (p: { models: { id: string; label: string }[] } | undefined, id: string) => p?.models.find((x) => x.id === id)?.label ?? id;
 
 function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
@@ -140,7 +141,7 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
     for (const c of chats) {
       void fetchChat(c.file)
         .then((f) => {
-          const m = { provider: f.provider, model: f.model || 'default' };
+          const m: ChatMeta = { provider: f.provider, model: f.model || 'default', effort: f.effort ?? '' };
           setWas((w) => ({ ...w, [c.id]: m }));
           setMeta((x) => (x[c.id] ? x : { ...x, [c.id]: m }));
         })
@@ -155,8 +156,8 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
     for (const c of chats) {
       const m = meta[c.id];
       const w = was[c.id];
-      if (!m || !w || (m.provider === w.provider && m.model === w.model)) continue;
-      api.chats.setMeta(c.file, { provider: m.provider, model: m.model }).catch((err: Error) => toast(`${displayName(c.file)}: ${err.message}`));
+      if (!m || !w || (m.provider === w.provider && m.model === w.model && m.effort === w.effort)) continue;
+      api.chats.setMeta(c.file, { provider: m.provider, model: m.model, effort: m.effort as EffortLevel }).catch((err: Error) => toast(`${displayName(c.file)}: ${err.message}`));
     }
     close();
   };
@@ -176,15 +177,16 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
                   <span className="flow-role-name">{name}</span>
                   {m ? (
                     <span className="flow-role-ki">
-                      <span className="flow-role-tone" style={{ background: `var(--tone-${['claude', 'codex', 'demo'].includes(m.provider) ? m.provider : 'other'})` }} aria-hidden />
+                      <span className="flow-role-tone" style={{ background: toneVar(m.provider) }} aria-hidden />
                       <select
                         className="input"
                         aria-label={`KI von ${name}`}
                         value={m.provider}
                         onChange={(e) => {
                           // A model the new KI does not have falls back to the KI's own default (said below).
-                          const keeps = providers.find((x) => x.id === e.target.value)?.models.some((x) => x.id === m.model);
-                          setMeta((x) => ({ ...x, [c.id]: { provider: e.target.value, model: keeps ? m.model : 'default' } }));
+                          const next = providers.find((x) => x.id === e.target.value);
+                          const keeps = next?.models.some((x) => x.id === m.model);
+                          setMeta((x) => ({ ...x, [c.id]: { provider: e.target.value, model: keeps ? m.model : 'default', effort: m.effort && next?.efforts?.includes(m.effort) ? m.effort : '' } }));
                           setReset((r) => ({ ...r, [c.id]: !keeps && m.model !== 'default' ? modelName(p, m.model) : '' }));
                         }}
                       >
@@ -219,6 +221,21 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
                           </option>
                         )}
                       </select>
+                      {p?.efforts?.length ? (
+                        <select
+                          className="input flow-role-effort"
+                          aria-label={`Aufwand von ${name}`}
+                          value={m.effort}
+                          onChange={(e) => setMeta((x) => ({ ...x, [c.id]: { ...m, effort: e.target.value as ChatMeta['effort'] } }))}
+                        >
+                          <option value="">Aufwand: automatisch</option>
+                          {p.efforts.map((e) => (
+                            <option key={e} value={e}>
+                              Aufwand: {EFFORT_LABEL[e]}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
                     </span>
                   ) : null}
                 </div>

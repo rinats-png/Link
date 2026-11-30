@@ -175,6 +175,22 @@
 .fw-item[data-kind='failed'] .fw-kind {
   color: var(--danger);
 }
+/* Round limit: where both sides stand. */
+.fw-positions {
+  display: grid;
+  gap: var(--s1);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.fw-positions dt {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.fw-positions dd {
+  margin: 0;
+}
 .fw-preview {
   display: -webkit-box;
   overflow: hidden;
@@ -370,6 +386,9 @@ textarea.input.flow-brief {
 /* The model: room for "Vorgabe der KI (…)". */
 .flow-role-ki select + select {
   width: 230px;
+}
+.flow-role-ki select.flow-role-effort {
+  width: 190px;
 }
 .flow-role-tone {
   width: 8px;
