@@ -33,6 +33,8 @@ interface Server {
   port: number;
   vault: string;
   version: string;
+  /** Window cookie of this server start (`name=value`), handed over by the server host over IPC. */
+  cookie: string;
 }
 
 let server: Server | null = null;
@@ -70,7 +72,18 @@ async function start(): Promise<void> {
     return;
   }
   writeStatus();
+  await setWindowCookie();
   showWindow();
+}
+
+/**
+ * The server answers only to who shows the secret of its start. The window gets it as a cookie before the first
+ * page loads; nothing else on this computer can read it from here.
+ */
+async function setWindowCookie(): Promise<void> {
+  if (!server) return;
+  const i = server.cookie.indexOf('=');
+  await session.defaultSession.cookies.set({ url: origin(), name: server.cookie.slice(0, i), value: server.cookie.slice(i + 1), httpOnly: true, sameSite: 'strict' });
 }
 
 /** Problems of the shell itself go into the same log file as the server's output. */
@@ -101,9 +114,10 @@ function startServer(): Promise<Server> {
     TESSERA_APP_ROOT: APP_ROOT,
     TESSERA_VAULT: vault,
     TESSERA_CTL_COMMAND: writeCtlWrapper(),
+    // Registers, settings and devices live in the app's own data folder, outside the vault and every working folder.
+    AETHER_DATA_DIR: app.getPath('userData'),
     // Port 0: the system picks a free one, so a server started from the repository (4517) keeps running.
     PORT: '0',
-    HOST: '127.0.0.1',
   };
   delete env.TESSERA_DEV;
 
@@ -137,8 +151,8 @@ function startServer(): Promise<Server> {
         reject(result);
       } else resolve(result);
     };
-    child.on('message', (m: { type?: string; port?: number; vault?: string; version?: string; message?: string }) => {
-      if (m?.type === 'ready' && m.port) settle({ child, port: m.port, vault: m.vault ?? vault, version: m.version ?? app.getVersion() });
+    child.on('message', (m: { type?: string; port?: number; vault?: string; version?: string; message?: string; cookie?: string }) => {
+      if (m?.type === 'ready' && m.port) settle({ child, port: m.port, vault: m.vault ?? vault, version: m.version ?? app.getVersion(), cookie: m.cookie ?? '' });
       else if (m?.type === 'error') settle(new Error(m.message ?? 'Unbekannter Fehler'));
     });
     child.on('exit', (code, signal) => {
@@ -169,6 +183,7 @@ async function serverExited(child: ChildProcess, code: number | string | null): 
     return fail(err);
   }
   writeStatus();
+  await setWindowCookie();
   if (win) void win.loadURL(`${origin()}/`);
   else showWindow();
 }
@@ -237,7 +252,7 @@ async function quit(): Promise<void> {
 /** Chats that are working or waiting for an answer. */
 async function busyAgents(): Promise<number> {
   try {
-    const res = await fetch(`${origin()}/api/activity`, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${origin()}/api/activity`, { headers: { cookie: server?.cookie ?? '' }, signal: AbortSignal.timeout(3000) });
     const items = (await res.json()) as { status?: string }[];
     return items.filter((i) => i.status === 'working' || i.status === 'waiting').length;
   } catch {
@@ -421,7 +436,8 @@ function guardContents(contents: WebContents): void {
     if (sameOrigin(url) && !new URL(url).pathname.startsWith('/vault-raw')) {
       return { action: 'allow', overrideBrowserWindowOptions: { backgroundColor: BACKGROUND, autoHideMenuBar: true, webPreferences: SECURE_PREFS } };
     }
-    openExternal(url);
+    if (sameOrigin(url)) void openVaultFile(url);
+    else openExternal(url);
     return { action: 'deny' };
   });
   contents.on('will-navigate', (e, url) => {
@@ -429,6 +445,22 @@ function guardContents(contents: WebContents): void {
     e.preventDefault();
     openExternal(url);
   });
+}
+
+/**
+ * A vault file opens in the user's browser, which has no window cookie. The server answers the window's request
+ * with an address that carries a ticket for that file's folder; that address is what the browser gets.
+ */
+async function openVaultFile(url: string): Promise<void> {
+  try {
+    const u = new URL(url);
+    u.searchParams.set('ticket', '1');
+    const res = await fetch(u, { redirect: 'manual', headers: { cookie: server?.cookie ?? '' }, signal: AbortSignal.timeout(5000) });
+    const to = res.headers.get('location');
+    if (res.status === 302 && to?.startsWith('/vault-raw/~')) openExternal(origin() + to);
+  } catch (err) {
+    logLine(`vault file could not be opened: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 function guardPermissions(): void {

@@ -163,7 +163,8 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
     const ext = path.extname(abs).toLowerCase();
     // A card runs without the app's origin, so it sends no cookie for its own pictures and scripts: it moves to an
     // address that carries a ticket for its folder.
-    if (ext === '.html' && caller && caller.kind !== 'ticket' && stripTicket(splat) === splat) {
+    // (`?ticket=1`: the desktop shell asks for such an address for any file, to hand it to the user's browser.)
+    if ((ext === '.html' || 'ticket' in req.query) && caller && caller.kind !== 'ticket' && stripTicket(splat) === splat) {
       const folder = rel.split('/').slice(0, -1).join('/');
       res.setHeader('Cache-Control', 'no-store');
       res.redirect(302, `/vault-raw/~${ctx.auth.rawTicket(folder)}/${rel.split('/').map(encodeURIComponent).join('/')}`);

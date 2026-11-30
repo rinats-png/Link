@@ -1278,6 +1278,15 @@ export class FlowEngine {
     return this.items(this.state(canvas, groupId));
   }
 
+  /** Every flow with something that waits for the user, oldest first. */
+  async waitingAll(): Promise<{ canvas: string; groupId: string; items: WaitingItem[] }[]> {
+    await this.ready;
+    return [...this.states.values()]
+      .map((st) => ({ canvas: st.canvas, groupId: st.groupId, items: this.items(st) }))
+      .filter((f) => f.items.length)
+      .sort((a, b) => Math.min(...a.items.map((i) => i.at)) - Math.min(...b.items.map((i) => i.at)));
+  }
+
   async logOf(canvas: string, groupId: string): Promise<FlowLogEntry[]> {
     await this.ready;
     return [...this.state(canvas, groupId).log].reverse().slice(0, LOG_PAGE);

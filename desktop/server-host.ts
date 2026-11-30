@@ -1,11 +1,12 @@
 // Runs the bundled Tessera server inside Electron's own Node (started by main.ts with ELECTRON_RUN_AS_NODE=1)
 // and talks to the main process over the IPC channel of child_process.fork:
-//   → { type: 'ready', port, vault, version } · { type: 'error', message }      ← { type: 'stop' }
+//   → { type: 'ready', port, vault, version, cookie } · { type: 'error', message }      ← { type: 'stop' }
+// `cookie` is the window cookie of this server start (name=value): only the shell gets it, over this channel.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 interface TesseraServer {
-  ctx: { config: { root: string; version: string } };
+  ctx: { config: { root: string; version: string }; auth: { windowCookie(): string } };
   listen(): Promise<number>;
   close(): Promise<void>;
 }
@@ -42,8 +43,8 @@ try {
   server = await createTessera();
   const port = await server.listen();
   const { config } = server.ctx;
-  console.log(`[tessera] http://127.0.0.1:${port}  vault: ${config.root}`);
-  process.send?.({ type: 'ready', port, vault: config.root, version: config.version });
+  console.log(`[aether] Server auf Port ${port}  Vault: ${config.root}`);
+  process.send?.({ type: 'ready', port, vault: config.root, version: config.version, cookie: server.ctx.auth.windowCookie() });
 } catch (err) {
   const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
   console.error('[tessera] start failed:', message);

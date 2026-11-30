@@ -66,7 +66,8 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
     if (announce) console.log(`[aether] Im Browser öffnen: ${loginUrl()}`);
   };
   let announce = false;
-  const loginUrl = () => `http://localhost:${config.dev ? Number(process.env.VITE_PORT ?? 5173) : config.port}/auth?token=${ctx.auth.newLogin()}`;
+  // In dev mode the page comes from Vite, which passes /auth on to this server (vite.config.ts).
+  const loginUrl = () => `${config.dev ? `http://localhost:${Number(process.env.VITE_PORT ?? 5173)}` : `http://127.0.0.1:${config.port}`}/auth?token=${ctx.auth.newLogin()}`;
   app.get('/auth', loginRoute(ctx.auth, printLogin));
   app.post('/api/flows/start', flowStartGate(ctx));
 

@@ -509,6 +509,7 @@ export type CardResponse =
 //   POST   /api/flows/from-template        { canvas, templateId, x, y, roles?: Record<Rollen-key, RoleSetup> } → { groupId, roles: RoleOutcome[] }
 //   GET    /api/flows/log?canvas=&groupId= → FlowLogEntry[]                        (neueste zuerst, höchstens 200)
 //   GET    /api/flows/waiting?canvas=&groupId= → FlowWaitingItem[]
+//   GET    /api/flows/waiting/all          → WaitingFlow[]                         (jeder Flow der Vault, in dem etwas auf den Nutzer wartet; ältester zuerst)
 //   POST   /api/flows/decide               { canvas, groupId, itemId, decision: 'keep' | 'drop' | 'sendback' | 'accept', text? } → {}   (accept nur bei `limit` mit `accept`)
 //   POST   /api/flows/pause                { canvas, groupId, paused: boolean } → {}
 // Zeitpläne
@@ -641,6 +642,15 @@ export interface FlowWaitingItem {
   /** Bei `limit` an einem Pfeil mit Wort: „Annehmen wie es ist“ (decide accept) gibt die Antwort als dieses Wort weiter, z. B. "PASS". */
   accept?: string;
   at: number;
+}
+
+/** Ein Flow, in dem etwas auf den Nutzer wartet (für „Braucht dich“, auch wenn seine Canvas nicht offen ist). */
+export interface WaitingFlow {
+  canvas: string;
+  groupId: string;
+  /** Name des Flow-Rahmens, sonst der Name der Canvas. */
+  name: string;
+  items: FlowWaitingItem[];
 }
 
 export interface FlowStateInfo {
