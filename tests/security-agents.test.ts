@@ -70,7 +70,7 @@ describe('M5: shell commands on the read list', () => {
     expect(commandDecision('edits', cmd, pctx())).toBe('ask');
     expect(commandDecision('full', cmd, pctx())).toBe('allow');
   });
-  it.each(['cat src/a.ts', 'ls -la', 'git show HEAD:package.json', 'git diff HEAD~1', 'cat README.md'])(
+  it.each(['cat src/a.ts', 'ls -la', 'git show HEAD:package.json', 'git diff --cached HEAD~1', 'cat README.md'])(
     '%j stays a plain read',
     (cmd) => expect(commandDecision('readonly', cmd, pctx())).toBe('allow'),
   );
@@ -303,11 +303,11 @@ describe('H2/H3: Claude adapter', () => {
       const sig = { signal: new AbortController().signal };
       const hook = (command: string, cwd?: string) => options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }, 'id', sig);
       // The hook sends it to canUseTool (the CLI would run a command it deems read-only as written) …
-      expect((await hook('git status')).hookSpecificOutput.permissionDecision).toBe('ask');
+      expect((await hook('git log -3')).hookSpecificOutput.permissionDecision).toBe('ask');
       // … which allows the rewritten command by itself.
-      const res = await options.canUseTool('Bash', { command: 'git status && git diff HEAD~1' }, sig);
+      const res = await options.canUseTool('Bash', { command: 'git log -3 && git diff --cached HEAD~1' }, sig);
       expect(res.behavior).toBe('allow');
-      expect(res.updatedInput.command).toMatch(/^git -c core\.fsmonitor=false .* status && git -c core\.fsmonitor=false .* diff --no-ext-diff --no-textconv HEAD~1$/);
+      expect(res.updatedInput.command).toMatch(/^git -c core\.fsmonitor=false .* log --no-ext-diff --no-textconv -3 && git -c core\.fsmonitor=false .* diff --no-ext-diff --no-textconv --cached HEAD~1$/);
       expect(await hook('ls -la')).toEqual({});
       expect((await options.canUseTool('Bash', { command: 'ls -la' }, sig)).updatedInput).toEqual({ command: 'ls -la' });
       // The folder the CLI names for the shell is where relative paths are judged from.

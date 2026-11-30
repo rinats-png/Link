@@ -283,9 +283,8 @@ describe('readonly and the read-only command list', () => {
     'grep -rn TODO src',
     'rg -n "foo bar" server',
     'find . -name "*.md"',
-    'git status',
     'git log --oneline -5',
-    'git diff HEAD~1',
+    'git diff --cached HEAD~1',
     'git show HEAD:package.json',
     'grep -rn x src | head -5',
     'cat a.txt | wc -l',
@@ -296,7 +295,7 @@ describe('readonly and the read-only command list', () => {
     "find . -name '*.ts' -not -path './node_modules/*'",
     'head -n 3 docs/*.md',
     'git log --oneline --stat -3',
-    'git diff --stat HEAD~2 -- src',
+    'git diff --cached --stat HEAD~2 -- src',
     'ls | sort -r | uniq -c',
     'echo "exit=$?"',
   ];
@@ -370,7 +369,7 @@ describe('readonly and the read-only command list', () => {
     let chat = await finished(ro);
     expect(chat.pending ?? []).toEqual([]);
     expect(lastMsg(chat).steps!.find((x) => x.kind === 'run')).toMatchObject({ label: 'führt printf hallo > hallo.txt aus', ok: false });
-    await s.rt.send(ro, 'shell: git status');
+    await s.rt.send(ro, 'shell: git log --oneline -3');
     chat = await finished(ro, 2);
     expect(lastMsg(chat).steps!.find((x) => x.kind === 'run')).toMatchObject({ ok: true });
 

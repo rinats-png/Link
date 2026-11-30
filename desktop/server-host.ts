@@ -1,12 +1,13 @@
 // Runs the bundled Tessera server inside Electron's own Node (started by main.ts with ELECTRON_RUN_AS_NODE=1)
 // and talks to the main process over the IPC channel of child_process.fork:
-//   → { type: 'ready', port, vault, version, cookie } · { type: 'error', message }      ← { type: 'stop' }
+//   → { type: 'ready', port, vault, version, cookie, host } · { type: 'error', message }      ← { type: 'stop' }
 // `cookie` is the window cookie of this server start (name=value): only the shell gets it, over this channel.
+// `host` is the window's own host name (`aether-….localhost`); the cookie belongs to it.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 interface TesseraServer {
-  ctx: { config: { root: string; version: string }; auth: { windowCookie(): string } };
+  ctx: { config: { root: string; version: string }; auth: { windowCookie(): string; windowHost: string } };
   listen(): Promise<number>;
   close(): Promise<void>;
 }
@@ -44,7 +45,7 @@ try {
   const port = await server.listen();
   const { config } = server.ctx;
   console.log(`[aether] Server auf Port ${port}  Vault: ${config.root}`);
-  process.send?.({ type: 'ready', port, vault: config.root, version: config.version, cookie: server.ctx.auth.windowCookie() });
+  process.send?.({ type: 'ready', port, vault: config.root, version: config.version, cookie: server.ctx.auth.windowCookie(), host: server.ctx.auth.windowHost });
 } catch (err) {
   const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
   console.error('[tessera] start failed:', message);

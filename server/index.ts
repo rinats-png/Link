@@ -20,7 +20,7 @@ import { registerSkills } from './skills';
 import { registerRemote } from './remote';
 import { registerVaultRoutes } from './vault/routes';
 import { watchVault } from './vault/watcher';
-import { appHeaders, guard, guardUpgrades, loginRoute, rawRefusal } from './security';
+import { appHeaders, guard, guardUpgrades, loginRoute, rawRefusal, windowHostFor } from './security';
 import { Health } from './health';
 import { migrateLegacyAppData } from './vault/appdata';
 import { flowStartGate } from './flows/engine';
@@ -45,6 +45,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   const health = new Health();
   await migrateLegacyAppData(config, health);
   const ctx = await createContext(config, health);
+  ctx.auth.windowHost = await windowHostFor(config.appDir);
   // Git is not bundled (desktop app): without it there are no per-turn snapshots, diffs or undo.
   if (!findExecutable('git'))
     ctx.health.add('warn', 'Git wurde nicht gefunden. Ohne Git gibt es keine Schattenkopien, keine Diffs und kein Rückgängig für Agenten-Züge. Git installieren (https://git-scm.com) und die App neu starten.', 'git');
@@ -71,7 +72,8 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   };
   let announce = false;
   // In dev mode the page comes from Vite, which passes /auth on to this server (vite.config.ts).
-  const loginUrl = () => `${config.dev ? `http://localhost:${Number(process.env.VITE_PORT ?? 5173)}` : `http://127.0.0.1:${config.port}`}/auth?token=${ctx.auth.newLogin()}`;
+  // Under the window's own host name (security.ts, windowHostFor): the cookie the address sets reaches no other server.
+  const loginUrl = () => `http://${ctx.auth.windowHost}:${config.dev ? Number(process.env.VITE_PORT ?? 5173) : config.port}/auth?token=${ctx.auth.newLogin()}`;
   app.get('/auth', loginRoute(ctx.auth, printLogin));
   app.post('/api/flows/start', flowStartGate(ctx));
 
@@ -156,7 +158,7 @@ if (isMain) {
   console.log(`[aether] Server auf Port ${port}  Vault: ${config.root}  App-Daten: ${config.appDir}${config.dev ? '  (dev, Oberfläche über Vite)' : ''}`);
   console.log(`[aether] Im Browser öffnen: ${t.loginUrl({ announce: true })}`);
   // Whoever started this server as a child with an IPC channel (the E2E harness) gets the window cookie that way.
-  process.send?.({ type: 'ready', port, cookie: t.ctx.auth.windowCookie(), vault: config.root });
+  process.send?.({ type: 'ready', port, cookie: t.ctx.auth.windowCookie(), host: t.ctx.auth.windowHost, vault: config.root });
   const stop = async () => {
     await t.close();
     process.exit(0);

@@ -70,7 +70,9 @@ das jeder Agent für seinen Zug bekommt; siehe „Sicherheit“).
 - Dateien schreibt der Client nur über `useFileText`/`useFileJson`/`saveFile` (mit `ifMtime`); `.chat` schreibt nur der Server.
 - Adressen aus Dateiinhalt laufen durch `lib/urls.ts`, bevor sie in `src`/`href`/`window.open` landen.
 - Server: `normalizeVaultPath`/`vault.abs` für jeden Pfad vom Client, `isSecretPath` für Geheimnisse,
-  `SAFE_GIT_CONFIG`/`SAFE_GIT_ENV` (`changes/git.ts`) für jeden Git-Aufruf in einem Nutzer-Repo,
+  `SAFE_GIT_CONFIG`/`SAFE_GIT_ENV` (`changes/git.ts`) für jeden Git-Aufruf in einem Nutzer-Repo und `isolated()` für jeden,
+  der Dateien des Arbeitsbaums liest oder schreibt (`status`, `add`, Auschecken: eigenes Git-Verzeichnis ohne Config und
+  `info/attributes` des Repos, deren Filter sonst liefen),
   `toolDecision`/`commandDecision` für Agentenrechte, `WorktreeRegistry` als einzige Quelle für eigene Kopien.
 
 ## App-Daten und Autorität
@@ -118,8 +120,12 @@ Start) sagt, was fehlt.
 **Wer fragt?** (`server/security.ts`, `Auth`; Entscheidung in `server/remote/access.ts`, erste Schicht im Express-Stapel
 und bei jedem WebSocket-Handshake.) Loopback allein beweist nichts. Jeder Serverstart würfelt ein Geheimnis; eine lokale
 Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
-- **Fenster**: Cookie `aether_session_<Port>` (HttpOnly, SameSite=Strict). Die Desktop-Hülle setzt es vor dem Laden; im
-  Browser setzt es die Adresse aus dem Terminal (`GET /auth?token=…`, einmal gültig, leitet auf `/` um). Ohne Cookie: 401
+- **Fenster**: Cookie `aether_session_<Port>` (HttpOnly, SameSite=Strict) unter einem eigenen Host-Namen
+  `aether-<Zufall>.localhost` (`windowHostFor`, gemerkt in `<appDir>/window-host`; Chromium und Firefox lösen `*.localhost`
+  selbst zu Loopback auf, der Server bindet weiter nur an `127.0.0.1`). Browser trennen Cookies nach Host, nicht nach Port:
+  unter `127.0.0.1` bekäme jeder andere lokale Server das Cookie, den der Browser öffnet oder die Web-Ansicht einbettet. Die
+  Desktop-Hülle setzt es vor dem Laden; im Browser setzt es die Adresse aus dem Terminal (`http://aether-….localhost:<Port>/auth?token=…`,
+  einmal gültig, leitet auf `/` um; dieselbe Adresse mit `127.0.0.1` geht weiter, dann ohne diese Trennung). Ohne Cookie: 401
   `{ login: true }`, die Oberfläche geht dann auf `/auth`. Wer den Server als Kindprozess mit IPC-Kanal startet
   (E2E-Harness, Hülle), bekommt das Cookie über den Kanal; im selben Prozess: `ctx.auth.windowCookie()`.
 - **Agent**: je Zug ein eigenes Token (`AETHER_TOKEN`, neben `TESSERA_URL`) für `tessera-ctl`. Es erreicht nur

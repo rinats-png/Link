@@ -23,9 +23,13 @@ Aus ist der Normalzustand: Tessera hört sonst nur auf `127.0.0.1`.
   per Portfreigabe ins offene Internet stellen. Namen (MagicDNS) lässt die Host-Prüfung nicht zu, nur IP-Adressen.
 
 ## Regeln (so setzt der Server sie durch)
-**Wer ist „der Rechner“?** Das Fenster, das das Geheimnis dieses Serverstarts zeigt (Cookie, siehe `docs/MODULES.md`,
-„Sicherheit“) — nicht jede Anfrage vom Loopback (`127.0.0.1`, `::1`): die kann jedes Programm und jedes Konto auf dem
-Rechner stellen. Ein Agent mit seinem Token für `tessera-ctl` ist nicht der Rechner. Hinter dem Vite-Entwicklungs-Proxy
+**Wer ist „der Rechner“?** Das Fenster, das das Geheimnis dieses Serverstarts zeigt (Cookie unter dem eigenen Host-Namen
+`aether-<Zufall>.localhost`, siehe `docs/MODULES.md`, „Sicherheit“) — nicht jede Anfrage vom Loopback (`127.0.0.1`, `::1`):
+die kann jedes Programm und jedes Konto auf dem Rechner stellen. Der eigene Name hält das Cookie von anderen lokalen
+Servern fern (Browser trennen Cookies nicht nach Port). Grenzen: Wer im Browser die Anmelde-Adresse mit `127.0.0.1` statt
+des Namens öffnet (etwa weil Safari `*.localhost` nicht auflöst — ungeprüft), hat das Cookie wieder unter `127.0.0.1`, und
+jeder Server, den dieser Browser unter `127.0.0.1` öffnet, bekommt es; ein Programm, das den Namen kennt und den Browser
+auf ihn mit seinem eigenen Port lenkt, ebenso. Ein Agent mit seinem Token für `tessera-ctl` ist nicht der Rechner. Hinter dem Vite-Entwicklungs-Proxy
 zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy über `vite --host` nicht als lokal gilt.
 
 **Ablauf** (`server/remote/access.ts`, `authorize()`):

@@ -57,9 +57,14 @@ daneben die Lesart von PowerShell (Rückstrich ist dort ein gewöhnliches Zeiche
 Anführungszeichen); jede Prüfung sieht beide Lesarten an, die strengere gilt.
 Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`, `--hostname-bin`),
 `pwd`, `echo` (ohne `$`-Ausdrücke außer `$?`),
-`find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git status|log|diff|show`
-(ohne `--output`, `-o`, `--ext-diff`, `--textconv`, `--show-signature`, `--help` und deren Abkürzungen wie `--ext-d`, ohne `%G`
-im Format, ohne globale Optionen wie `git -c …`).
+`find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git log|show` sowie
+`git diff --cached|--staged` (ohne `--output`, `-o`, `--ext-diff`, `--textconv`, `--show-signature`, `--help`, `--submodule`
+und deren Abkürzungen wie `--ext-d`, ohne `%G` im Format, ohne globale Optionen wie `git -c …`). `git status` und jedes
+andere `git diff` (gegen den Arbeitsbaum, `--no-index`) **fragen**, auch in `readonly` (`sensitive`): dabei startet Git einen
+Clean-Filter, den `.git/info/attributes` zusammen mit `.git/config` nennt, und kein Schalter erreicht einen Filter, dessen
+Namen nur das Repository kennt (geprüft mit Git 2.43: `-c core.attributesFile=…`, `GIT_ATTR_SOURCE`, `--no-textconv` halten
+ihn nicht auf). Ebenso fragt jeder lesende Befehl, wenn die Shell selbst in einem geheimen Ordner oder außerhalb der
+Arbeitsordner steht (`grep -r ''`, `rg ''`, `ls` lesen den Ordner, ohne ihn zu nennen); `pwd` bleibt still.
 **Ketten** aus `&&`, `;` und `|` gelten als lesend, wenn jedes Glied für sich die Liste erfüllt; hinter einer Pipe nur
 `head`, `tail`, `wc`, `sort` (ohne `-o`, `--output`, `--compress-program`, auch abgekürzt), `uniq` (ohne Ausgabedatei), `cut`,
 `grep`, `rg`.
@@ -85,11 +90,14 @@ Alles andere: `readonly` → abgelehnt, `ask`/`edits` → Rückfrage, `full` →
 **Git liest mit sicheren Schaltern**: ein erlaubtes `git status|log|diff|show` erreicht das CLI umgeschrieben
 (`hardenedCommand()`): `git -c core.fsmonitor=false -c core.hooksPath=/dev/null …` (dieselben Schalter wie die eigenen
 Git-Aufrufe der App, `SAFE_GIT_CONFIG`), dazu `safe.bareRepository=explicit` (ein Ordner mit `HEAD`, `config`, `objects/` gilt
-nicht als Repository) und `gpg.*program=/dev/null`, bei `diff|log|show` zusätzlich `--no-ext-diff --no-textconv`. Der Hook
-schickt solche Befehle dafür zu `canUseTool`, das die umgeschriebene Form ohne Rückfrage freigibt (`updatedInput`). Im Verlauf
-steht der Befehl, wie der Agent ihn schrieb. **Grenze**: Filter (`filter.<name>.clean`), die ein Repository in seiner
-`.git/config` samt `.git/info/attributes` oder `.gitattributes` festlegt, laufen bei `git status`/`git diff` weiterhin
-(Git LFS braucht das); schreiben kann ein Agent unterhalb von `full` dort nur nach Rückfrage.
+nicht als Repository), `diff.submodule=short` und `gpg.*program=/dev/null`, bei `diff|log|show` zusätzlich
+`--no-ext-diff --no-textconv`. Der Hook schickt solche Befehle dafür zu `canUseTool`, das die umgeschriebene Form freigibt
+(`updatedInput`; `log`, `show`, `diff --cached` ohne Rückfrage, `status` und `diff` nach der Rückfrage). Im Verlauf steht der
+Befehl, wie der Agent ihn schrieb. Belegt (`tests/gate.test.ts`): die umgeschriebenen `log -p`, `show`, `diff --cached` starten
+in einem Repository mit eigenem Filter und Textconv nichts, `status` startet den Filter trotz der Schalter. Die eigenen
+Git-Aufrufe der App im Repository des Nutzers (Status der Dateiliste, eigene Kopie anlegen, deren Diff) laufen deshalb über
+ein eigenes Git-Verzeichnis ohne Config und `info/attributes` des Repos (`isolated()` in `server/changes/git.ts`).
+Codex, Gemini und Grok führen `git status` in ihrer eigenen Sandbox aus; das erreicht die App nicht.
 Relative Pfade und Muster eines Befehls beurteilt der Adapter aus dem Ordner, den das CLI beim Werkzeugaufruf als
 Arbeitsordner der Shell nennt (`cwd` des Hooks; nach einem erlaubten `cd` also von dort) — nicht gegen einen echten Lauf geprüft.
 Die Rückfrage zeigt den **ganzen** Befehl (einzeilig, Zeilenumbrüche als „⏎“, ab 200 Zeichen gekürzt); der letzte Absatz
@@ -104,6 +112,14 @@ mitnehmen, was der Agent gelesen hat; „Immer erlauben“ gilt je Host. `WebSea
 Flows und Zeitpläne). `Task`/`Agent` bleiben in jedem Modus erlaubt: ein Helfer bekommt keine eigenen Rechte, jeder seiner
 Werkzeugaufrufe läuft durch denselben Hook und dasselbe `canUseTool` (so beschreibt es der SDK; mit einem echten Helfer nicht
 geprüft). Die `.tessera/` der Vault ist in jedem Modus außer `full` für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
+
+**Ordner des Absenders in Flows** (`TurnInput.readDirs`, `Provider.readOnlyDirs`): Gibt ein Flow die Arbeit weiter, bekommt
+der Empfänger den Arbeitsordner des Absenders nur zum Lesen, nie als `addDirs`. Claude: Lesen wie in den Arbeitsordnern,
+`Write`/`Edit` dort abgelehnt (unterhalb von `full`), der Ordner geht nicht in `additionalDirectories`. Grok: als `--add-dir`,
+den seine Sandbox nur lesbar macht (Linux/macOS; unter Windows ohne Sandbox nicht mitgegeben). Codex (`--add-dir` ist laut
+`codex exec --help` beschreibbar, einen nur lesenden Zusatzordner nennt die Hilfe nicht) und Gemini (`--include-directories`
+ist in `auto_edit` beschreibbar) bekommen ihn nicht; der Zug-Text sagt dann „Der vorherige Agent hat in … gearbeitet; du
+kannst es nicht direkt öffnen.“ (Ob Codex' Sandbox den Ordner trotzdem lesen lässt, ist ohne Lauf nicht geprüft.)
 
 ### Entscheidungen im Verlauf
 

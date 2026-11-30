@@ -242,13 +242,22 @@ export function Composer({
     if (focusOnMount && active) ta.current?.focus({ preventScroll: true });
   }, [focusOnMount, active]);
 
-  const focusEnd = useCallback(() => {
-    const el = ta.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    el.setSelectionRange(el.value.length, el.value.length);
-    setCaret(el.value.length);
+  // Caret placement after a programmatic text change. It must happen in the commit that shows the new text:
+  // a timer would run after keys the user typed in between and put the caret back to a stale position.
+  const pendingCaret = useRef<number | 'end' | null>(null);
+  const placeCaret = useCallback((pos: number | 'end') => {
+    pendingCaret.current = pos;
   }, []);
+  useLayoutEffect(() => {
+    const pos = pendingCaret.current;
+    const el = ta.current;
+    if (pos === null || !el) return;
+    pendingCaret.current = null;
+    const at = pos === 'end' ? el.value.length : pos;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(at, at);
+    setCaret(at);
+  });
 
   // ── sending ──
   const clearAll = () => {
@@ -305,7 +314,7 @@ export function Composer({
       }
       case 'review':
         setText(REVIEW_TEXT);
-        focusEnd();
+        placeCaret('end');
         return true;
       case 'help':
         clearAll();
@@ -361,9 +370,9 @@ export function Composer({
     if (f.send) void sendRaw(f.text);
     else {
       setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n${f.text}` : f.text));
-      setTimeout(focusEnd, 0);
+      placeCaret('end');
     }
-  }, [fill, path, sendRaw, focusEnd]);
+  }, [fill, path, sendRaw, placeCaret]);
 
   // ── menus ──
   const trigger = useMemo(() => detectTrigger(text, caret), [text, caret]);
@@ -377,12 +386,7 @@ export function Composer({
     const replace = (insert: string) => {
       const next = text.slice(0, trigger.start) + insert + text.slice(trigger.end);
       setText(next);
-      const pos = trigger.start + insert.length;
-      setTimeout(() => {
-        ta.current?.focus({ preventScroll: true });
-        ta.current?.setSelectionRange(pos, pos);
-        setCaret(pos);
-      }, 0);
+      placeCaret(trigger.start + insert.length);
     };
     if (trigger.kind === 'slash') {
       const cmds: PopItem[] = COMMANDS.filter((c) => c.name.slice(1).startsWith(q)).map((c) => ({
@@ -446,7 +450,7 @@ export function Composer({
       if (last) {
         e.preventDefault();
         setText(last.text.split(/\n\n(?:<skill |Anhang: |Bezug: )/)[0] ?? last.text);
-        setTimeout(focusEnd, 0);
+        placeCaret('end');
       }
     }
   };

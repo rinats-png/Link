@@ -66,7 +66,9 @@ class ScriptProvider implements Provider {
 /** A provider that cannot keep an extra folder read-only (like Codex and Gemini): it gets none. */
 class BlindProvider extends ScriptProvider {
   readonly id = 'blind';
-  readonly readOnlyDirs = undefined;
+  override readOnlyDirs(): boolean {
+    return false;
+  }
 }
 
 const offlineCodex: Provider = {

@@ -35,6 +35,8 @@ interface Server {
   version: string;
   /** Window cookie of this server start (`name=value`), handed over by the server host over IPC. */
   cookie: string;
+  /** The window's own host name (`aether-….localhost`, Chromium resolves it to this computer): the cookie belongs to it. */
+  host: string;
 }
 
 let server: Server | null = null;
@@ -42,7 +44,10 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 
-const origin = () => `http://127.0.0.1:${server?.port ?? 0}`;
+/** The window's address. Under its own host name, a page the window embeds from 127.0.0.1:<other port> never gets the cookie. */
+const origin = () => `http://${server?.host ?? '127.0.0.1'}:${server?.port ?? 0}`;
+/** The same server for this process's own requests (Node resolves only the plain loopback address everywhere). */
+const apiOrigin = () => `http://127.0.0.1:${server?.port ?? 0}`;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -151,8 +156,9 @@ function startServer(): Promise<Server> {
         reject(result);
       } else resolve(result);
     };
-    child.on('message', (m: { type?: string; port?: number; vault?: string; version?: string; message?: string; cookie?: string }) => {
-      if (m?.type === 'ready' && m.port) settle({ child, port: m.port, vault: m.vault ?? vault, version: m.version ?? app.getVersion(), cookie: m.cookie ?? '' });
+    child.on('message', (m: { type?: string; port?: number; vault?: string; version?: string; message?: string; cookie?: string; host?: string }) => {
+      if (m?.type === 'ready' && m.port)
+        settle({ child, port: m.port, vault: m.vault ?? vault, version: m.version ?? app.getVersion(), cookie: m.cookie ?? '', host: /^[a-z0-9-]+\.localhost$/.test(m.host ?? '') ? m.host! : '127.0.0.1' });
       else if (m?.type === 'error') settle(new Error(m.message ?? 'Unbekannter Fehler'));
     });
     child.on('exit', (code, signal) => {
@@ -226,7 +232,7 @@ function writeCtlWrapper(): string {
 /** Where the app runs; read by scripts (the CI smoke test) to find the port. */
 function writeStatus(): void {
   if (!server) return;
-  const status = { pid: process.pid, serverPid: server.child.pid, port: server.port, url: `${origin()}/`, vault: server.vault, version: server.version, startedAt: new Date().toISOString() };
+  const status = { pid: process.pid, serverPid: server.child.pid, port: server.port, url: `${apiOrigin()}/`, vault: server.vault, version: server.version, startedAt: new Date().toISOString() };
   try {
     fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
     fs.writeFileSync(STATUS_FILE, JSON.stringify(status, null, 2) + '\n');
@@ -252,7 +258,7 @@ async function quit(): Promise<void> {
 /** Chats that are working or waiting for an answer. */
 async function busyAgents(): Promise<number> {
   try {
-    const res = await fetch(`${origin()}/api/activity`, { headers: { cookie: server?.cookie ?? '' }, signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${apiOrigin()}/api/activity`, { headers: { cookie: server?.cookie ?? '' }, signal: AbortSignal.timeout(3000) });
     const items = (await res.json()) as { status?: string }[];
     return items.filter((i) => i.status === 'working' || i.status === 'waiting').length;
   } catch {
@@ -453,11 +459,13 @@ function guardContents(contents: WebContents): void {
  */
 async function openVaultFile(url: string): Promise<void> {
   try {
-    const u = new URL(url);
+    const page = new URL(url);
+    const u = new URL(page.pathname + page.search, apiOrigin());
     u.searchParams.set('ticket', '1');
     const res = await fetch(u, { redirect: 'manual', headers: { cookie: server?.cookie ?? '' }, signal: AbortSignal.timeout(5000) });
     const to = res.headers.get('location');
-    if (res.status === 302 && to?.startsWith('/vault-raw/~')) openExternal(origin() + to);
+    // The ticket is in the address; the user's browser needs no cookie and no special host name for it.
+    if (res.status === 302 && to?.startsWith('/vault-raw/~')) openExternal(apiOrigin() + to);
   } catch (err) {
     logLine(`vault file could not be opened: ${err instanceof Error ? err.message : String(err)}`);
   }

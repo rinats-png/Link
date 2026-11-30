@@ -184,7 +184,7 @@ export const useVault = create<VaultState>()((set, get) => ({
     try {
       ({ mtime } = await api.vault.write(path, content, ifMtime));
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) return onConflict(path);
+      if (err instanceof ApiError && err.status === 409) return onConflict(path, content);
       const current = get().files[path];
       if (current) set({ files: { ...get().files, [path]: { ...current, saveError: saveErrorText(err) } } });
       throw err;
@@ -332,13 +332,18 @@ function saveErrorText(err: unknown): string {
  * A save met a newer version on disk: take the disk version into the cache and mark the conflict.
  * Pending local saves of that path are dropped (they would overwrite the disk text before the view decided).
  */
-async function onConflict(path: string): Promise<void> {
+async function onConflict(path: string, attempted: string): Promise<void> {
   const pending = saveTimers.get(path);
   if (pending) clearTimeout(pending.timer);
   saveTimers.delete(path);
   const { files } = useVault.getState();
   const mine = files[path]?.content ?? '';
   const disk = await api.vault.read(path);
+  // Our save carried the very text that is on disk (e.g. "reload" writes the outside text back): nothing to decide.
+  if (disk.content === attempted) {
+    useVault.setState({ files: { ...useVault.getState().files, [path]: { content: disk.content, mtime: disk.mtime, dirty: false } } });
+    return;
+  }
   useVault.setState({ files: { ...useVault.getState().files, [path]: { content: disk.content, mtime: disk.mtime, dirty: false, conflict: true, mine } } });
 }
 

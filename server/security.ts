@@ -1,7 +1,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, Server } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
+import fs from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import type { PermissionMode } from '@shared/types';
 
 /**
@@ -19,6 +21,12 @@ import type { PermissionMode } from '@shared/types';
  */
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+/**
+ * A name below `.localhost`: browsers resolve it to this computer themselves (RFC 6761), no DNS answer can point one
+ * elsewhere. The window uses one of its own (Auth.windowHost) because cookies are kept per host name, not per port.
+ */
+const LOCALHOST_NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.localhost$/;
+const isLocalName = (name: string) => LOOPBACK.has(name) || LOCALHOST_NAME.test(name);
 
 let remoteEnabled = false;
 /** The remote-access module flips this; until then only loopback hosts are accepted. */
@@ -48,7 +56,7 @@ export function refusalReason(req: IncomingMessage, opts: { checkOrigin: boolean
   const host = String(req.headers.host ?? '').toLowerCase();
   if (!host) return 'Host fehlt';
   const name = hostName(host);
-  if (!LOOPBACK.has(name) && !(remoteEnabled && ownAddresses().has(name))) return 'Unbekannter Host';
+  if (!isLocalName(name) && !(remoteEnabled && ownAddresses().has(name))) return 'Unbekannter Host';
   if (!opts.checkOrigin) return null;
 
   const origin = req.headers.origin;
@@ -62,7 +70,7 @@ export function refusalReason(req: IncomingMessage, opts: { checkOrigin: boolean
     // Behind the Vite dev proxy the Host header is the server's own; the page's host arrives as
     // X-Forwarded-Host. A foreign page cannot forge that header without a (failing) CORS preflight.
     const forwarded = isLoopbackRequest(req) ? String(req.headers['x-forwarded-host'] ?? '').toLowerCase() : '';
-    const forwardedOk = forwarded !== '' && originHost === forwarded && (LOOPBACK.has(hostName(forwarded)) || (remoteEnabled && ownAddresses().has(hostName(forwarded))));
+    const forwardedOk = forwarded !== '' && originHost === forwarded && (isLocalName(hostName(forwarded)) || (remoteEnabled && ownAddresses().has(hostName(forwarded))));
     if (originHost !== host && !forwardedOk) return 'Fremde Herkunft';
   }
   const site = req.headers['sec-fetch-site'];
@@ -177,7 +185,9 @@ export const CARD_CSP =
  * Loopback alone proves nothing: every account and every program on this computer can connect to 127.0.0.1.
  * So each server start makes a secret, and a local request to /api, /vault-raw or a WebSocket has to show it:
  *
- *  - the window (browser tab or desktop shell) holds it as an HttpOnly, SameSite=Strict cookie;
+ *  - the window (browser tab or desktop shell) holds it as an HttpOnly, SameSite=Strict cookie, set under a host name of
+ *    its own (`windowHost`, `<random>.localhost`): a browser sends a cookie of `127.0.0.1` to every program that
+ *    listens on any port of `127.0.0.1` and is opened in it — including a page the app's web view embeds;
  *  - an agent gets a token of its own for `tessera-ctl`: only the ctl routes, tied to the chat it runs in, never more
  *    rights than that chat has, no terminal, no settings;
  *  - a sandboxed card cannot send cookies, so its address carries a ticket for the files of its own folder.
@@ -256,6 +266,11 @@ export class Auth {
   private secret = randomBytes(32).toString('base64url');
   private logins = new Set<string>();
   private grants = new Map<string, AgentGrant>();
+  /**
+   * Host name of the window's addresses (sign-in, desktop shell). The cookie is bound to it: another server on this
+   * computer, under 127.0.0.1 or localhost on whatever port, never receives it. Set at start (windowHostFor).
+   */
+  windowHost = '127.0.0.1';
 
   /** `port`: the cookie is named after it, because browsers share cookies between the ports of one host. */
   constructor(private port: () => number) {}
@@ -337,6 +352,20 @@ export class Auth {
     if (method === 'GET' && under(p, '/vault-raw') && this.ticketPath(req.url ?? '/')) return { ok: true, caller: { kind: 'ticket' } };
     return { ok: false, status: 401, error: 'Nicht angemeldet. Öffne die Adresse, die beim Start im Terminal steht.', login: true };
   }
+}
+
+/**
+ * The window's own host name for this vault, `aether-<random>.localhost`, kept in the app data so the page's origin
+ * (and what the browser stores for it) stays the same from start to start. Not guessable from outside: a program
+ * that wants the cookie would need the browser to open exactly this name on its own port.
+ */
+export async function windowHostFor(appDir: string): Promise<string> {
+  const file = path.join(appDir, 'window-host');
+  const kept = (await fs.readFile(file, 'utf8').catch(() => '')).trim();
+  if (LOCALHOST_NAME.test(kept)) return kept;
+  const host = `aether-${randomBytes(8).toString('hex')}.localhost`;
+  await fs.writeFile(file, host + '\n', { mode: 0o600 });
+  return host;
 }
 
 /** Removes a leading ticket segment from a `/vault-raw` path (the gate has checked it). */

@@ -17,8 +17,9 @@ Linux, siehe [`WINDOWS-BUILD.md`](WINDOWS-BUILD.md)); macOS (`dmg`) und Linux (`
 
 Ablauf beim Start: Einzelinstanz-Sperre (ein zweiter Start holt das Fenster nach vorn) → PATH ergänzen → Server-Kindprozess
 mit `PORT=0` (freier Port auf `127.0.0.1`, stört keine Entwickler-Instanz auf 4517) und `AETHER_DATA_DIR` = `userData` →
-der Server-Wirt meldet Port und **Fenster-Cookie** über den IPC-Kanal → Statusdatei → Cookie in die Sitzung des Fensters
-(`session.cookies.set`, HttpOnly, SameSite=Strict) → Fenster auf `http://127.0.0.1:<port>/`. Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad.
+der Server-Wirt meldet Port, **Fenster-Cookie** und den Host-Namen des Fensters (`aether-<Zufall>.localhost`) über den
+IPC-Kanal → Statusdatei → Cookie in die Sitzung des Fensters (`session.cookies.set`, HttpOnly, SameSite=Strict, nur für
+diesen Namen) → Fenster auf `http://aether-<Zufall>.localhost:<port>/` (Chromium löst den Namen selbst zu Loopback auf). Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad.
 
 **Schließen:** Arbeiten oder warten Agenten (`GET /api/activity`), fragt ein Dialog „N Agenten arbeiten noch“:
 *Im Hintergrund weiterlaufen lassen* (Fenster zu, Server läuft, Tray-Symbol mit „Öffnen“/„Beenden“), *Beenden*
@@ -35,10 +36,18 @@ steht in keiner Umgebungsvariable und in keiner Datei.
 
 - Fenster: `contextIsolation`, kein `nodeIntegration`, `sandbox`, kein Preload, kein IPC zur Seite, keine `<webview>`.
   Entwicklerwerkzeuge nur unpaketiert (`npm run desktop:dev`); die installierte App beendet sich bei `--remote-debugging-*`/`--inspect*`.
-- Navigation nur innerhalb von `http://127.0.0.1:<port>`; fremde `http(s)`- und `mailto:`-Adressen öffnen den Standard-Browser
+- Navigation nur innerhalb von `http://aether-<Zufall>.localhost:<port>`; fremde `http(s)`- und `mailto:`-Adressen öffnen den Standard-Browser
   bzw. das Mailprogramm. Neue App-Seiten (z. B. „in neuem Tab öffnen“) bekommen ein Fenster mit denselben Einstellungen; Dateien aus
   `/vault-raw` (Karten) öffnen im Browser, dort mit ihrer Sandbox-CSP. Berechtigungen nur für Benachrichtigungen, Zwischenablage, Vollbild.
-- Die Host-/Origin-Prüfung des Servers passt unverändert: Seiten-Origin und Host sind beide `127.0.0.1:<port>`.
+- Die Host-/Origin-Prüfung des Servers nimmt Namen unter `.localhost` wie `127.0.0.1` an; Seiten-Origin und Host sind
+  beide `aether-<Zufall>.localhost:<port>`. Warum ein eigener Name: Cookies trennen nicht nach Port. Unter `127.0.0.1` ginge
+  das Fenster-Cookie an jeden Server auf `127.0.0.1`, den die Web-Ansicht einbettet (ein Entwicklungsserver auf Port 3000
+  bekäme das Geheimnis). Unter dem eigenen Namen bekommt es nur, wer genau diesen Namen auf seinem Port ausliefert und das
+  Fenster dorthin bringt — dafür muss er den Namen kennen (Zufall in den App-Daten). Restrisiko: eine Web-Datei, die genau
+  `http://aether-<Zufall>.localhost:<anderer Port>` einbettet, schickt das Cookie dorthin (gleicher Name, gleiche Site);
+  die Web-Ansicht lehnt diesen Namen noch nicht ab (`web/src/lib/urls.ts`, `embeddable`).
+- Eigene Anfragen der Hülle (`/api/activity`, Ticket für Vault-Dateien) und die Statusdatei nutzen `http://127.0.0.1:<port>`:
+  Node löst `*.localhost` nicht auf jedem System auf.
 - Der Server antwortet lokal nur, wer das Geheimnis seines Starts zeigt. Die Hülle bekommt es als einzige über den
   IPC-Kanal des Kindprozesses und gibt es nur dem Fenster (Cookie) und ihren eigenen Anfragen (`/api/activity`) mit. Nach
   einem Neustart des Servers setzt sie das neue Cookie, bevor das Fenster neu lädt.
@@ -102,6 +111,7 @@ in der Seitenleiste. Der Demo-Agent funktioniert immer.
 - Windows bisher nur unter Wine geprüft, nicht auf echtem Windows. macOS ungeprüft.
 - Die Windows-Zweige oben (taskkill, cmd.exe-Maskierung, Shim-Auflösung) sind durch Unit-Tests mit gestelltem `process.platform` belegt, nicht auf echtem Windows.
 - Unter Windows ist das Terminal (node-pty/ConPTY) unter Wine nicht prüfbar.
-- Fenster-Cookie und Ticket-Adressen in der Hülle (`setWindowCookie`, `openVaultFile`) sind typgeprüft, aber nicht in einem
-  laufenden Electron-Fenster ausprobiert. Die Windows-Regeln für Pfade (`:` und Punkte/Leerzeichen am Segmentende) greifen
+- Fenster-Cookie, eigener Host-Name und Ticket-Adressen in der Hülle (`setWindowCookie`, `openVaultFile`) sind typgeprüft,
+  aber nicht in einem laufenden Electron-Fenster ausprobiert (die Cookie-Grenze selbst ist mit Chromium aus Playwright
+  belegt, `tests/window-host.test.ts`). Die Windows-Regeln für Pfade (`:` und Punkte/Leerzeichen am Segmentende) greifen
   nur unter `win32` und sind dort ungeprüft.

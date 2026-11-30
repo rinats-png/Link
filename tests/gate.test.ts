@@ -235,6 +235,23 @@ describe('F2/N3/N5: files that carry authority, and protected folders as roots',
   });
 });
 
+describe('a flow sender’s folder: read, never written (readDirs → writeRoots)', () => {
+  it('Read passes, Write/Edit are refused in every mode below full', async () => {
+    const sender = path.join(dir, 'sender');
+    await fs.mkdir(sender, { recursive: true });
+    const two = { cwd: work, roots: [work, sender], writeRoots: [work], vaultRoot: vault };
+    expect(await toolDecision('readonly', 'Read', { file_path: path.join(sender, 'a.ts') }, two)).toBe('allow');
+    expect(await toolDecision('edits', 'Grep', { pattern: 'x', path: sender }, two)).toBe('allow');
+    for (const mode of ['ask', 'edits'] as const) {
+      expect(await toolDecision(mode, 'Write', { file_path: path.join(sender, 'a.ts'), content: 'x' }, two)).toBe('deny');
+      expect(await toolDecision(mode, 'Edit', { file_path: path.join(sender, 'sub', 'b.ts') }, two)).toBe('deny');
+    }
+    expect(await toolDecision('edits', 'Write', { file_path: path.join(work, 'src', 'n.ts'), content: 'x' }, two)).toBe('allow');
+    expect(await toolDecision('full', 'Write', { file_path: path.join(sender, 'a.ts'), content: 'x' }, two)).toBe('allow');
+    expect(commandDecision('readonly', `cat ${path.join(sender, 'a.ts')}`, two)).toBe('allow');
+  });
+});
+
 describe('the app’s data folder outside the vault', () => {
   it('is refused below full, except inside a chat’s own copy that lies in it', async () => {
     const appDir = path.join(dir, 'data', 'vaults', 'abc');
