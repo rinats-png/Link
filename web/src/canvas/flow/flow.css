@@ -63,10 +63,12 @@
   z-index: var(--z-menu);
   width: 380px;
   padding: var(--s3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
   color: var(--text);
   font-size: var(--fs-md);
   animation: flow-pop-in var(--t-fast) var(--ease);
@@ -201,9 +203,12 @@
   display: flex;
   flex-direction: column;
   width: min(420px, 90vw);
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
   animation: flow-log-in var(--t-med) var(--ease);
 }
 @keyframes flow-log-in {
@@ -256,7 +261,7 @@
   line-height: 1.45;
 }
 .flow-log-row:hover {
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 .flow-log-time,
 .flow-log-cost {

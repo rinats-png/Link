@@ -18,17 +18,40 @@ Canvas-Elemente, Felder, Menüs und Dialoge; `--surface-3` für Hover und Gedrü
 - Provider erkennt man an `--tone-claude | --tone-codex | --tone-demo | --tone-other` — nur als kleiner Punkt oder
   feine Linie, nie als Flächenfarbe.
 - Zustände: `--ok`, `--warn`, `--danger`. Rot nur für Zerstörendes und Fehler.
-- Keine Verläufe, kein Glühen, keine farbigen Schatten. Tiefe entsteht durch die Flächenstufen und durch
-  1-px-Linien (`--line`): Der Inhalt liegt tief (`--bg`), der Rahmen der App und alles, was darauf liegt, eine
-  Stufe höher (`--surface-2`); Eingelassenes innerhalb einer Fläche nimmt `--surface`, Hover `--surface-3`.
 - Hell und Dunkel müssen beide stimmen. Prüfe beides.
+
+## Flächen und Glas
+
+Tessera ist aus Milchglas über einem ruhigen Lichtgrund gebaut. Werte in `tokens.css`, Zuordnung in `styles/glass.css`.
+
+- **Grund** (`--ground`): tiefes Petrol mit zwei, drei großen, weich auslaufenden Lichtfeldern (Petrol-Türkis, ein
+  Hauch Seegrün, ein Hauch Kupfer), fest stehend, ohne Muster, ohne Bewegung. Die Canvas legt ihr Punktraster
+  (`--canvas-dot`) darüber. Hell: zarte Pastellfelder auf hellem Grund.
+- **Drei Glas-Stufen**, jede = halbtransparente Füllung, 1 px `--glass-border`, feine Lichtkante `--glass-highlight`:
+  1. Rahmen der App (Seitenleiste, Tab-Leiste, Dock, Handy-Leisten): `--glass-1-bg`, **ohne** echte Unschärfe
+     (sie läge nur über dem weichen Grund und kostet beim Ziehen viel).
+  2. Inhalte (Canvas-Elemente, Fokus-Kacheln, Eingabefeld, Nachrichtenblasen, Listen am Handy): `--glass-2-bg`, `--glass-blur-2`.
+  3. Schwebendes (Menüs, Dialoge, Palette, Werkzeugleisten, Hinweise, Panels, Diff, Rückfrage): `--glass-3-bg`,
+     `--glass-blur-3`, Schatten `--glass-shadow`.
+- Innerhalb der App sind Hover (`--surface-3` → `--glass-hover`) und Eingelassenes (`--surface` → `--glass-inset`)
+  durchscheinend; `<html>` behält die deckenden Werte für Karten und Terminal. Wo Text darunter liegt und nichts
+  durchscheinen darf: `--surface-3-solid`.
+- Glasflächen schweben mit `--s2` Abstand und großzügiger Rundung (`--r-lg`, Schwebendes `--r-xl`); zwischen ihnen
+  keine Trennlinien — Abstand und Lichtkante trennen.
+- **Lesbarkeit vor Effekt.** `--text` und `--text-2` halten 4,5:1 auch über der hellsten Stelle des Grunds; `--text-3`
+  hält es auf jeder Glasfläche. Ohne `backdrop-filter` oder bei `prefers-reduced-transparency` werden alle Stufen deckend.
+- **Leistung.** Canvas-Elemente bekommen die Glas-Optik ohne echte Unschärfe; nur das ausgewählte Element wird
+  unscharf hinterlegt, und nichts auf der Canvas während `[data-moving]`. `backdrop-filter` nie direkt auf ein
+  Element, das `position: fixed`-Kinder hat (es wird sonst ihr Bezugsrahmen) — dann über ein `::before` (siehe `.menu`).
+- Akzent auf Glas: feiner leuchtender Rand (`--ring`, `--accent-line`) für Auswahl, Fokus, „braucht dich“.
+  Farbige Glasflächen gibt es nicht, außer dem einen primären Knopf.
 
 ## Form und Raum
 
 - Rundungen: `--r-sm` (Knöpfe, Felder), `--r-md` (Karten, Menüs), `--r-lg` (Dialoge, große Flächen).
 - Abstände nur aus dem Raster `--s1 … --s6`. Lieber mehr Luft als eine weitere Linie.
 - Linien sparsam: ein Bereich bekommt entweder eine eigene Fläche oder eine Linie, nicht beides.
-- Schatten nur für Schwebendes (Menüs, Dialoge, Werkzeugleiste, gezogene Elemente): `--shadow-2`.
+- Schatten nur für Schwebendes (Glas-Stufe 3): `--glass-shadow`.
 - Dichte: Zeilen 28 px, Knöpfe 30 px (klein 24 px), Icon-Knöpfe 26 px. Icons 14–16 px, `strokeWidth` 1.75.
 
 ## Schrift
@@ -62,15 +85,27 @@ Aus `web/src/ui/overlays.tsx` (nicht nachbauen):
   Oberste. Fokus ist immer sichtbar (`:focus-visible`).
 - **Zustand statt Text.** „arbeitet“, „wartet auf dich“, „fertig“ zeigen sich als `.dot` und als eine ruhige
   Zeile, nie als Banner.
-- **Bewegung** kurz (`--t-fast`, `--t-med`) und nur, wo sie erklärt, was passiert ist. Nichts blinkt dauerhaft
-  außer dem Punkt eines arbeitenden Agenten.
+- **Bewegung** — nur, wo sie erklärt, was passiert ist (Regeln und Bestand: `docs/reviews/bewegung.md`):
+  - Was die Tastatur auslöst, bewegt sich nicht (Palette, Tab-/Baum-Navigation, Shift+F10-Menü, Strg+→). Dieselbe
+    Fläche mit der Maus geöffnet darf sich bewegen: `usePointerEntry()` / `usePresence()` aus `ui/motion.ts`.
+  - Kurven nach Zweck: hinein/heraus `--ease-out`, auf dem Bildschirm bewegen `--ease-in-out`, Panels `--ease-drawer`,
+    Farbe `--ease`. Dauern: Druck `--t-press`, Hover `--t-fast`, Heraus `--t-exit` (kürzer als Hinein), Hinein
+    `--t-med`, Panels `--t-panel`. Nichts über 300 ms. Nie `transition: all`, nur `transform`/`opacity`
+    (Ausnahme: Höhe über `grid-template-rows` beim Aufklappen).
+  - Aufklappendes wächst aus seinem Auslöser (`transform-origin`), startet bei `scale(0.96)`, nie bei 0. Dialoge bleiben mittig.
+  - Übergänge statt Keyframes, wo der Zustand mitten in der Bewegung wechseln kann; Eintritt mit `@starting-style`,
+    Austritt über `data-state="closed"`, entfernt wird erst danach.
+  - Drückbares gibt nach (`scale(0.97)` auf `:active`), Listenzeilen nicht. Hover nur in `@media (hover: hover)`;
+    was nur beim Überfahren erscheint, steht bei `(hover: none)` immer da.
+  - `prefers-reduced-motion`: keine Ortsbewegung, nur Überblenden. Nichts blinkt dauerhaft außer dem Punkt eines
+    arbeitenden Agenten.
 - **Sprache.** Deutsch, du-Form, kurze Verben: „Neu“, „Umbenennen“, „Vom Canvas nehmen“, „Löschen“.
   Keine Ausrufezeichen, kein „Bitte“, keine Fachwörter, wo ein normales Wort reicht.
   Feste Begriffe: Vault, Canvas, Chat, Notiz, Karte, Rahmen, Flow, Fokus, Projekt, Arbeitsordner, Zug.
 
 ## Canvas-Elemente
 
-- Ein Element = Fläche `--surface-2`, 1 px `--line`, Rundung `--r-md`. Kopfzeile `--titlebar-h` ohne eigene
+- Ein Element = Glas-Stufe 2 ohne echte Unschärfe (`--glass-2-bg`, 1 px `--glass-border`, Lichtkante), Rundung `--r-md`. Kopfzeile `--titlebar-h` ohne eigene
   Hintergrundfarbe, nur durch eine Linie abgesetzt.
 - Ausgewählt: 1 px `--accent-line` plus `--ring`. Arbeitend: Punkt in `--working` in der Kopfzeile.
   Wartet auf dich: Punkt und Kopfzeilen-Linie in `--accent`.
@@ -80,6 +115,7 @@ Aus `web/src/ui/overlays.tsx` (nicht nachbauen):
 
 ## Nicht tun
 
-Emojis als Icons · bunte Flächen · Verläufe · Glas-Effekte · Maskottchen · Konfetti · Schatten an allem ·
+Emojis als Icons · bunte Flächen · Verläufe als Dekor (außer dem ruhigen Lichtgrund) · farbige Glasflächen ·
+Unschärfe auf vielen bewegten Elementen · Bewegung des Grunds · Maskottchen · Konfetti · Schatten an allem ·
 Tooltips als Ersatz für klare Beschriftung · Text in Versalien · mehr als ein Akzent-Knopf · modale Dialoge
 für Alltägliches · „Sind Sie sicher?“.

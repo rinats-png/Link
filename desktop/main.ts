@@ -71,9 +71,20 @@ async function start(): Promise<void> {
   showWindow();
 }
 
+/** Problems of the shell itself go into the same log file as the server's output. */
+function logLine(msg: string): void {
+  console.error('[desktop]', msg);
+  try {
+    fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+    fs.appendFileSync(LOG_FILE, `[desktop] ${new Date().toISOString()} ${msg}\n`);
+  } catch {
+    /* nowhere left to report */
+  }
+}
+
 function fail(err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err);
-  console.error('[desktop]', msg);
+  logLine(msg);
   dialog.showErrorBox('Aether konnte nicht starten', `${msg}\n\nProtokoll: ${LOG_FILE}`);
   app.exit(1);
 }
@@ -299,6 +310,15 @@ function showWindow(): void {
   win = w;
   if (state.maximized) w.maximize();
   w.once('ready-to-show', () => w.show());
+  // A renderer that never reports its first paint must not leave an invisible app behind.
+  setTimeout(() => {
+    if (!w.isDestroyed() && !w.isVisible()) {
+      logLine('window shown without ready-to-show');
+      w.show();
+    }
+  }, 5000);
+  w.webContents.on('render-process-gone', (_e, d) => logLine(`renderer gone: ${d.reason} (${d.exitCode})`));
+  w.webContents.on('did-fail-load', (_e, code, desc, url) => logLine(`load failed: ${code} ${desc} ${url}`));
   let saveTimer: NodeJS.Timeout | undefined;
   const saveSoon = () => {
     clearTimeout(saveTimer);

@@ -1,0 +1,75 @@
+# Aether als Desktop-App
+
+Aether gibt es neben `npm start` (Server + Browser) als installierbare Desktop-App auf Electron-Basis: ein Fenster,
+kein Browser-Tab, kein Node.js beim Nutzer. Windows ist das Hauptziel (Installer und portable `.exe`, gebaut unter
+Linux, siehe [`WINDOWS-BUILD.md`](WINDOWS-BUILD.md)); macOS (`dmg`) und Linux (`AppImage`) nutzen denselben Aufbau.
+
+## Aufbau
+
+| Teil | Datei | Aufgabe |
+|---|---|---|
+| Hauptprozess | `desktop/main.ts` → `dist/electron/main.cjs` | Einzelinstanz, PATH ergänzen, Server starten, Fenster, Menü, Tray, Schließen-Dialog, Statusdatei |
+| Server-Wirt | `desktop/server-host.ts` → `dist/electron/server-host.mjs` | läuft als Kindprozess mit Electrons Node (`ELECTRON_RUN_AS_NODE`), lädt `dist/server/index.mjs`, meldet den Port per IPC |
+| PATH | `desktop/path-env.ts` | Login-Shell-PATH (macOS/Linux) und übliche Orte von npm, Claude-Installer, nvm/volta/fnm, Homebrew, Git für Windows |
+| Server-Bündel | `scripts/build-server.mjs` → `dist/server/index.mjs` | esbuild, ESM, ohne `tsx`; extern bleiben `node-pty`, Agent-SDK, `fsevents` |
+| Icons | `scripts/build-icons.mjs` → `dist/icons/` | rendert `web/public/icon.svg` (Rechtecke und Ringe) zu PNG, ICO, ICNS, ohne Bildbibliothek |
+| Paket | `desktop/electron-builder.yml`, `desktop/installer.nsh`, `desktop/after-pack.cjs` | Whitelist der Dateien, Fuses, NSIS-Assistent, fremde node-pty-Binärdateien entfernen |
+
+Ablauf beim Start: Einzelinstanz-Sperre (ein zweiter Start holt das Fenster nach vorn) → PATH ergänzen → Server-Kindprozess
+mit `PORT=0` (freier Port auf `127.0.0.1`, stört keine Entwickler-Instanz auf 4517) → Statusdatei → Fenster auf
+`http://127.0.0.1:<port>/`. Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad.
+
+**Schließen:** Arbeiten oder warten Agenten (`GET /api/activity`), fragt ein Dialog „N Agenten arbeiten noch“:
+*Im Hintergrund weiterlaufen lassen* (Fenster zu, Server läuft, Tray-Symbol mit „Öffnen“/„Beenden“), *Beenden*
+(Server wird per IPC-Nachricht sauber geschlossen — Windows kennt kein SIGTERM), *Abbrechen*. Ohne laufende Agenten beendet sich die App.
+
+**Agenten und `tessera-ctl`:** Die Hülle legt in den App-Daten (`bin/tessera-ctl.cmd` bzw. `bin/tessera-ctl`) einen
+Wrapper an, der `bin/tessera-ctl.mjs` mit Electrons Node startet, und gibt seinen Pfad als `TESSERA_CTL_COMMAND` an den
+Server. Der Assistenten-Prompt nennt dann diesen Aufruf statt `node …`, und die Rechteprüfung behandelt ihn wie `node <ctl>`.
+
+## Sicherheit
+
+- Fenster: `contextIsolation`, kein `nodeIntegration`, `sandbox`, kein Preload, kein IPC zur Seite, keine `<webview>`.
+  Entwicklerwerkzeuge nur unpaketiert (`npm run desktop:dev`); die installierte App beendet sich bei `--remote-debugging-*`/`--inspect*`.
+- Navigation nur innerhalb von `http://127.0.0.1:<port>`; fremde `http(s)`- und `mailto:`-Adressen öffnen den Standard-Browser
+  bzw. das Mailprogramm. Neue App-Seiten (z. B. „in neuem Tab öffnen“) bekommen ein Fenster mit denselben Einstellungen; Dateien aus
+  `/vault-raw` (Karten) öffnen im Browser, dort mit ihrer Sandbox-CSP. Berechtigungen nur für Benachrichtigungen, Zwischenablage, Vollbild.
+- Die Host-/Origin-Prüfung des Servers passt unverändert: Seiten-Origin und Host sind beide `127.0.0.1:<port>`.
+- Fuses: `runAsNode` bleibt **bewusst an** (Server-Kindprozess und `tessera-ctl` brauchen es; wer die exe mit
+  `ELECTRON_RUN_AS_NODE=1` startet, bekommt also ein Node — das kann er als angemeldeter Nutzer ohnehin);
+  aus: `NODE_OPTIONS`, `--inspect`-Argumente; an: `onlyLoadAppFromAsar`, Cookie-Verschlüsselung.
+  Aus bleibt die eingebettete asar-Integritätsprüfung: sie deckt nur `app.asar` ab, und fast alles liegt absichtlich daneben.
+- Die App selbst verbindet sich nur mit `127.0.0.1` — kein Update-Server (`publish: null`), keine Telemetrie.
+
+## Bauen
+
+```
+npm run desktop:dev       Electron gegen den gebauten Stand (mit Entwicklerwerkzeugen)
+npm run desktop:dist      Installer für die aktuelle Plattform nach dist/desktop/ (Linux: AppImage)
+scripts/build-windows.sh  Windows-Installer und portable exe nach dist/windows/ (unter Linux, mit Wine) — siehe WINDOWS-BUILD.md
+```
+
+## Daten
+
+| Was | Windows | macOS | Linux |
+|---|---|---|---|
+| Vault | `Dokumente\Aether Vault` | `~/Documents/Aether Vault` | `~/Documents/Aether Vault` (bzw. XDG-Dokumente) |
+| App-Daten (Fenster, Wrapper, Statusdatei) | `%APPDATA%\Aether` | `~/Library/Application Support/Aether` | `~/.config/Aether` |
+| Server-Protokoll | `%APPDATA%\Aether\logs\server.log` | `~/Library/Logs/Aether/server.log` | `~/.config/Aether/logs/server.log` |
+
+`TESSERA_VAULT` überschreibt den Vault-Ort; `TESSERA_DESKTOP_STATUS` den Pfad der Statusdatei (`desktop-status.json`
+mit `pid`, `serverPid`, `port`, `url`, `vault`, `version`), die Skripte und Tests zum Finden des Ports lesen.
+
+## Voraussetzungen beim Nutzer
+
+Keine für die App selbst. Für echte Agenten: Claude Code (`claude`, angemeldet) bzw. Codex (`codex login`); Git empfohlen.
+Fehlt ein KI-Programm, steht es in den Einstellungen als „nicht gefunden“ mit Hinweis; fehlt Git, erscheint ein Hinweis
+in der Seitenleiste. Der Demo-Agent funktioniert immer.
+
+## Bekannte Grenzen
+
+- Nicht signiert: Windows SmartScreen warnt beim ersten Start („Weitere Informationen“ → „Trotzdem ausführen“),
+  macOS verlangt Rechtsklick → Öffnen. Eine Signatur lässt sich später über Umgebungsvariablen einschalten (WINDOWS-BUILD.md).
+- Kein Auto-Update; eine neue Version wird über die alte installiert (Daten bleiben).
+- Windows bisher nur unter Wine geprüft, nicht auf echtem Windows. macOS ungeprüft.
+- Unter Windows ist das Terminal (node-pty/ConPTY) unter Wine nicht prüfbar.

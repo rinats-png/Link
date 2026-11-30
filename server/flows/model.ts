@@ -204,12 +204,11 @@ export function hiddenContextFor(flow: Flow, nodeId: string, extra: ContextExtra
   const words = [...new Set(out.map((e) => e.when?.trim()).filter((w): w is string => !!w))];
   if (words.length) parts.push(`Beende deine Antwort mit einer letzten Zeile, die nur eines dieser Wörter enthält: ${words.join(', ')}`);
   const pairs = out.map((e) => ({ e, p: pairOf(flow, e) })).filter((x): x is { e: CanvasEdge; p: Pair } => !!x.p);
-  for (const { e, p } of pairs) {
-    const other = who(e.toNode);
-    const limit = p.tries > 0 ? `Ihr habt höchstens ${p.tries} ${p.tries === 1 ? 'Runde' : 'Runden'} (eine Runde = einmal hin und zurück); danach entscheidet der Nutzer, ob es weitergeht.` : 'Eine feste Rundenzahl gibt es nicht; die Obergrenze des Flows gilt trotzdem.';
+  for (const { e } of pairs) {
+    // The round limit is not told: an agent that knows it is in the last round tends to end the talk itself.
     parts.push(
-      `Du wechselst dich mit ${other} ab: Deine Antwort geht automatisch an diesen Agenten – nicht an einen Menschen –, und seine Antwort kommt zu dir zurück. ${limit} ` +
-        `Antworte einfach auf das, was du bekommst; der Wechsel geht von selbst weiter. Nur wenn die Aufgabe des Flows wirklich abgeschlossen ist und eine weitere Runde nichts mehr verbessern würde, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Wechsel.`,
+      `Du wechselst dich mit ${who(e.toNode)} ab: Deine Antwort geht automatisch an diesen Agenten – nicht an einen Menschen –, und seine Antwort kommt zu dir zurück. ` +
+        `Antworte einfach auf das, was du bekommst; wie lange der Wechsel geht, regelt der Flow. Nur wenn die Aufgabe des Flows wirklich abgeschlossen ist und eine weitere Runde nichts mehr verbessern würde, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Wechsel.`,
     );
   }
   if (!pairs.length && inLoop(flow, nodeId)) {

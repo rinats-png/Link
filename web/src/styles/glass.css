@@ -6,7 +6,7 @@
  */
 
 /* ── Grund ── */
-body {
+:root body {
   background: var(--ground);
   background-attachment: fixed;
 }
@@ -42,7 +42,6 @@ body {
 }
 
 /* ── Stufe 3: Schwebendes ── */
-:root .menu,
 :root .dialog,
 :root .palette,
 :root .toolbar,
@@ -69,4 +68,22 @@ body {
 /* Felder liegen eingelassen im Glas. */
 :root .input {
   background: var(--glass-inset);
+}
+
+/* Menus carry their blur on a pseudo-element: backdrop-filter on the menu itself would make it the containing
+   block of the nested (position: fixed) submenu, which would then be placed and clipped inside its parent. */
+:root .menu {
+  background: var(--glass-3-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+:root .menu::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  pointer-events: none;
 }

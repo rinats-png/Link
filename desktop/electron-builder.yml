@@ -25,6 +25,8 @@ asarUnpack:
 # node-pty uses N-API (prebuilds for Windows/macOS, a local build on Linux) and loads in Electron as it is;
 # a rebuild would need a compiler and cannot target Windows from Linux anyway.
 npmRebuild: false
+# Chromium's own UI strings (dialogs, context menus): German and English instead of all 55 languages.
+electronLanguages: [de, en-US]
 
 # Whitelist. Platform sections must not add `files` of their own: electron-builder would fall back to `**/*`.
 files:

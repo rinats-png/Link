@@ -3,6 +3,25 @@
 Ein Flow ist ein Rahmen (`group`-Knoten mit `flow`) auf einer Canvas. Beendet ein Chat im Rahmen einen Zug, geht seine Antwort
 entlang seiner Pfeile weiter: in den nächsten Chat, ans Ende einer Notiz oder in eine Karte. Code: `server/flows/`, Tests: `tests/flows.test.ts`.
 
+## Agenten verbinden
+- **Pfeil ziehen** von einem Chat zu einem Chat, einer Notiz oder Karte: Liegt ein Ende in keinem Flow, entsteht ein Flow
+  „Verbindung“ um alles, was über Pfeile zusammenhängt (oder der Flow des anderen Endes wächst). Er gilt sofort, ohne
+  Start: Was du in den Chat tippst, geht mit seiner Antwort weiter. Die Chats behalten ihr Gespräch (`freshRuns: false`).
+  Der Hinweis am Fuß bietet „Rückgängig“. Pfeile zwischen Notizen bleiben Zeichnung.
+- **Verbinden** (Werkzeugleiste, ab 2 Chats): *Im Wechsel* (A → B und B → A), *Der Reihe nach* (Lese-Reihenfolge),
+  *Alle an einen* (die übrigen → der zuletzt gewählte, „auf alle warten“).
+- **Runden.** Zwei Chats mit je einem Pfeil hin und zurück wechseln sich ab. Eine Runde = einmal hin und zurück, egal
+  in welchem Chat es beginnt. Standard 3, am Pfeil zurück zu sehen („3 Runden“), einstellbar im Pfeil-Menü (1 · 2 · 3 ·
+  5 · 10 · ohne Grenze; gespeichert als `tries`). Danach hält der Flow an: „3 Runden zwischen A und B“ · Weiter / Stopp.
+  Ohne Wort hält er vor der nächsten Runde; mit PASS/FAIL erst vor dem Zurückgeben, damit die letzte Nachbesserung noch
+  geprüft wird. Die Obergrenze je Lauf (24 Weitergaben) gilt zusätzlich.
+- **Beenden.** Jeder der beiden kann den Wechsel mit der letzten Zeile `[flow done]` beenden. Beide erfahren im
+  verborgenen Kontext, mit wem (Name und KI) sie sich abwechseln und dass ein Agent, kein Mensch, ihre Antwort liest.
+- **Verschiedene KIs.** „Rollen …“ legt je Chat Auftrag, KI und Modell fest (z. B. A = Claude/Opus, B = Codex). Ist die
+  KI eines Partners nicht verfügbar oder nicht angemeldet, wartet ein Eintrag „Fehlgeschlagen“ mit dem, was zu tun ist
+  (z. B. „Codex ist nicht angemeldet: im Terminal `codex login` ausführen“), mit Nochmal senden / Überspringen.
+  Vorlage „Zwei KIs im Wechsel“ (`ping-pong`): Autor auf der Standard-KI, Gegenleser auf einer zweiten.
+
 ## So steht er in der `.canvas`-Datei
 ```json
 { "nodes": [
@@ -53,12 +72,14 @@ bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?
 
 ## Grenzen
 - **Rückwärtspfeil** (zu einem Chat, der in diesem Lauf vor dem Absender gearbeitet hat): höchstens `tries` Mal je
-  Lauf (Standard 3, `0` = ohne Grenze).
+  Lauf (Standard 3, `0` = ohne Grenze). Zwei Chats mit Pfeilen in beide Richtungen zählen stattdessen Runden (siehe
+  „Agenten verbinden“); `tries` darf an einem der beiden Pfeile stehen (`0` gewinnt, sonst der größere Wert).
 - **Weitergaben** in Chats je Lauf: `budget.maxHops` (Standard 24). **Kosten**: `budget.maxCostUsd` (Summe der
   gemeldeten Kosten der Züge).
 - `[flow done]` als letzte Zeile beendet den Lauf: die Antwort landet noch auf Notizen und Karten, an keinen Chat mehr.
 - Fehlt ein Ziel (Datei gelöscht, Knoten weg), wird übersprungen und protokolliert.
-- Was du selbst in einen Flow-Chat tippst, geht wie jede Antwort weiter (im laufenden bzw. letzten Lauf, sonst in einem neuen).
+- Was du selbst in einen Flow-Chat tippst, geht wie jede Antwort weiter: im laufenden Lauf, sonst (auch wenn der letzte
+  nur noch auf dich wartet) in einem neuen – mit frischen Runden und Versuchen. Ein Flow muss dafür nie gestartet worden sein.
 
 ## Wartet auf dich
 `GET /api/flows/waiting` liefert die Einträge, `POST /api/flows/decide { canvas, groupId, itemId, decision, text? }` beantwortet sie:
@@ -67,7 +88,7 @@ bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?
 |---|---|---|---|
 | `ask-first` „Antwort von Prüfer wartet auf dich“ | geht weiter | verwerfen | `sendback` + `text`: zurück an den Absender; seine neue Antwort wartet wieder |
 | `no-route` „… passt zu keinem Pfeil“ | `text` = eines der Wörter aus `options` | bleibt im Chat | |
-| `limit` „Prüfer → Bauer: 3 Versuche“ | Weiter (noch einmal so viele) | Stopp | |
+| `limit` „Prüfer → Bauer: 3 Versuche“, „3 Runden zwischen A und B“ | Weiter (noch einmal so viele) | Stopp | |
 | `failed` „Schreiber: Fehler …“ | Nochmal senden (dieselbe Eingabe) | Überspringen | |
 | `incomplete` „Schreiber hat 2 von 3“ | Senden, was da ist | Verwerfen | |
 
@@ -94,3 +115,4 @@ von links nach rechts, ohne Vorhandenes zu überdecken.
 | `team` | Aufgabe je Zeile an Bauer 1–3 (medium) → Prüfer (heavy) → `ask-first` Abgenommen |
 | `pipeline` | Recherche → Text → Lektorat (medium, medium, light) → Ergebnis |
 | `build-test-loop` | Bauer (medium) ⇄ Tester (light, Rechte `full`); FAIL zurück (3), PASS → Ergebnis |
+| `ping-pong` | Autor (Standard-KI, medium) ⇄ Gegenleser (zweite KI: Codex, sonst Claude, sonst dieselbe KI mit `routing.heavy`; der Demo-Agent bleibt unter sich); FAIL zurück (3 Runden), PASS → Ergebnis |

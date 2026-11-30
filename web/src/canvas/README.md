@@ -35,6 +35,12 @@ registerEdgeMenu(fn: (ctx: { canvas: string; edge: CanvasEdge; group?: CanvasGro
 Zusätzliche Einträge im Pfeil-Menü (Rechtsklick auf einen Pfeil). `group` = kleinster Rahmen um beide Enden.
 
 ```ts
+registerConnectHandler(fn: (canvas: CanvasStore, edge: CanvasEdge) => boolean): void
+```
+Übernimmt einen frisch gezogenen Pfeil (true = hinzugefügt). Die Flow-Bedienung (`flow/connect.tsx`) macht daraus eine
+Verbindung: Flow „Verbindung“ um alles Zusammenhängende, Runden für Pfeil-Paare, Hinweis mit „Rückgängig“.
+
+```ts
 registerGroupBar(component: ComponentType<GroupBarProps>): void
 interface GroupBarProps { canvas: string; group: CanvasGroupNode; nodes: CanvasNode[]; edges: CanvasEdge[];
   update(patch: Partial<CanvasGroupNode>): void }

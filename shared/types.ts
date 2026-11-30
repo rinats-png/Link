@@ -317,7 +317,10 @@ export interface CanvasEdge {
   mode?: EdgeMode;
   /** Trägt nur Antworten, deren letzte Zeile genau dieses Wort ist (z. B. "PASS", "FAIL"). */
   when?: string;
-  /** Wie oft ein rückwärts führender Pfeil je Lauf höchstens trägt (Standard 3; 0 = ohne Grenze). */
+  /**
+   * Wie oft ein rückwärts führender Pfeil je Lauf höchstens trägt (Standard 3; 0 = ohne Grenze).
+   * Bei zwei Chats mit Pfeilen in beide Richtungen: Runden (eine Runde = hin und zurück); gilt, an welchem der beiden er steht.
+   */
   tries?: number;
 }
 

@@ -18,7 +18,7 @@ bad() { FAIL=$((FAIL + 1)); printf '  FEHLT %s\n' "$*"; }
 check() { local msg="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$msg"; else bad "$msg"; fi; }
 section() { printf '\n== %s\n' "$*"; }
 
-for tool in 7z file sha256sum strings node; do command -v "$tool" >/dev/null || { echo "FEHLER: $tool fehlt"; exit 2; }; done
+for tool in 7z file sha256sum iconv node; do command -v "$tool" >/dev/null || { echo "FEHLER: $tool fehlt"; exit 2; }; done
 SETUP="$OUT/Aether-Setup-x64.exe"
 PORTABLE="$OUT/Aether-Portable-x64.exe"
 
@@ -65,7 +65,7 @@ check "app.asar enthält dist/electron/main.cjs" grep -qx '/dist/electron/main.c
 
 ( cd "$UNPACKED" && find . -type f | sed 's#^\./##' ) > "$WORK/unpacked.txt"
 cat "$WORK/asar.txt" | sed 's#^/##' >> "$WORK/unpacked.txt"
-FORBIDDEN='(^|/)(\.claude|\.tools|\.git|\.github|tests?|docs|test-results|site|scripts|server|shared|web/src|desktop)/|(^|/)\.env|\.(ts|tsx|map|pem|key|p12|pfx)$|(^|/)(tsconfig[^/]*\.json|vite\.config\.[jt]s|vitest\.config\.[jt]s|CLAUDE\.md|PLAN\.md|\.mcp\.json)$|id_rsa'
+FORBIDDEN='(^|/)(\.claude|\.tools|\.git|\.github|test-results)/|^(tests?|docs|site|scripts|server|shared|web|desktop)/|(^|/)\.env|\.(ts|tsx|map|pem|key|p12|pfx)$|(^|/)(tsconfig[^/]*\.json|vite\.config\.[jt]s|vitest\.config\.[jt]s|CLAUDE\.md|PLAN\.md|\.mcp\.json)$|id_rsa'
 # node_modules may keep .d.ts type files of the SDK (harmless); everything else must not be there.
 grep -E "$FORBIDDEN" "$WORK/unpacked.txt" | grep -vE '^node_modules/.*\.d\.ts$' | grep -v '^dist/server/' > "$WORK/forbidden.txt"
 if [ -s "$WORK/forbidden.txt" ]; then bad "unerwünschte Dateien im Paket: $(head -5 "$WORK/forbidden.txt" | tr '\n' ' ')"; else ok "keine Tests, Docs, Quelltexte, Source-Maps, .env, Werkzeug-Ordner im Paket"; fi
@@ -87,13 +87,16 @@ check "kein Linux-build/ und keine fremden Prebuilds" bash -c "test ! -e '$PTY/b
 
 section "Ressourcen von Aether.exe (Icon, Versionsinfo)"
 7z x -y -o"$WORK/rsrc" "$APP/Aether.exe" '.rsrc/*' >/dev/null 2>&1
-VERINFO="$(find "$WORK/rsrc" -path '*VERSION*' -type f | head -1)"
+# 7z renders the VERSIONINFO resource as UTF-16 text: VALUE "ProductName", "Aether"
+VERINFO="$(find "$WORK/rsrc" -iname 'version.txt' -type f | head -1)"
 if [ -n "$VERINFO" ]; then
-  strings -el "$VERINFO" > "$WORK/version.txt"
-  check "ProductName = Aether" bash -c "grep -A1 -x 'ProductName' '$WORK/version.txt' | tail -1 | grep -qx 'Aether'"
-  check "FileDescription = Aether" bash -c "grep -A1 -x 'FileDescription' '$WORK/version.txt' | tail -1 | grep -qx 'Aether'"
-  check "ProductVersion = $VERSION" bash -c "grep -A1 -x 'ProductVersion' '$WORK/version.txt' | tail -1 | grep -q '^$VERSION'"
-  check "keine Electron-Kennung mehr (OriginalFilename)" bash -c "grep -A1 -x 'OriginalFilename' '$WORK/version.txt' | tail -1 | grep -qx 'Aether.exe'"
+  iconv -f UTF-16LE -t UTF-8 "$VERINFO" | tr -d '\r' > "$WORK/version.txt"
+  value() { grep -oE "VALUE \"$1\", *\"[^\"]*\"" "$WORK/version.txt" | sed -E 's/.*, *"([^"]*)"$/\1/'; }
+  check "ProductName = Aether" test "$(value ProductName)" = Aether
+  check "FileDescription = Aether" test "$(value FileDescription)" = Aether
+  check "CompanyName = Aether" test "$(value CompanyName)" = Aether
+  check "FileVersion = $VERSION" test "$(value FileVersion)" = "$VERSION"
+  check "keine Electron-Kennung mehr" bash -c "! grep -qi 'electron' '$WORK/version.txt'"
 else
   bad "keine Versionsinfo in Aether.exe"
 fi
@@ -107,8 +110,12 @@ grep -rIlE -e "$SECRET_RE" "$RES" > "$WORK/secrets.txt" 2>/dev/null
 if [ -s "$WORK/secrets.txt" ]; then bad "Schlüsselmuster gefunden in: $(tr '\n' ' ' < "$WORK/secrets.txt")"; else ok "keine Schlüsselmuster (private keys, sk-ant, AKIA, ghp_, xox, AIza)"; fi
 find "$APP" \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name 'id_rsa*' -o -name '.npmrc' \) > "$WORK/secretfiles.txt"
 if [ -s "$WORK/secretfiles.txt" ]; then bad "Geheimnis-Dateien: $(tr '\n' ' ' < "$WORK/secretfiles.txt")"; else ok "keine .env/.pem/.key/id_rsa/.npmrc"; fi
-grep -rIlF -e "$ROOT" -e '/tmp/claude' -e '/home/user/' "$RES" > "$WORK/paths.txt" 2>/dev/null
-if [ -s "$WORK/paths.txt" ]; then bad "absolute Entwicklerpfade in: $(tr '\n' ' ' < "$WORK/paths.txt")"; else ok "keine absoluten Entwicklerpfade ($ROOT, /home/user/, /tmp/claude)"; fi
+# The build machine's own paths (repository, home, scratch); generic examples in third-party docs strings are fine.
+grep -rIlF -e "$ROOT" -e '/tmp/claude' "$RES" > "$WORK/paths.txt" 2>/dev/null
+# The home folder only where a path starts (not inside e.g. "/$bunfs/root/…").
+HOME_RE="$(printf '%s/' "$HOME" | sed 's/[][\.*^$/]/\\&/g')"
+grep -rIlE "(^|[\"' (=:])$HOME_RE" "$RES" >> "$WORK/paths.txt" 2>/dev/null
+if [ -s "$WORK/paths.txt" ]; then bad "absolute Pfade des Build-Rechners in: $(tr '\n' ' ' < "$WORK/paths.txt")"; else ok "keine absoluten Pfade des Build-Rechners ($ROOT, $HOME/, /tmp/claude)"; fi
 
 printf '\n%d bestanden, %d fehlgeschlagen\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

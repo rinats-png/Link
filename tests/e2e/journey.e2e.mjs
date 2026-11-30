@@ -29,10 +29,29 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   };
   const nodeEl = (node) => page.locator(`.canvas-node[data-id="${node.id}"]`);
   const view = page.locator('.canvas-view');
+  /**
+   * Moves the pointer to a point of the canvas view with nothing on it (no element, bar or HUD), so the wheel pans the
+   * canvas instead of scrolling an element. Clears the selection first (a selected chat takes the wheel).
+   */
+  const pointerOnEmptyCanvas = async () => {
+    await page.keyboard.press('Escape');
+    const box = await view.boundingBox();
+    const spot = await page.evaluate(({ x, y, w, h }) => {
+      const busy = '.canvas-node, .canvas-group-bar, .canvas-hud, .canvas-toolbar, .canvas-search, .edge-label, .toast, .menu';
+      for (let dy = 60; dy < h - 60; dy += 40)
+        for (let dx = 60; dx < w - 60; dx += 40) {
+          const el = document.elementFromPoint(x + dx, y + dy);
+          if (el && el.closest('.canvas-view') && !el.closest(busy)) return { x: x + dx, y: y + dy };
+        }
+      return null;
+    }, { x: box.x, y: box.y, w: box.width, h: box.height });
+    assert.ok(spot, 'an empty point on the canvas');
+    await page.mouse.move(spot.x, spot.y);
+    return box;
+  };
   /** Free space: pans the canvas so that the right part of the view is empty, then double-clicks there. */
   const newChatOnFreeSpace = async () => {
-    const box = await view.boundingBox();
-    await page.mouse.move(box.x + 600, box.y + 400);
+    const box = await pointerOnEmptyCanvas();
     await page.mouse.wheel(520, 0);
     await eventually(async () => (await page.locator('.canvas-node').count()) >= 0, 1000, 'panned');
     await frames(page);
@@ -282,8 +301,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   assert.equal((await app.apiOk('GET', '/api/settings')).defaultProvider, 'demo', 'the flow chats start on the demo agent');
   await page.getByRole('tab', { name: /Board/ }).click();
   await view.waitFor();
-  const vbox = await view.boundingBox();
-  await page.mouse.move(vbox.x + 600, vbox.y + 400);
+  const vbox = await pointerOnEmptyCanvas();
   await page.mouse.wheel(0, 700); // everything moves out of view: free space for the flow
   await frames(page);
   await page.mouse.click(vbox.x + 120, vbox.y + 160, { button: 'right' });

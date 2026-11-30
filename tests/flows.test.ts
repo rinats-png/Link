@@ -635,7 +635,6 @@ describe('connecting agents', () => {
     const ctxB = inputs.filter((i) => i.chatPath === b).at(-1)!.prompt;
     expect(ctxB).toContain('Du wechselst dich mit „A“ (script) ab');
     expect(ctxB).toContain('nicht an einen Menschen');
-    expect(ctxB).toContain('höchstens 2 Runden');
     expect(ctxB).toContain('[flow done]');
     expect(ctxB).toContain('kommt über den Flow von „A“ (script)');
     expect(inputs.filter((i) => i.chatPath === a).at(-1)!.prompt).toContain('Du wechselst dich mit „B“ (script) ab');

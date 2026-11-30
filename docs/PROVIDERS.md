@@ -10,7 +10,7 @@ Bricht ein CLI-Update etwas, bricht genau ein Adapter.
 interface Provider {
   id: string;
   systemPrompt: boolean;            // true: systemAppend geht in den System-Prompt des CLIs
-  info(): Promise<ProviderInfo>;    // available=false + hint, wenn das CLI fehlt
+  info(opts?: { fresh?: boolean }): Promise<ProviderInfo>;  // available=false + hint, wenn das CLI fehlt oder nicht angemeldet ist
   run(turn: TurnInput, sink: TurnSink): TurnHandle;
 }
 TurnInput  = { cwd, prompt, text, sessionId?, model?, effort?, permission, systemAppend?, addDirs?, attachments?, env, chatPath }
@@ -39,7 +39,7 @@ TurnHandle = { stop() }
 | Tessera | claude (Agent SDK) | codex (`exec`) | demo |
 |---|---|---|---|
 | `readonly` | `permissionMode: default` + `PreToolUse`-Hook: Schreiben und Befehle außerhalb der Positivliste werden ohne Rückfrage abgelehnt (auch was das CLI selbst erlauben würde); Lesen außerhalb der Arbeitsordner, Geheimnisse, Web → Rückfrage | `--sandbox read-only` | schreibt nichts; Befehle nur aus der Positivliste |
-| `ask` | `default` + derselbe Hook; jede Änderung, jeder Befehl außerhalb der Positivliste, Lesen außerhalb/Geheimnisse, WebFetch/WebSearch → Rückfrage | `--sandbox workspace-write` (kann nicht fragen) | fragt vor Datei und Befehl |
+| `ask` | `default` + derselbe Hook; jede Änderung, jeder Befehl außerhalb der Positivliste, Lesen außerhalb/Geheimnisse, WebFetch/WebSearch → Rückfrage | `--sandbox read-only` (kann nicht fragen, also ändert er nichts) | fragt vor Datei und Befehl |
 | `edits` | `default` (nicht `acceptEdits`) + Hook; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern (nach `realpath`) ohne Rückfrage, **außer** in `.git/`, `.claude/`, `.tessera/`, `.vscode/`, `.husky/`, `.github/workflows/` (jede Tiefe, Groß/Klein egal) → Rückfrage; Befehle außerhalb der Positivliste fragen | `--sandbox workspace-write` | fragt nur vor Befehlen |
 | `full` | `bypassPermissions` + `allowDangerouslySkipPermissions`; als root zusätzlich `IS_SANDBOX=1` | `--dangerously-bypass-approvals-and-sandbox` | fragt nie |
 
@@ -114,10 +114,37 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   ist damit nicht nachgestellt, durch `settingSources: ['user']` aber ohnehin abgeschaltet.
   **Grenze**: `full` ist „alles erlaubt“ — ein Agent darin kann `.git/config`, `~/.claude/settings.json` oder die
   `.tessera/settings.json` der Vault schreiben (auch wenn der Chat in der Vault-Wurzel arbeitet). Das bleibt so.
-- **codex**: ungetestet (CLI hier nicht installiert), nach der dokumentierten JSONL-Ausgabe gebaut. Der Prompt steht hinter `--`
-  (ein Text, der mit `-` beginnt, ist keine Option), Bilder als `--image=<pfad>`. `codex exec`
-  fragt nie nach; `ask`/`edits` bedeuten deshalb „Schreib-Sandbox im Arbeitsordner“. Kein System-Prompt-Anhang:
-  die Laufzeit stellt Assistenten-Text (erster Zug) und Dauer-Anweisungen (jeder Zug) dem Prompt voran.
+- **codex** (`server/agents/providers/codex.ts`, geprüft mit CLI 0.172.0 ohne Anmeldung, 30.11.2026):
+  - **Aufruf** (gegen `codex exec --help` / `codex exec resume --help`): `codex exec --json --skip-git-repo-check -C <arbeitsordner>
+    [-m <modell>] [-c model_reasoning_effort="low|medium|high"] <sandbox> [--add-dir <ordner>]… [--image=<bild>]… -- <prompt>`;
+    Folgezug: dieselben Optionen von `exec`, dann `resume [--image=…] -- <sitzung> <prompt>` (`resume` selbst kennt weder
+    `-s` noch `-C`/`--add-dir`; die Optionen davor nimmt das CLI an – ob es die Sandbox beim Fortsetzen wirklich übernimmt,
+    ist ohne Anmeldung nicht prüfbar). stdin ist geschlossen (`/dev/null`): bei einer offenen Leitung liest das CLI erst
+    stdin („Reading additional input from stdin...“). „max“ wird `high` (`xhigh` gibt es, aber nicht für jedes Modell).
+    Kein Modell „Auto“: die Routing-Stufen nennen Claude-Modelle.
+  - **Rechte**: `codex exec` fragt nie; Anfragen, die Sandbox zu verlassen, lehnt es ab. `readonly` und `ask` →
+    `--sandbox read-only` („Erst fragen“ heißt bei Codex: es ändert nichts und schlägt vor, weil es nicht fragen kann),
+    `edits` → `--sandbox workspace-write` (Schreiben im Arbeitsordner und in `--add-dir`, Befehle in der Sandbox),
+    `full` → `--dangerously-bypass-approvals-and-sandbox` (nur hier). `--approve-for-me` nutzt Tessera nicht: es gibt die
+    Anfragen einer automatischen Prüfung statt dem Nutzer.
+  - **Verfügbarkeit**: CLI nicht gefunden → `available: false` mit Installationshinweis; gefunden, aber `codex login status`
+    endet mit Fehler und „Not logged in“ → `available: false`, Hinweis „Codex ist nicht angemeldet: im Terminal `codex login`
+    ausführen (ChatGPT-Konto oder API-Schlüssel).“; sonst bereit. 30 s zwischengespeichert; `GET /api/providers`
+    („Neu prüfen“) und jeder Zug fragen frisch. Ein Flow-Partner ohne Anmeldung wird so zu einem `failed`-Eintrag mit diesem Text.
+  - **Belegt** (Mitschnitt `tests/fixtures/codex-401.*`, Test `tests/agents-codex.test.ts`): `thread.started` mit `thread_id`
+    (= Sitzung), `turn.started`, mehrere `error` „Reconnecting... n/5 (unexpected status 401 …)“ und ein `item.completed` mit
+    `item.type: "error"` („Falling back from WebSockets to HTTPS transport …“) – beide vorübergehend, sie machen keinen Zug
+    zum Fehler –, dann `error` + `turn.failed` mit dem endgültigen 401 → deutscher Hinweis statt Protokoll. Auf stderr nur
+    Logzeilen, Exit-Code 1. Fortsetzen mit unbekannter Sitzung: `Error: … no rollout found for thread id …` auf stderr →
+    „Codex kennt das frühere Gespräch dieses Chats nicht mehr …“. Ein echter Lauf durch den Adapter endete nach 16 s mit
+    genau diesem Hinweis.
+  - **Nur nach Dokumentation, nicht gegen einen echten Lauf geprüft** (ohne Anmeldung nicht beobachtbar): die Elemente eines
+    erfolgreichen Zugs `agent_message` (`text`), `reasoning`, `command_execution` (`command`, `aggregated_output`,
+    `exit_code`, `status`), `file_change` (`changes[{path, kind}]`), `mcp_tool_call`, `web_search`, `todo_list` und
+    `turn.completed.usage` (`input_tokens`, `cached_input_tokens`, `output_tokens`). Die Ereignisnamen und diese Feldnamen
+    stehen im Programm von 0.172.0 (`strings`), ihre genaue Form nicht. Kosten meldet `codex exec` nicht. Unbekannte Ereignis-
+    und Elementtypen ignoriert der Adapter und schreibt sie einmal je Zug ins Server-Log (`[codex] unbekanntes Ereignis …`).
+  - Kein System-Prompt-Anhang: die Laufzeit stellt Assistenten-Text (erster Zug) und Dauer-Anweisungen (jeder Zug) dem Prompt voran.
 - **Sitzungswechsel**: Die Sitzung eines CLIs ist nicht auf ein anderes übertragbar. Ohne `sessionId`, aber mit
   früheren Nachrichten (Provider gewechselt, Zweig), bekommt der nächste Zug die neuesten 24 Nachrichten als verborgenen Kontext.
 - **demo**: Tempo über `TESSERA_DEMO_SPEED` (Faktor). Stichwörter: frage, fehler, datei, befehl, karte, lang.

@@ -42,7 +42,8 @@ export function Workspace() {
         useTabs.getState().moveTab(id, Number.MAX_SAFE_INTEGER, s === 'right' ? 'split' : 'main');
       }}
     >
-      <PaneView id="main" pane={main} style={split ? { flex: `0 0 ${ratio * 100}%` } : undefined} />
+      {/* minus half of the 8 px gap the split handle takes, so 50 % means two equal panes */}
+      <PaneView id="main" pane={main} style={split ? { flex: `0 0 calc(${ratio * 100}% - 4px)` } : undefined} />
       {split && <SplitHandle workspace={ref} />}
       {split && <PaneView id="split" pane={split} />}
       {hint && <div className={`drop-zone drop-${hint}${split ? ' is-split' : ''}`} style={split ? { ['--ratio' as string]: `${ratio * 100}%` } : undefined} aria-hidden />}
