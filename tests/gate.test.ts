@@ -298,12 +298,12 @@ describe('N1: the web and search patterns', () => {
 });
 
 describe('K3: the app’s own command line is silent only with plain arguments', () => {
-  it.each(['status', 'results Chat.chat', 'place "Mein Board/Karte 2.html" --canvas Uebersicht.canvas', 'ls --json', 'place Karte.html --x=10 --y=-20'])('%s runs in edits', (rest) => {
+  it.each(['status', 'results Chat.chat', 'place "Mein Board/Karte 2.html" --canvas Übersicht.canvas', 'ls --json', 'place Karte.html --x=10 --y=-20'])('%s runs in edits', (rest) => {
     expect(classifyCommand(`node ${CTL_PATH} ${rest}`, pctx())).toBe('tool');
     expect(commandDecision('edits', `node ${CTL_PATH} ${rest}`, pctx())).toBe('allow');
   });
   // What cmd.exe gives a meaning to when the Windows wrapper hands the arguments on with %*.
-  it.each(['place "a&calc.html"', "place 'a|b.html'", 'place "100%TEMP%.html"', 'place a^b.html', 'place "a!b.html"', `place 'a"b.html'`, 'results "x;y"', 'place a,b.html', 'place *.html', 'place a\\b.html', 'place a\u02bab.html', 'place Übersicht.canvas'])(
+  it.each(['place "a&calc.html"', "place 'a|b.html'", 'place "100%TEMP%.html"', 'place a^b.html', 'place "a!b.html"', `place 'a"b.html'`, 'results "x;y"', 'place a,b.html', 'place *.html', 'place a\\b.html', 'place a\u02bab.html'])(
     '%s asks',
     (rest) => {
       expect(classifyCommand(`node ${CTL_PATH} ${rest}`, pctx())).toBe('other');
@@ -317,7 +317,7 @@ describe('K3: the app’s own command line is silent only with plain arguments',
   });
 });
 
-describe('K3: the desktop wrapper takes plain ASCII arguments only', () => {
+describe('K3: the desktop wrapper takes plain Latin arguments only', () => {
   const wrapper = path.join(path.sep, 'opt', 'Aether', 'aether-ctl.cmd');
   beforeAll(() => {
     process.env.AETHER_CTL_COMMAND = wrapper;
@@ -325,13 +325,14 @@ describe('K3: the desktop wrapper takes plain ASCII arguments only', () => {
   afterAll(() => {
     delete process.env.AETHER_CTL_COMMAND;
   });
-  it.each(['&', '|', '%', '^', '!', '\\"', ',', '\u02ba', '\uff02', 'Ü'])('an argument with %s is no quiet tool call', (ch) => {
+  it.each(['&', '|', '%', '^', '!', '\\"', ',', '\u02ba', '\uff02', '\u2474', '\uff10'])('an argument with %s is no quiet tool call', (ch) => {
     const cmd = `${wrapper} place "a${ch}b.html"`;
     expect(classifyCommand(cmd, pctx())).toBe('other');
     expect(commandDecision('edits', cmd, pctx())).toBe('ask');
   });
   it('plain arguments stay quiet', () => {
     expect(classifyCommand(`${wrapper} place "Karte 2.html" --x=10`, pctx())).toBe('tool');
+    expect(classifyCommand(`${wrapper} place "Größe Übersicht.html"`, pctx())).toBe('tool');
   });
 });
 

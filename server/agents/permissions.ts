@@ -12,10 +12,11 @@ const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 
 export const CTL_PATH = path.join(APP_ROOT, 'bin', 'aether-ctl.mjs');
 const CTL_QUIET = new Set(['status', 'ls', 'results', 'place', 'help']);
 /**
- * An argument that passes the Windows wrapper (`%*` through cmd.exe) as it is: nothing cmd gives a meaning to, and
- * ASCII only (a code page conversion may turn another character into one cmd reads).
+ * An argument that passes the Windows wrapper (`%*` through cmd.exe) as it is: nothing cmd gives a meaning to.
+ * Besides ASCII only letters of the Latin script (ä, ß, é …): a code page conversion turns those into letters, never
+ * into a character cmd reads; other scripts and symbols could become one.
  */
-const CTL_ARG = /^[A-Za-z0-9 _.\/:@=+-]*$/;
+const CTL_ARG = /^[\p{Script=Latin}0-9 _.\/:@=+-]*$/u;
 /** What may follow a pipe: filters that only read their input (and write nothing but standard output). */
 const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'grep', 'rg']);
 const GIT_READ = new Set(['status', 'log', 'diff', 'show']);
