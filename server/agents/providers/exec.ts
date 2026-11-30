@@ -61,9 +61,22 @@ export function cmdEscapeArg(arg: string, double = false): string {
   return double ? s.replace(CMD_META, '^$1') : s;
 }
 
+/** Preload that removes ELECTRON_RUN_AS_NODE again as soon as the program runs. */
+const DROP_RUN_AS_NODE = 'data:text/javascript,delete process.env.ELECTRON_RUN_AS_NODE';
+
 /**
- * How to start `file` without a shell. An npm shim becomes the program it names; a `.js` target runs with this
- * process's node (inside the app that is Electron, which needs ELECTRON_RUN_AS_NODE, see desktop/server-host.ts).
+ * How to run a `.js` file with this process's runtime (there may be no `node` on PATH). Inside the app that is
+ * Electron, which needs ELECTRON_RUN_AS_NODE (see desktop/server-host.ts); a preload drops it at once, so the
+ * program's own children (shells, git, an editor that is an Electron app) start normally.
+ */
+export function jsRunner(): { file: string; args: string[]; env?: NodeJS.ProcessEnv } {
+  if (!process.versions.electron) return { file: process.execPath, args: [] };
+  return { file: process.execPath, args: ['--import', DROP_RUN_AS_NODE], env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+/**
+ * How to start `file` without a shell. An npm shim becomes the program it names; a `.js` target runs with
+ * `jsRunner()`.
  * With `cmd: true` a Windows `.cmd`/`.bat` that could not be resolved runs through `cmd.exe /d /s /c` with escaped
  * arguments; without it the caller gets the file back and spawn fails, which is right for arguments that may
  * contain a newline (cmd cannot carry those).
@@ -71,7 +84,8 @@ export function cmdEscapeArg(arg: string, double = false): string {
 export function launch(file: string, args: string[], opts: { cmd?: boolean } = {}): Launch {
   const target = shimTarget(file);
   if (/\.[cm]?js$/i.test(target)) {
-    return { file: process.execPath, args: [target, ...args], env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : undefined };
+    const r = jsRunner();
+    return { file: r.file, args: [...r.args, target, ...args], env: r.env };
   }
   if (opts.cmd && process.platform === 'win32' && /\.(cmd|bat)$/i.test(target)) {
     if (args.some((a) => /[\r\n\0]/.test(a))) throw new Error('Argument mit Zeilenumbruch lässt sich nicht an cmd.exe übergeben');

@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import type { ChatStep, PermissionMode, ProviderInfo, TurnUsage } from '@shared/types';
+import type { ChatStep, EffortLevel, PermissionMode, ProviderInfo, TurnUsage } from '@shared/types';
 import { clipDetail, clipOutput, labelForTool, THINK_LABEL } from '../labels';
 import { findExecutable, launch, shimTarget } from './exec';
 import { killTree } from '../../proc';
@@ -111,7 +111,8 @@ export class CodexProvider implements Provider {
   }
 
   private async check(): Promise<ProviderInfo> {
-    const base = { id: 'codex', name: 'Codex', models: MODELS };
+    // `max` becomes `high` (codexArgs); `xhigh` is not offered, not every model has it.
+    const base = { id: 'codex', name: 'Codex', models: MODELS, efforts: ['low', 'medium', 'high'] as EffortLevel[] };
     const cli = this.cli();
     if (!cli) return { ...base, available: false, hint: NOT_FOUND_HINT };
     const status = await loginStatus(cli);

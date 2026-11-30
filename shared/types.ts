@@ -575,6 +575,39 @@ export interface FlowTemplate {
   description: string;
   /** Rollen in Lese-Reihenfolge, z. B. ["Planer (Fable)", "Bauer (Sonnet)", "Prüfer (Opus)"]. */
   roles: string[];
+  /** Wofür, ein Satz. */
+  purpose?: string;
+  /** So läuft es ab, ein Satz. */
+  steps?: string;
+  /** Die Chat-Rollen mit der Besetzung, die beim Anlegen jetzt gewählt würde, und den erlaubten Werten. */
+  setup?: FlowTemplateRole[];
+}
+
+export interface FlowTemplateRole extends RoleSetup {
+  /** Schlüssel für `roles` in from-template. */
+  key: string;
+  name: string;
+  /** Auftrag der Rolle (geht mit jeder Nachricht an den Chat). */
+  job: string;
+  /** Bevorzugte KIs in dieser Reihenfolge; `provider` ist die, die jetzt gewählt würde. */
+  prefer: ProviderId[];
+  /** Warum nicht die erste bevorzugte KI, z. B. „Claude statt Codex – Codex ist nicht angemeldet: …“. */
+  note?: string;
+  /** Erlaubte Werte: jede KI mit ihren Modellen und Aufwandsstufen. */
+  allowed: ProviderInfo[];
+}
+
+/** Was from-template je Rolle angelegt hat. */
+export interface RoleOutcome extends RoleSetup {
+  key: string;
+  name: string;
+  /** Vault-Pfad des Chats. */
+  path: string;
+  provider: ProviderId;
+  permission: PermissionMode;
+  note?: string;
+  /** Der Chat arbeitet in einer eigenen Kopie des Repos. */
+  worktree?: boolean;
 }
 
 export interface FlowLogEntry {
@@ -601,6 +634,10 @@ export interface FlowWaitingItem {
   runId?: string;
   /** Bei `no-route`: die Wörter, als die die Antwort weitergehen kann (decide keep + text = eines davon). */
   options?: string[];
+  /** Bei `limit` zwischen zwei Chats: die letzte Position beider Seiten (je ein kurzer Auszug). */
+  positions?: { name: string; text: string }[];
+  /** Bei `limit` an einem Pfeil mit Wort: „Annehmen wie es ist“ (decide accept) gibt die Antwort als dieses Wort weiter, z. B. "PASS". */
+  accept?: string;
   at: number;
 }
 
