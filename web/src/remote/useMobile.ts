@@ -15,3 +15,7 @@ const snapshot = () => typeof matchMedia !== 'undefined' && matchMedia(QUERY).ma
 export function useIsMobile(): boolean {
   return useSyncExternalStore(subscribe, snapshot, () => false);
 }
+
+/** Commands that make no sense on a phone (keyboard, sidebar, split view, terminal, linking folders). */
+const PHONE_HIDDEN = /^(dock\.|shell\.(sidebar|collapse|split|tab\.|back|forward|shortcuts|new\.project))/;
+export const hiddenOnPhone = (commandId: string): boolean => PHONE_HIDDEN.test(commandId);

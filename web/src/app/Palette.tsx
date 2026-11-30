@@ -13,6 +13,7 @@ import { closePalette, revealInSidebar, useShell } from './shell';
 import { queryWords, scoreWords } from './fuzzy';
 import { prettyShortcut } from './shortcuts';
 import { useModal } from './useModal';
+import { hiddenOnPhone, useIsMobile } from '../remote/useMobile';
 
 type Item =
   | { id: string; group: string; kind: 'file'; entry: VaultEntry; hint: string }
@@ -57,6 +58,7 @@ export function Palette() {
 function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; initial: string }) {
   const index = useVault((s) => s.index);
   const recent = useTabs((s) => s.recent);
+  const phone = useIsMobile();
   const [query, setQuery] = useState(initial);
   const [active, setActive] = useState(0);
   const [trash, setTrash] = useState<TrashItem[]>([]);
@@ -87,7 +89,7 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
 
   const items: Item[] = useMemo(() => {
     const out: Item[] = [];
-    const commands = uniqueCommands(listCommands());
+    const commands = uniqueCommands(listCommands().filter((c) => !phone || !hiddenOnPhone(c.id)));
     const fileItem = (e: VaultEntry, group: string): Item => ({ id: `f:${e.path}`, group, kind: 'file', entry: e, hint: folderHint(e.path) });
 
     if (searching) {
@@ -148,7 +150,7 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
     }
     out.push({ id: 'search', group: 'Suche', kind: 'search' });
     return out;
-  }, [mode, words, files, index, recent, trash, searching]);
+  }, [mode, words, files, index, recent, trash, searching, phone]);
 
   useEffect(() => setActive(0), [q, mode, searching?.hits.length]);
 
