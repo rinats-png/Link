@@ -24,13 +24,15 @@ function Inner({ folder }: { folder: string }) {
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  /** True once the user typed a path: the first directory listing must not overwrite it. */
+  const typedRef = useRef(false);
   useModal(dialogRef, closeLinkDialog);
 
-  const go = useCallback(async (target?: string) => {
+  const go = useCallback(async (target?: string, initial = false) => {
     try {
       const res = await api.fs.list(target);
       setDir(res.path);
-      setLine(res.path);
+      if (!(initial && typedRef.current)) setLine(res.path);
       setParent(res.parent);
       setDirs(res.dirs);
       setError(null);
@@ -43,7 +45,7 @@ function Inner({ folder }: { folder: string }) {
   }, []);
 
   useEffect(() => {
-    void go(current?.workdir).then((ok) => ok || (current && go()));
+    void go(current?.workdir, true).then((ok) => ok || (current && go(undefined, true)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -95,7 +97,10 @@ function Inner({ folder }: { folder: string }) {
           <button type="button" className="icon-btn" aria-label="Nach oben" title="Nach oben" disabled={!parent} onClick={() => parent && void go(parent)}>
             <ArrowUp size={15} />
           </button>
-          <input className="input mono" aria-label="Pfad des Arbeitsordners" value={line} spellCheck={false} onChange={(e) => setLine(e.target.value)} />
+          <input className="input mono" aria-label="Pfad des Arbeitsordners" value={line} spellCheck={false} onChange={(e) => {
+            typedRef.current = true;
+            setLine(e.target.value);
+          }} />
         </form>
 
         <div className="link-error" role="status" aria-live="polite">

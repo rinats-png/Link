@@ -5,7 +5,8 @@ import { HttpError } from '../errors';
 
 /** Names never shown in the tree and never reachable through the API. */
 export function isHiddenName(name: string): boolean {
-  return name.startsWith('.') || name === 'node_modules';
+  // `*.corrupt-<timestamp>` are safety copies of broken files (see server/health.ts): kept on disk, not shown.
+  return name.startsWith('.') || name === 'node_modules' || /\.corrupt-\d+$/.test(name);
 }
 
 /**

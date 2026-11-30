@@ -88,7 +88,7 @@ der Prüfer von taste-skill, Playwright, graphify) — nicht die, die verspreche
 |---|---|
 | Typecheck | fehlerfrei (Server und Oberfläche), von mir zuletzt selbst ausgeführt |
 | Unit- und Integrationstests | 458 Tests in 25 Dateien, grün, von mir zuletzt selbst ausgeführt |
-| Ende-zu-Ende im Browser | E2E_PLATZHALTER |
+| Ende-zu-Ende im Browser | 14 Testdateien gegen die echte App mit Demo-Agent (`npm run e2e`, ~100 s), darunter `journey`: ein Nutzerweg von der Canvas über „An alle senden“, Fokus, Rückfrage, Karte, Projekt mit Diff/Review/Rückgängig, Flow, Verbrauch und Suche bis zum Neustart. Der E2E-Agent meldet drei vollständige Läufe grün. In meinen eigenen Läufen: erster Volllauf 13 von 14 (Chat-Test rot), zweiter Volllauf 14 von 14. Der **Chat-Test ist wackelig**: Einzeln ausgeführt scheiterte er bei mir in 4 von 10 Läufen an zwei verschiedenen Schritten (Einreihen während eines laufenden Zugs; Skill per Enter wählen) und lief danach sechsmal in Folge durch. Beide Funktionen habe ich getrennt im Browser nachgestellt, dort arbeiten sie; die Ursache des Wacklers ist nicht gefunden. |
 | Echte Claude-Agenten | drei Abläufe von mir durchgeführt (Chat im Projekt, Karte durch den Assistenten, Flow mit FAIL-Runde); dazu je Modul echte Läufe der Agenten (Rechte, Hooks fremder Repos, geschützte Pfade) |
 | Reviews | Sicherheit, stille Fehler, React: Berichte mit Status je Befund in `docs/reviews/` |
 
@@ -116,6 +116,11 @@ fragt, ist per Test abgesichert, im echten Lauf aber nicht eigens beobachtet.
 - **Aus dem Vorbild nicht gebaut:** Plugin-Marktplatz, Spracheingabe, Skins/Wallpaper, Rangliste, Maskottchen,
   Konto-Wechsel bei Limit, MCP-Verbindungen mit Anmeldung in der App, Chat als Terminal in der Karte.
 - **Startseite:** Animationen laufen nur über einen Webserver, nicht beim Öffnen per Doppelklick.
+- **Kleine bekannte Mängel:** Esc schließt das Flow-Protokoll erst beim zweiten Druck, wenn der Rahmen ausgewählt ist.
+  Die Fehlergrenze der Oberfläche wird von keinem Test mehr ausgelöst, seit kaputte Chat-Dateien schon beim Lesen
+  repariert werden. Der Demo-Agent reagiert auf „datei“ auch im Wort „Dateien“.
+- **Tests nach dem Fix:** In der Sicherheits-Runde entstanden die Tests nach den Korrekturen; dass sie die jeweilige
+  Lücke wirklich zeigen, ist nur für einen Befund per Gegenprobe belegt.
 
 ## 7. Nächste sinnvolle Schritte
 
