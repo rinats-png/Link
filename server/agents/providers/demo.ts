@@ -22,6 +22,7 @@ class Stopped extends Error {}
  * Simulated agent without an account: deterministic, streams words, shows steps, honours
  * permissions and stop. Keywords in the user's text: frage, fehler, datei, befehl, karte, lang;
  * `shell: <command>` decides about that command like a real agent would (it is never executed).
+ * Asked for a verdict (PASS/FAIL), it ends with FAIL first and PASS afterwards; `pass`/`fail` force one.
  */
 export class DemoProvider implements Provider {
   readonly id = 'demo';
@@ -191,9 +192,19 @@ export class DemoProvider implements Provider {
         }
       }
 
+      // A role that asks for a verdict as its last line (PASS/FAIL in the role or the flow's hidden context, not in
+      // the message itself): FAIL the first time, PASS from then on, so a review loop shows one round of rework.
+      // `pass`/`fail` in the message decide it. The reasons avoid the other keywords: the next chat reads them.
+      const brief = `${turn.systemAppend ?? ''}\n${turn.prompt.replace(turn.text, '')}`;
+      let verdict: 'PASS' | 'FAIL' | undefined;
+      if (/\bPASS\b/.test(brief) && /\bFAIL\b/.test(brief)) {
+        verdict = /\bfail\b/.test(text) ? 'FAIL' : /\bpass\b/.test(text) || turn.sessionId ? 'PASS' : 'FAIL';
+        notes.push(verdict === 'FAIL' ? 'Zur Anschauung bemängle ich in der ersten Runde einen Punkt: bitte einmal nachbessern.' : 'Nach der Nachbesserung ist alles erfüllt.');
+      }
+
       const intro = turn.sessionId ? 'Weiter im selben Gespräch. ' : 'Hallo, ich bin der Demo-Agent. ';
       const body = choice ? `Du hast „${choice}“ gewählt – so mache ich es. ` : 'Ich habe mich kurz umgesehen. ';
-      await say(intro + body + notes.join(' ') + (notes.length ? '' : 'Alles in Ordnung.'));
+      await say(intro + body + notes.join(' ') + (notes.length ? '' : 'Alles in Ordnung.') + (verdict ? `\n\n${verdict}` : ''));
 
       const words = turn.prompt.split(/\s+/).length;
       sink.usage({ inputTokens: 120 + words * 2, outputTokens: 40 + steps.length * 5, costUsd: 0.0004 + steps.length * 0.0001, model: turn.model ?? 'demo-schnell' });
@@ -219,7 +230,7 @@ export class DemoProvider implements Provider {
   }
 }
 
-/** Small counter card: stores its count via tessera.data, follows the app theme. */
+/** Small counter card: stores its count via tessera.data, takes its colours from the app (card bridge, `tessera.theme.tokens`). */
 function counterCard(): string {
   return `<!doctype html>
 <html lang="de">
@@ -227,15 +238,14 @@ function counterCard(): string {
 <meta charset="utf-8" />
 <title>Zähler</title>
 <style>
-  :root { --bg: #1c1b1a; --fg: #e8e6e3; --muted: #9a958f; --line: #3a3835; --accent: #e0956a; color-scheme: dark light; }
-  :root[data-theme="light"] { --bg: #fbfaf8; --fg: #22211f; --muted: #6b6762; --line: #e2dfda; }
-  body { margin: 0; padding: 20px; background: var(--bg, #1c1b1a); color: var(--fg, #e8e6e3); font: 14px/1.5 system-ui, sans-serif; }
-  .label { color: var(--muted, #9a958f); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+  /* Colours come from the app (--t-*); the fallbacks only show when the file is opened on its own. */
+  body { margin: 0; padding: 20px; background: var(--bg, #182825); color: var(--t-text, #eef0e6); font: 14px/1.5 var(--t-font, system-ui, sans-serif); }
+  .label { color: var(--t-text2, #c4cfc8); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
   .count { font-size: 56px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 4px 0 16px; }
   .row { display: flex; gap: 8px; }
-  button { flex: 1; padding: 10px 0; border-radius: 10px; border: 1px solid var(--line, #3a3835); background: transparent;
-           color: var(--fg, #e8e6e3); font: inherit; cursor: pointer; }
-  button.main { background: var(--accent, #e0956a); border-color: transparent; color: #1c1b1a; font-weight: 600; }
+  button { flex: 1; padding: 10px 0; border-radius: var(--t-radius, 10px); border: 1px solid var(--t-line, rgba(255, 255, 255, 0.1)); background: transparent;
+           color: inherit; font: inherit; cursor: pointer; }
+  button.main { background: var(--t-accent, #ecc170); border-color: transparent; color: var(--t-bg, #07110f); font-weight: 600; }
   button:hover { filter: brightness(1.08); }
 </style>
 </head>
@@ -260,8 +270,10 @@ function counterCard(): string {
       try {
         const m = e.data || {};
         if (m.type === 'tessera.theme') {
-          document.documentElement.dataset.theme = m.theme;
-          if (m.accent) document.documentElement.style.setProperty('--accent', m.accent);
+          const root = document.documentElement;
+          for (const [k, v] of Object.entries(m.tokens || {})) if (v) root.style.setProperty('--t-' + k, v);
+          // Inside the app the card lies on the app's glass: no background of its own.
+          root.style.setProperty('--bg', 'transparent');
         } else if (m.type === 'tessera.data.result' && pending.has(m.requestId)) {
           const p = pending.get(m.requestId); pending.delete(m.requestId);
           m.ok ? p.resolve(m.data) : p.reject(new Error(m.error || 'Fehler'));
@@ -276,6 +288,7 @@ function counterCard(): string {
     document.getElementById('minus').onclick = () => set(n - 1);
     document.getElementById('reset').onclick = () => set(0);
     ask({ type: 'tessera.data.get' }).then((d) => { if (d && typeof d.count === 'number') { n = d.count; show(); } }).catch(console.error);
+    window.parent.postMessage({ type: 'tessera.ready' }, '*');
   } catch (err) { console.error(err); }
 </script>
 </body>

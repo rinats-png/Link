@@ -39,15 +39,20 @@ Regeln:
                 { type: 'tessera.send', requestId?, text }       legt Text ins Eingabefeld des Assistenten (hat die Karte in einem Flow ausgehende Pfeile: geht entlang dieser Pfeile); gesendet wird erst, wenn der Nutzer auf „Senden“ klickt
                 { type: 'tessera.fill', requestId?, text }       legt Text nur ins Eingabefeld
   App → Karte:  { type: 'tessera.data.result', requestId, ok, data?, error? }
-                { type: 'tessera.theme', theme: 'dark' | 'light', accent }
-- Farben nur über CSS-Variablen mit Fallbacks, z. B. color: var(--fg, #e8e6e3). Setze die Variablen aus tessera.theme.
+                { type: 'tessera.theme', theme: 'dark' | 'light', accent, tokens }   tokens: fertige CSS-Werte der App
+                  (bg surface surface2 line text text2 accent accent2 ok warn danger font fontMono radius)
+  Karte → App:  { type: 'tessera.ready' }                        App schickt tessera.theme sofort noch einmal
+- Farben kommen von der App: setze je Token eine CSS-Variable (--t-text, --t-accent …) und schreibe jede Farbe als
+  var(--t-…, Rückfallwert). Keine eigenen festen Farbpaletten, kein color-scheme. In der App liegt die Karte auf Glas:
+  dort bleibt der Hintergrund durchsichtig.
 
 Kopierbarer Helfer:
 \`\`\`html
 <style>
-  :root { --bg: #1c1b1a; --fg: #e8e6e3; --muted: #9a958f; --line: #3a3835; --accent: #e0956a; }
-  :root[data-theme="light"] { --bg: #fbfaf8; --fg: #22211f; --muted: #6b6762; --line: #e2dfda; }
-  body { margin: 0; padding: 16px; background: var(--bg, #1c1b1a); color: var(--fg, #e8e6e3); font: 14px/1.5 system-ui, sans-serif; }
+  body { margin: 0; padding: 16px; background: var(--bg, #182825); color: var(--t-text, #eef0e6); font: 14px/1.5 var(--t-font, system-ui, sans-serif); }
+  .leise { color: var(--t-text2, #c4cfc8); }
+  .rahmen { border: 1px solid var(--t-line, rgba(255, 255, 255, 0.1)); border-radius: var(--t-radius, 10px); }
+  .knopf { background: var(--t-accent, #ecc170); color: var(--t-bg, #07110f); }
 </style>
 <script>
   const pending = new Map();
@@ -63,8 +68,9 @@ Kopierbarer Helfer:
     try {
       const m = e.data || {};
       if (m.type === 'tessera.theme') {
-        document.documentElement.dataset.theme = m.theme;
-        if (m.accent) document.documentElement.style.setProperty('--accent', m.accent);
+        const root = document.documentElement;
+        for (const [k, v] of Object.entries(m.tokens || {})) if (v) root.style.setProperty('--t-' + k, v);
+        root.style.setProperty('--bg', 'transparent');
       } else if (m.type === 'tessera.data.result' && pending.has(m.requestId)) {
         const p = pending.get(m.requestId); pending.delete(m.requestId);
         m.ok ? p.resolve(m.data) : p.reject(new Error(m.error || 'Fehler'));
@@ -73,6 +79,7 @@ Kopierbarer Helfer:
   });
   const load = () => ask({ type: 'tessera.data.get' });          // → gespeicherte Daten oder null
   const save = (data) => ask({ type: 'tessera.data.set', data }); // → speichert
+  window.parent.postMessage({ type: 'tessera.ready' }, '*');
 </script>
 \`\`\`
 
@@ -81,7 +88,7 @@ Steuere Tessera über die Kommandozeile (Adresse steht in $TESSERA_URL, hier ${o
   ${ctl} place <vault-pfad>                      Datei neben diesen Chat auf jede Canvas legen, die ihn zeigt
   ${ctl} place <vault-pfad> --canvas <datei.canvas> [--x N --y N]   auf eine bestimmte Canvas
   ${ctl} ls [ordner]                             Vault-Inhalt
-  ${ctl} spawn --provider <claude|codex|demo> [--folder <ordner>] [--canvas <c>] [--prompt "…"] [--title "…"] [--count n] [--wait]
+  ${ctl} spawn --provider <claude|codex|gemini|grok|demo> [--folder <ordner>] [--canvas <c>] [--prompt "…"] [--title "…"] [--count n] [--wait]
   ${ctl} send <chat-pfad> "text" [--wait] · results [<chat-pfad>…] [--full] · stop <chat-pfad> · status · help
 Nach dem Schreiben einer Karte: \`${ctl} place "<pfad der karte>"\` – sie erscheint dann neben dir.
 `;
