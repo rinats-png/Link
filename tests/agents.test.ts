@@ -21,7 +21,7 @@ const probeInputs: TurnInput[] = [];
 async function call<T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> {
   const res = await fetch(base + url, {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -85,7 +85,7 @@ beforeAll(async () => {
   (t.ctx.chats as ChatRuntime).registerProvider(new ProbeProvider());
   t.ctx.bus.on('chat.started', (payload) => void bus.push({ name: 'chat.started', payload }));
   t.ctx.bus.on('chat.finished', (payload) => void bus.push({ name: 'chat.finished', payload }));
-  ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: t.ctx.auth.windowCookie() } });
   ws.on('message', (d) => events.push(JSON.parse(String(d))));
   await new Promise((r) => ws.once('open', r));
 });
@@ -404,11 +404,11 @@ describe('agent runtime (demo provider)', () => {
     expect((await readChat('Abgebrochen.chat')).messages[1].status).toBe('stopped');
 
     // A second instance on the same vault without the activity index rebuilds it from the chat files.
-    await fs.rm(path.join(root, '.tessera/activity.json'), { force: true });
+    await fs.rm(path.join(t.ctx.config.appDir, 'activity.json'), { force: true });
     const t2 = await createTessera({ root, port: 0, dev: true, watch: false });
     const base2 = `http://127.0.0.1:${await t2.listen()}`;
     try {
-      const items = (await (await fetch(base2 + '/api/activity')).json()) as ActivityItem[];
+      const items = (await (await fetch(base2 + '/api/activity', { headers: { cookie: t2.ctx.auth.windowCookie() } })).json()) as ActivityItem[];
       expect(items.length).toBeGreaterThan(5);
       expect(items.length).toBeLessThanOrEqual(20);
       expect(items.every((i) => !['working', 'waiting'].includes(i.status))).toBe(true);

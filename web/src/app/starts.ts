@@ -5,9 +5,8 @@ import { useSettings } from '../store/settings';
 import { useTabs } from '../store/tabs';
 import { useVault } from '../store/vault';
 import { markStep } from '../store/firstSteps';
-import { useFlowUi } from '../canvas/flow/menus';
+import { openModes } from '../canvas/flow/modes';
 import { sizeFor } from '../canvas/ops';
-import { revealInCanvas } from '../canvas/api';
 import { toast } from '../ui/overlays';
 import { createEntry, newProject } from './entryOps';
 import { revealInSidebar } from './shell';
@@ -68,19 +67,8 @@ export const startSideBySide = () =>
     useChats.getState().fillComposer(chats[0]!, '');
   });
 
-/** The template "Zwei KIs im Wechsel" on a new canvas, its start field open. */
-export const startPingPong = () =>
-  run('Anlegen', async () => {
-    const vault = useVault.getState();
-    const folder = (await vault.create('', 'folder', 'Im Wechsel')).path;
-    const canvas = (await vault.create(folder, 'canvas', 'Im Wechsel')).path;
-    const { groupId } = await api.flows.fromTemplate(canvas, 'ping-pong', 0, 0);
-    useFlowUi.setState({ start: { canvas, groupId } });
-    revealInSidebar(canvas);
-    useTabs.getState().open(canvas);
-    revealInCanvas(canvas, groupId); // large enough to read, not "everything in view"
-    markStep('connect');
-  });
+/** Pick a way of working (who builds, who checks …), cast its roles, give the task. */
+export const startTogether = () => openModes();
 
 /** Name a project, then pick its working folder. */
 export const startProject = () => void newProject();

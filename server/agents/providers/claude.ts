@@ -4,8 +4,8 @@ import path from 'node:path';
 import type { AgentAnswer, AgentQuestion, ChatStep, ProviderInfo } from '@shared/types';
 import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, commandSummary, labelForTool, THINK_LABEL, truncate } from '../labels';
-import { AlwaysRules, describeRule, ruleFor } from '../always';
-import { EDIT_TOOLS, toolDecision, type ToolContext } from '../permissions';
+import { AlwaysRules, chatIdOf, describeRule, ruleFor } from '../always';
+import { EDIT_TOOLS, hardenedCommand, SHELL_TOOLS, toolDecision, type ToolContext } from '../permissions';
 import { findExecutable, jsRunner, shimTarget } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
@@ -16,7 +16,7 @@ type HookCallback = import('@anthropic-ai/claude-agent-sdk').HookCallback;
 type SDKMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 
 const READONLY_DENIAL = 'Dieser Chat darf nur lesen. Erkläre stattdessen, was du ändern würdest.';
-const TESSERA_DENIAL = 'Tesseras eigene Einstellungen (.tessera/ in der Vault) sind für Agenten gesperrt.';
+const APP_DATA_DENIAL = 'Die Einstellungen der App (.tessera/ in der Vault) sind für Agenten gesperrt.';
 /** Project instructions (CLAUDE.md) the adapter reads itself, at most this many bytes. */
 const INSTRUCTIONS_MAX = 20 * 1024;
 
@@ -43,11 +43,12 @@ export class ClaudeProvider implements Provider {
   private rules: AlwaysRules;
   private vaultRoot: string;
 
-  constructor(opts: { stateDir: string }) {
+  /** `vaultRoot`: needed as soon as the state folder is no longer `<vault>/.tessera`. */
+  constructor(opts: { stateDir: string; vaultRoot?: string }) {
     // total_cost_usd is cumulative per session (also across resumes); we keep the last total per session.
     this.costFile = path.join(opts.stateDir, 'claude-session-costs.json');
     this.rules = new AlwaysRules(opts.stateDir);
-    this.vaultRoot = path.dirname(opts.stateDir);
+    this.vaultRoot = opts.vaultRoot ?? path.dirname(opts.stateDir);
   }
 
   private cli(): string | undefined {
@@ -100,16 +101,27 @@ export class ClaudeProvider implements Provider {
     if (turn.permission === 'full' && process.getuid?.() === 0) env.IS_SANDBOX = '1';
 
     const pctx: ToolContext = { cwd: turn.cwd, roots, vaultRoot: this.vaultRoot };
-    const denial = () => ({ behavior: 'deny' as const, message: turn.permission === 'readonly' ? READONLY_DENIAL : TESSERA_DENIAL });
+    // The shell keeps its folder between commands (the CLI names it with every tool call): relative paths and
+    // patterns of a command are judged from there.
+    let shellCwd = turn.cwd;
+    const ctxFor = (name: string): ToolContext => (SHELL_TOOLS.has(name) ? { ...pctx, cwd: shellCwd } : pctx);
+    // A reading git command runs with the safe switches (permissions.ts, hardenedCommand).
+    const safe = (name: string, input: Record<string, unknown>) => {
+      if (!SHELL_TOOLS.has(name) || typeof input.command !== 'string') return input;
+      const command = hardenedCommand(input.command, ctxFor(name));
+      return command === input.command ? input : { ...input, command };
+    };
+    const chat = { path: turn.chatPath, id: turn.chatId ?? (await chatIdOf(this.vaultRoot, turn.chatPath)) };
+    const denial = () => ({ behavior: 'deny' as const, message: turn.permission === 'readonly' ? READONLY_DENIAL : APP_DATA_DENIAL });
     const canUseTool = async (
       name: string,
       input: Record<string, unknown>,
       opts: { signal: AbortSignal; suggestions?: PermissionUpdate[] },
     ): Promise<PermissionResult> => {
       if (name === 'AskUserQuestion') return this.question(input, sink);
-      const decision = await toolDecision(turn.permission, name, input, pctx);
+      const decision = await toolDecision(turn.permission, name, input, ctxFor(name));
       if (decision === 'deny') return denial();
-      if (decision === 'allow' || (await this.rules.matches(turn.chatPath, name, input, turn.cwd))) return { behavior: 'allow', updatedInput: input };
+      if (decision === 'allow' || (await this.rules.matches(chat, name, input, turn.cwd))) return { behavior: 'allow', updatedInput: safe(name, input) };
       const l = labelForTool(name, input, turn.cwd);
       // "Immer" must be what the card says: the rule is fixed before asking and named in the details.
       const guarded = EDIT_TOOLS.has(name) && (await toolDecision('edits', name, input, pctx)) !== 'allow';
@@ -121,25 +133,28 @@ export class ClaudeProvider implements Provider {
       if (answer.kind !== 'permission' || answer.decision === 'deny') {
         return { behavior: 'deny', message: answer.kind === 'permission' && answer.note ? `Abgelehnt: ${answer.note}` : 'Vom Nutzer abgelehnt' };
       }
-      // "Immer erlauben" is Tessera's own rule for this chat; protected folders (.git/, .claude/ …) ask every time.
-      if (answer.decision === 'always' && rule) await this.rules.add(turn.chatPath, rule).catch(() => {});
-      return { behavior: 'allow', updatedInput: input };
+      // "Immer erlauben" is the app's own rule for this chat; protected folders (.git/, .claude/ …) ask every time.
+      if (answer.decision === 'always' && rule) await this.rules.add(chat, rule).catch(() => {});
+      return { behavior: 'allow', updatedInput: safe(name, input) };
     };
 
     // `edits` runs in `default` too: acceptEdits would let the CLI run file commands (`printf > x`, mkdir, mv …)
     // without asking us; in `default` those reach canUseTool, which allows edits inside the working dirs itself.
     const permissionMode = turn.permission === 'full' ? 'bypassPermissions' : 'default';
     // The hook runs before the CLI's own shortcuts (allow rules, reads it deems harmless, commands it deems
-    // read-only): what Tessera denies is denied, what Tessera wants to ask about reaches canUseTool.
+    // read-only): what the app denies is denied, what it wants to ask about or to rewrite reaches canUseTool.
     const gate: HookCallback = async (hookInput) => {
       if (hookInput.hook_event_name !== 'PreToolUse') return {};
       const name = hookInput.tool_name;
       const input = (hookInput.tool_input ?? {}) as Record<string, unknown>;
       if (name === 'AskUserQuestion') return {};
-      const decision = await toolDecision(turn.permission, name, input, pctx);
+      if (typeof hookInput.cwd === 'string' && path.isAbsolute(hookInput.cwd)) shellCwd = hookInput.cwd;
+      const decision = await toolDecision(turn.permission, name, input, ctxFor(name));
       if (decision === 'deny') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial().message } };
-      if (decision === 'ask' && !(await this.rules.matches(turn.chatPath, name, input, turn.cwd)))
-        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Tessera fragt den Nutzer' } };
+      if (decision === 'ask' && !(await this.rules.matches(chat, name, input, turn.cwd)))
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Die App fragt den Nutzer' } };
+      // Nothing to ask, but the command must not run as written: canUseTool hands the CLI the safe form.
+      if (safe(name, input) !== input) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Git läuft mit sicheren Schaltern' } };
       return {};
     };
     const instructions = await projectInstructions(turn.cwd);

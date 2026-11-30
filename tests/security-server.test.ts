@@ -10,7 +10,7 @@ import type { ChatRuntime } from '../server/agents/runtime';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import type { TurnDiffX } from '../server/changes';
 import { removeWorktree, validWorktree } from '../server/changes/worktree';
-import { CARD_CSP, rawRefusal } from '../server/security';
+import { APP_CSP, CARD_CSP, rawRefusal } from '../server/security';
 import { isSecretPath } from '../server/secrets';
 import { gitInfo } from '../server/project/git';
 import { tmpDir } from './helpers';
@@ -60,7 +60,7 @@ async function repo(files: Record<string, string>): Promise<string> {
 async function call<T = any>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(base + url, {
     method,
-    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -98,7 +98,7 @@ async function turn(chat: string, script: Script) {
 /** GET with exactly these headers (fetch() in Node rewrites Sec-Fetch-Mode). */
 const rawGet = (headers: Record<string, string>) =>
   new Promise<{ status: number }>((resolve, reject) => {
-    const r = http.get(base + '/vault-raw/bild.txt', { headers }, (res) => {
+    const r = http.get(base + '/vault-raw/bild.txt', { headers: { cookie: t.ctx.auth.windowCookie(), ...headers } }, (res) => {
       res.resume();
       resolve({ status: res.statusCode ?? 0 });
     });
@@ -226,7 +226,7 @@ describe('H4: worktree records come from <appDir>/worktrees.json', () => {
 
   it('validWorktree and removeWorktree refuse paths outside <appDir>/worktrees and foreign branch names', async () => {
     const victim = await repo({ 'keep.txt': 'x' });
-    const wtDir = path.join(root, '.tessera', 'worktrees');
+    const wtDir = path.join(t.ctx.config.appDir, 'worktrees');
     await fs.mkdir(wtDir, { recursive: true });
     expect(await validWorktree({ path: victim, branch: 'tessera/x', repo: victim }, wtDir)).toBeNull();
     expect(await validWorktree({ path: path.join(wtDir, '..', '..'), branch: 'tessera/x', repo: victim }, wtDir)).toBeNull();
@@ -241,11 +241,11 @@ describe('H4: worktree records come from <appDir>/worktrees.json', () => {
     const chat = await chatIn(dir);
     expect((await call('POST', '/api/chats/worktree', { path: chat, action: 'create' })).status).toBe(200);
     const id = (await t.ctx.chats.read(chat)).id;
-    const rec = JSON.parse(await fs.readFile(path.join(root, '.tessera', 'worktrees.json'), 'utf8'));
+    const rec = JSON.parse(await fs.readFile(path.join(t.ctx.config.appDir, 'worktrees.json'), 'utf8'));
     expect(rec[id].branch).toMatch(/^tessera\//);
     expect(await t.ctx.chats.workdirFor(chat)).toBe(rec[id].path);
     expect((await call('POST', '/api/chats/worktree', { path: chat, action: 'remove' })).status).toBe(200);
-    expect(JSON.parse(await fs.readFile(path.join(root, '.tessera', 'worktrees.json'), 'utf8'))[id]).toBeUndefined();
+    expect(JSON.parse(await fs.readFile(path.join(t.ctx.config.appDir, 'worktrees.json'), 'utf8'))[id]).toBeUndefined();
   });
 });
 
@@ -262,7 +262,7 @@ describe('M1/M6/N5: headers', () => {
 
   it('app pages and /api cannot be framed and send no referrer', async () => {
     const r = await call('GET', '/api/vault/tree');
-    expect(r.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    expect(r.headers.get('content-security-policy')).toBe(APP_CSP);
     expect(r.headers.get('x-frame-options')).toBe('DENY');
     expect(r.headers.get('referrer-policy')).toBe('no-referrer');
     expect(r.headers.get('x-content-type-options')).toBe('nosniff');
@@ -331,7 +331,7 @@ describe('N6: size limits', () => {
 describe('N4: WebSocket limits', () => {
   const open = (p: string) =>
     new Promise<{ code: number | 'error' | 'open' }>((resolve) => {
-      const ws = new WebSocket(base.replace('http', 'ws') + p);
+      const ws = new WebSocket(base.replace('http', 'ws') + p, { headers: { cookie: t.ctx.auth.windowCookie() } });
       ws.on('open', () => resolve({ code: 'open' }));
       ws.on('unexpected-response', (_req, res) => resolve({ code: res.statusCode ?? 0 }));
       ws.on('error', () => resolve({ code: 'error' }));
@@ -343,7 +343,7 @@ describe('N4: WebSocket limits', () => {
   });
 
   it('/ws closes on a message above 1 MiB', async () => {
-    const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: t.ctx.auth.windowCookie() } });
     await new Promise((r) => ws.on('open', r));
     const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)));
     ws.send('x'.repeat(1024 * 1024 + 10));

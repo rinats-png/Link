@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" role="img" aria-labelledby="title">
+  <title id="title">Aether</title>
+  <path id="tile" fill="#07110f" d="M9 0 H31 A9 9 0 0 1 40 9 V31 A9 9 0 0 1 31 40 H9 A9 9 0 0 1 0 31 V9 A9 9 0 0 1 9 0 Z"/>
+  <path id="pane-back" fill="#5fae95" d="M10 4 H18 A6 6 0 0 1 24 10 V22 A6 6 0 0 1 18 28 H10 A6 6 0 0 1 4 22 V10 A6 6 0 0 1 10 4 Z"/>
+  <path id="pane-front" fill="#eef0e6" d="M22 12 H30 A6 6 0 0 1 36 18 V30 A6 6 0 0 1 30 36 H22 A6 6 0 0 1 16 30 V18 A6 6 0 0 1 22 12 Z"/>
+  <path id="overlap" fill="#ecc170" d="M22 12 H24 V22 A6 6 0 0 1 18 28 H16 V18 A6 6 0 0 1 22 12 Z"/>
+</svg>

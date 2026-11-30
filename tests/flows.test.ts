@@ -59,7 +59,7 @@ let ws: WebSocket;
 async function call<T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> {
   const res = await fetch(base + url, {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -118,7 +118,8 @@ async function board(dir: string, files: Record<string, string>, edges: Partial<
   nodes.unshift({ id: 'g', type: 'group', label: 'Testflow', x: 0, y: 0, width, height: 200, flow });
   const canvas: CanvasFile = { nodes, edges: edges.map((e, i) => ({ id: e.id ?? `e${i}`, ...e }) as CanvasEdge) };
   const p = `${dir}/Board.canvas`;
-  await fs.writeFile(path.join(root, p), JSON.stringify(canvas, null, 2));
+  // Like the user drawing it in the window: written through the vault, which takes the flow as confirmed.
+  await t.ctx.vault.writeFile(p, JSON.stringify(canvas, null, 2));
   return p;
 }
 
@@ -140,7 +141,7 @@ beforeAll(async () => {
   t = await createTessera({ root, port: 0, dev: true, watch: false });
   base = `http://127.0.0.1:${await t.listen()}`;
   (t.ctx.chats as ChatRuntime).registerProvider(new ScriptProvider());
-  ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers: { cookie: t.ctx.auth.windowCookie() } });
   ws.on('message', (d) => events.push(JSON.parse(String(d))));
   await new Promise((r) => ws.once('open', r));
 });
@@ -206,7 +207,7 @@ describe('flow engine', () => {
 
     const noteText = await readText(n);
     expect(noteText).toMatch(/\*\*B\*\* · \d\d\.\d\d\.\d{4} \d\d:\d\d\n\nAntwort 1 von B\n$/);
-    const data = JSON.parse(await fs.readFile(cardDataFile(t.ctx.config.appDir, card), 'utf8')).data;
+    const data = JSON.parse(await fs.readFile(cardDataFile(t.ctx.config.vaultDir, card), 'utf8')).data;
     expect(data.inbox).toEqual([expect.objectContaining({ from: 'B', text: 'Antwort 1 von B', runId })]);
     expect(events.some((e) => e.type === 'vault.changed' && e.paths.includes(card))).toBe(true);
 
@@ -773,14 +774,14 @@ describe('flow engine restart', () => {
     try {
       await flowEngineOf(t2.ctx)!.ready;
       const q = `canvas=${encodeURIComponent(c)}&groupId=g`;
-      const items = (await (await fetch(`${base2}/api/flows/waiting?${q}`)).json()) as WaitingItem[];
+      const items = (await (await fetch(`${base2}/api/flows/waiting?${q}`, { headers: { cookie: t2.ctx.auth.windowCookie() } })).json()) as WaitingItem[];
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({ kind: 'failed', text: 'A: beim Neustart unterbrochen' });
       expect((await readChat(a)).messages.at(-1)!.status).toBe('stopped');
       scripts.set(a, () => 'jetzt klappt es');
       await fetch(`${base2}/api/flows/decide`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { cookie: t2.ctx.auth.windowCookie(), 'content-type': 'application/json' },
         body: JSON.stringify({ canvas: c, groupId: 'g', itemId: items[0].id, decision: 'keep' }),
       });
       await until(async () => (await userMsgs(b)).length === 1);

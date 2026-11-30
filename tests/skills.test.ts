@@ -14,7 +14,7 @@ describe('skills', () => {
   const call = async (method: string, url: string, body?: unknown) => {
     const res = await fetch(base + url, {
       method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: (await res.json().catch(() => null)) as any };
@@ -41,7 +41,7 @@ describe('skills', () => {
       expect(s.description.length).toBeGreaterThan(10);
       expect(s.instructions.length).toBeGreaterThan(80);
     }
-    const file = await fs.readFile(path.join(root, '.tessera', 'skills', 'review.md'), 'utf8');
+    const file = await fs.readFile(path.join(t.ctx.config.appDir, 'skills', 'review.md'), 'utf8');
     expect(file.startsWith('---\nname: review\ndescription: ')).toBe(true);
   });
 

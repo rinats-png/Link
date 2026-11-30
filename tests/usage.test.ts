@@ -68,16 +68,16 @@ describe('usage report', () => {
 
   it('serves the route with clamped days and refreshes changed files', async () => {
     const base = `http://127.0.0.1:${await t.listen()}`;
-    const first = (await (await fetch(`${base}/api/usage?days=30`)).json()) as any;
+    const first = (await (await fetch(`${base}/api/usage?days=30`, { headers: { cookie: t.ctx.auth.windowCookie() } })).json()) as any;
     expect(first.byDay).toHaveLength(30);
-    expect((await (await fetch(`${base}/api/usage?days=9999`)).json() as any).byDay).toHaveLength(365);
-    expect((await (await fetch(`${base}/api/usage?days=abc`)).json() as any).byDay).toHaveLength(30);
+    expect((await (await fetch(`${base}/api/usage?days=9999`, { headers: { cookie: t.ctx.auth.windowCookie() } })).json() as any).byDay).toHaveLength(365);
+    expect((await (await fetch(`${base}/api/usage?days=abc`, { headers: { cookie: t.ctx.auth.windowCookie() } })).json() as any).byDay).toHaveLength(30);
 
     const now = Date.now();
     await write(root, 'Neu.chat', chat([
       { id: 'a', role: 'assistant', text: 'x', status: 'done', endedAt: now, usage: { inputTokens: 7, outputTokens: 3, costUsd: 1 } },
     ]));
-    const after = (await (await fetch(`${base}/api/usage?days=30`)).json()) as any;
+    const after = (await (await fetch(`${base}/api/usage?days=30`, { headers: { cookie: t.ctx.auth.windowCookie() } })).json()) as any;
     expect(after.total.turns).toBe(first.total.turns + 1);
     expect(after.byModel.some((b: any) => b.key === 'unbekannt')).toBe(true);
   });

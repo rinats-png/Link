@@ -62,7 +62,7 @@ async function repo(files: Record<string, string | Buffer>, commit = true): Prom
 async function call<T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> {
   const res = await fetch(base + url, {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -292,13 +292,13 @@ describe('Schattenkopien je Zug', () => {
     expect((await call('POST', '/api/chats/undo', { path: chat, messageId: m.id })).status).toBe(409);
 
     const home = await chatIn(os.homedir());
-    const before = await fs.readdir(path.join(root, '.tessera', 'checkpoints')).catch(() => []);
+    const before = await fs.readdir(path.join(t.ctx.config.appDir, 'checkpoints')).catch(() => []);
     const r = await turn(home, (cwd, sink) => {
       sink.step({ id: 's1', kind: 'edit', label: 'ändert x', detail: path.join(cwd, 'x.txt'), at: Date.now(), ok: true });
     });
     // Since the silent-failure round the turn also says why it has no shadow copy (changes.skipped).
     expect(r.changes).toEqual({ files: [{ path: 'x.txt', status: 'modified', added: 0, removed: 0 }], skipped: 'Arbeitsordner ist das Home-Verzeichnis' });
-    expect(await fs.readdir(path.join(root, '.tessera', 'checkpoints')).catch(() => [])).toEqual(before);
+    expect(await fs.readdir(path.join(t.ctx.config.appDir, 'checkpoints')).catch(() => [])).toEqual(before);
   });
 
   it('zwei Züge nacheinander; Chat-weite Sicht; ältere Züge schützen neuere', async () => {
@@ -440,7 +440,7 @@ describe('Eigene Kopie (Worktree)', () => {
     const wt = c.body.worktree!;
     expect(wt.branch).toBe('tessera/agent');
     expect(wt.repo).toBe(dir);
-    expect(wt.path.startsWith(path.join(root, '.tessera', 'worktrees'))).toBe(true);
+    expect(wt.path.startsWith(path.join(t.ctx.config.appDir, 'worktrees'))).toBe(true);
     expect(c.body.sessionId).toBeUndefined();
     expect(c.body.clearedAt).toBe(c.body.messages.length);
     expect(await read(wt.path, '.env')).toBe('KEY=1\n');

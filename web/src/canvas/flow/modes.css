@@ -1,0 +1,299 @@
+/* "Agenten zusammenarbeiten lassen": ways of working on the left, their roles on the right, the task below.
+   Glass level 3 comes from .dialog (styles/glass.css). Tokens only (docs/DESIGN.md). */
+
+.modes-overlay {
+  place-items: center;
+  padding: var(--shell-gap);
+}
+.dialog.modes {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--s4);
+  width: min(1040px, 100%);
+  max-height: min(780px, calc(100dvh - 2 * var(--shell-gap)));
+  padding: var(--s5);
+  border-radius: var(--r-lg);
+}
+.modes:focus {
+  outline: none;
+}
+.modes-head p {
+  margin-top: var(--s1);
+}
+.modes-body {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: var(--s4);
+  min-height: 0;
+}
+
+/* ── ways of working ── */
+.modes-list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--s1);
+  overflow-y: auto;
+  border-radius: var(--r-md);
+  background: var(--glass-inset);
+}
+.modes-list:focus {
+  outline: none;
+}
+.modes-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--s3);
+  align-items: center;
+  padding: var(--s2) var(--s3);
+  border: 1px solid transparent;
+  border-radius: calc(var(--r-md) - var(--s1));
+  cursor: default;
+}
+@media (hover: hover) {
+  .modes-item:hover {
+    background: var(--glass-hover);
+  }
+}
+.modes-item[aria-selected='true'] {
+  border-color: var(--accent-line);
+  background: var(--glass-hover);
+}
+.modes-list:focus-visible .modes-item[aria-selected='true'] {
+  box-shadow: var(--ring);
+}
+.modes-name {
+  font-weight: 500;
+}
+.modes-purpose {
+  grid-column: 1 / -1;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.modes-sub {
+  padding: var(--s3) var(--s3) var(--s1);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.dialog .modes-quiet {
+  margin: 0;
+  padding: var(--s3);
+  color: var(--text-3);
+}
+
+/* ── the drawing ── */
+.flow-sketch {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+  font-size: var(--fs-xs);
+}
+.flow-sketch.mini {
+  flex: none;
+}
+.fs-node rect {
+  fill: var(--glass-hover);
+  stroke: var(--line-strong);
+  vector-effect: non-scaling-stroke;
+}
+.fs-node.is-note rect {
+  fill: none;
+  stroke-dasharray: 3 3;
+}
+.mini .fs-node.is-note rect {
+  stroke-dasharray: 2 2;
+}
+.fs-node text {
+  fill: var(--text);
+}
+.fs-edge path {
+  fill: none;
+  stroke: var(--text-3);
+  vector-effect: non-scaling-stroke;
+}
+.fs-edge .fs-head {
+  fill: var(--text-3);
+  stroke: none;
+}
+.fs-edge text {
+  fill: var(--text-2);
+  font-family: var(--font-mono);
+}
+.fs-edge[data-when='PASS'] text {
+  fill: var(--ok);
+}
+.fs-edge[data-when='FAIL'] text {
+  fill: var(--warn);
+}
+.fs-edge .fs-note {
+  fill: var(--text-3);
+  font-family: var(--font);
+}
+
+/* ── roles of the chosen way ── */
+.modes-detail {
+  display: grid;
+  align-content: start;
+  gap: var(--s3);
+  min-width: 0;
+  padding-right: var(--s1);
+  overflow-y: auto;
+}
+.modes-detail > .flow-sketch {
+  margin: var(--s1) 0 0 var(--s1);
+}
+.dialog .modes-steps,
+.dialog .modes-say,
+.dialog .modes-note,
+.dialog .modes-error {
+  margin: 0;
+}
+.modes-say {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--glass-inset);
+  font-size: var(--fs-sm);
+}
+.modes-say svg {
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.modes-link {
+  color: var(--accent);
+  font-weight: 500;
+}
+.modes-roles {
+  display: grid;
+  gap: var(--s2);
+}
+.modes-role {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  background: var(--glass-inset);
+}
+.modes-role-head {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  min-width: 0;
+}
+.modes-role-head strong {
+  flex: none;
+  font-weight: 500;
+}
+.modes-tone {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.modes-job {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog .modes-note {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.modes-picks {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 0.9fr 1.3fr;
+  gap: var(--s2);
+}
+.modes-picks label {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+}
+.modes-picks label > span:first-child {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.dialog .modes-picks .input {
+  margin-top: 0;
+}
+.modes-none {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.25;
+}
+.modes-unready {
+  display: grid;
+  gap: var(--s1);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  list-style: none;
+}
+.modes-unready li {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+}
+.modes-unready .modes-tone {
+  align-self: auto;
+  transform: translateY(-1px);
+}
+.modes code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+/* ── task and actions ── */
+.modes-foot {
+  display: grid;
+  gap: var(--s2);
+}
+.modes-foot label {
+  font-weight: 500;
+}
+.modes-foot label span {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.dialog .modes-foot .input {
+  margin-top: 0;
+  min-height: 56px;
+  resize: none;
+}
+.dialog .modes-error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.modes-foot .dialog-actions {
+  align-items: center;
+  margin-top: var(--s1);
+}
+.modes-where {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.modes-keys {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* Narrow windows: the ways of working become a strip above their roles. */
+@media (max-width: 760px) {
+  .modes-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 0.8fr) minmax(0, 1fr);
+  }
+  .modes-picks {
+    grid-template-columns: 1fr 1fr;
+  }
+}

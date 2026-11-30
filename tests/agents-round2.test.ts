@@ -8,7 +8,7 @@ import { QUEUE_OPTIONS_FILE, RESTART_ERROR, type ChatRuntime } from '../server/a
 import { commandDecision, isReadOnlyCommand } from '../server/agents/permissions';
 import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { flowKey } from '../server/flows/engine';
-import { tmpDir } from './helpers';
+import { appDirOf, tmpDir } from './helpers';
 
 process.env.TESSERA_DEMO_SPEED = '50';
 
@@ -66,7 +66,7 @@ async function server(root: string, watch = false) {
   const call = async <T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> => {
     const res = await fetch(base + url, {
       method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -106,7 +106,7 @@ async function finished(p: string, count = 1, srv = s, r = root): Promise<ChatFi
 beforeAll(async () => {
   root = path.join(await tmpDir(), 'Vault');
   s = await server(root);
-  ws = new WebSocket(s.base.replace('http', 'ws') + '/ws');
+  ws = new WebSocket(s.base.replace('http', 'ws') + '/ws', { headers: { cookie: s.t.ctx.auth.windowCookie() } });
   ws.on('message', (d) => events.push(JSON.parse(String(d))));
   await new Promise((r) => ws.once('open', r));
 });
@@ -235,7 +235,8 @@ describe('events, context hook, decisions', () => {
       ],
       edges: [],
     };
-    await fs.writeFile(path.join(root, 'Fl/Board.canvas'), JSON.stringify(canvas));
+    // Saved from the window: a flow the user made (one written into the file by an agent would add nothing to a prompt).
+    await s.call('PUT', '/api/vault/file', { path: 'Fl/Board.canvas', content: JSON.stringify(canvas) });
     probeInputs.length = 0;
     await s.call('POST', '/api/chats/send', { path: a, text: 'selbst getippt' });
     await finished(a);
@@ -288,6 +289,16 @@ describe('readonly and the read-only command list', () => {
     'git show HEAD:package.json',
     'grep -rn x src | head -5',
     'cat a.txt | wc -l',
+    'cat "mein text.txt"',
+    "grep -n 'a && b; c | d' x.ts",
+    "grep -n '^import$' src/a.ts",
+    'rg "foo\\.bar" server',
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    'head -n 3 docs/*.md',
+    'git log --oneline --stat -3',
+    'git diff --stat HEAD~2 -- src',
+    'ls | sort -r | uniq -c',
+    'echo "exit=$?"',
   ];
   const refused = [
     'printf hallo > hallo.txt',
@@ -319,6 +330,26 @@ describe('readonly and the read-only command list', () => {
     'ls\nrm x',
     'cat < /etc/passwd',
     '',
+    // F1: what the shell makes of quotes, backslashes, braces and patterns
+    'find . "-delete"',
+    "find . -name x '-delete'",
+    'find . -de\\lete',
+    'find . -maxdepth 0 "-exec" touch m \\;',
+    "find . -maxdepth 0 '-exec' touch m ';'",
+    'rg "--pre" ./run.sh x',
+    "rg '--pre=./run.sh' x",
+    'git diff "--output=x.patch"',
+    'git show --ext-d HEAD',
+    'git log --textc -p',
+    'git status --help',
+    'ls | sort "-o" out.txt',
+    'ls | sort "--output=out.txt"',
+    'ls | sort --compress-program=./x.sh',
+    'cat {a,b}',
+    "find . $'-delete'",
+    '$X status',
+    'find . -name *',
+    'rg x *',
   ];
   it.each(allowed)('allows %j', (cmd) => {
     expect(isReadOnlyCommand(cmd)).toBe(true);
@@ -373,7 +404,7 @@ describe('restart, shutdown and the watcher on the bus', () => {
         attachments: [{ path: 'Notiz.md', name: 'Notiz.md', kind: 'file', vault: true }],
       });
       const queueId = (q as { id: string }).id;
-      const stored = JSON.parse(await fs.readFile(path.join(r, '.tessera', QUEUE_OPTIONS_FILE), 'utf8'));
+      const stored = JSON.parse(await fs.readFile(path.join(appDirOf(r), QUEUE_OPTIONS_FILE), 'utf8'));
       expect(stored[queueId]).toMatchObject({ path: p, opts: { tag: 'turn-7' } });
 
       const order: string[] = [];
@@ -402,7 +433,7 @@ describe('restart, shutdown and the watcher on the bus', () => {
       expect(input.prompt).toContain('GEHEIMER-KONTEXT');
       expect(input.model).toBe('probe-modell');
       expect(s2.bus.find((e) => e.name === 'chat.started' && e.payload.tag === 'turn-7')!.payload.queueId).toBe(queueId);
-      await until(async () => !(await fs.stat(path.join(r, '.tessera', QUEUE_OPTIONS_FILE)).catch(() => null)));
+      await until(async () => !(await fs.stat(path.join(appDirOf(r), QUEUE_OPTIONS_FILE)).catch(() => null)));
     } finally {
       await s2?.t.close();
       await fs.rm(path.dirname(r), { recursive: true, force: true });
@@ -422,10 +453,20 @@ describe('restart, shutdown and the watcher on the bus', () => {
         nodes: [{ id: 'g', type: 'group', label: 'Plan', x: 0, y: 0, width: 300, height: 200, flow: { schedule: { every: 'day', at: '08:00' } } }],
         edges: [],
       };
+      // A canvas that appears on disk (an agent, a sync tool) brings no schedule with it …
       await fs.writeFile(path.join(r, 'Plan.canvas'), JSON.stringify(canvas));
-      const state = path.join(r, '.tessera', 'flows', flowKey('Plan.canvas', 'g') + '.json');
-      const st = await until(async () => JSON.parse((await fs.readFile(state, 'utf8').catch(() => 'null')) as string));
+      const state = path.join(appDirOf(r), 'flows', flowKey('Plan.canvas', 'g') + '.json');
+      await until(() => w.bus.find((e) => e.name === 'vault.changed' && e.payload.paths.includes('Plan.canvas')));
+      await until(async () => (await w.call<any>('GET', '/api/health')).body.notices.some((n: any) => n.text.includes('außerhalb der App')));
+      expect(await fs.readFile(state, 'utf8').catch(() => null)).toBeNull();
+      // … the same canvas saved in the window does, and the watcher's event makes the engine read it at once.
+      canvas.nodes[0]!.label = 'Plan 2';
+      (canvas.nodes as any[]).push({ id: 'g2', type: 'group', label: 'Neu', x: 400, y: 0, width: 300, height: 200, flow: { schedule: { every: 'day', at: '09:00' } } });
+      await w.call('PUT', '/api/vault/file', { path: 'Plan.canvas', content: JSON.stringify(canvas) });
+      const state2 = path.join(appDirOf(r), 'flows', flowKey('Plan.canvas', 'g2') + '.json');
+      const st = await until(async () => JSON.parse((await fs.readFile(state2, 'utf8').catch(() => 'null')) as string));
       expect(st.schedule).toMatchObject({ key: expect.any(String), lastCheck: expect.any(Number) });
+      expect(await fs.readFile(state, 'utf8').catch(() => null)).toBeNull();
     } finally {
       await w.t.close();
       await fs.rm(path.dirname(r), { recursive: true, force: true });

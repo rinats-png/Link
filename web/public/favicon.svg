@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <title>Aether</title>
+  <style>.b{fill:#5fae95}.f{fill:#eef0e6}.a{fill:#ecc170}@media (prefers-color-scheme:light){.b{fill:#2a8069}.f{fill:#17222a}.a{fill:#b5502f}}</style>
+  <path class="b" d="M3 0 H7 A3 3 0 0 1 10 3 V9 A3 3 0 0 1 7 12 H3 A3 3 0 0 1 0 9 V3 A3 3 0 0 1 3 0 Z"/>
+  <path class="f" d="M9 4 H13 A3 3 0 0 1 16 7 V13 A3 3 0 0 1 13 16 H9 A3 3 0 0 1 6 13 V7 A3 3 0 0 1 9 4 Z"/>
+  <path class="a" d="M9 4 H10 V9 A3 3 0 0 1 7 12 H6 V7 A3 3 0 0 1 9 4 Z"/>
+</svg>

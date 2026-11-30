@@ -28,7 +28,7 @@ describe('schedules: routes', () => {
   const call = async (method: string, url: string, body?: unknown) => {
     const res = await fetch(base + url, {
       method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: (await res.json().catch(() => null)) as any };
@@ -51,7 +51,7 @@ describe('schedules: routes', () => {
     expect(made.status).toBe(200);
     expect(made.body).toMatchObject({ text: 'Guten Morgen', at, nextAt: at });
     expect((await call('GET', '/api/schedules')).body).toHaveLength(1);
-    const stored = JSON.parse(await fs.readFile(path.join(root, '.tessera', 'schedules.json'), 'utf8'));
+    const stored = JSON.parse(await fs.readFile(path.join(t.ctx.config.appDir, 'schedules.json'), 'utf8'));
     expect(stored[0].id).toBe(made.body.id);
     expect((await call('DELETE', `/api/schedules?id=${made.body.id}`)).status).toBe(200);
     expect((await call('GET', '/api/schedules')).body).toEqual([]);

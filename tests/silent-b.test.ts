@@ -8,7 +8,7 @@ import type { ChatFile } from '@shared/types';
 import { flowEngineOf } from '../server/flows';
 import { flowKey } from '../server/flows/engine';
 import { sleep, startServer, until, writeBoard, type TestServer } from './harness';
-import { tmpDir } from './helpers';
+import { appDirOf, tmpDir } from './helpers';
 
 let s: TestServer;
 beforeAll(async () => {
@@ -76,7 +76,7 @@ describe('#9 a failed handoff in a flow keeps the answer', () => {
     const a = await s.newChat('A9', 'script', 'F9');
     const b = await s.newChat('B9', 'script', 'F9');
     const note = (await s.ctx.vault.create('F9', 'note', 'Protokoll')).path;
-    const c = await writeBoard(s.root, 'F9', { a, n: note, b }, [
+    const c = await writeBoard(s, 'F9', { a, n: note, b }, [
       { fromNode: 'a', toNode: 'n' },
       { fromNode: 'a', toNode: 'b' },
     ]);
@@ -154,7 +154,7 @@ describe('#10 watchdog: a silent provider does not stay "working" forever', () =
 describe('#11/#24 finishing a turn never leaves the chat busy', () => {
   it('a broken activity index (unreadable) does not block the chat', async () => {
     const root = path.join(await tmpDir(), 'Vault');
-    await fs.mkdir(path.join(root, '.tessera', 'activity.json'), { recursive: true });
+    await fs.mkdir(path.join(appDirOf(root), 'activity.json'), { recursive: true });
     const w = await startServer(root);
     try {
       const p = await w.newChat('Elf');
@@ -198,7 +198,7 @@ describe('#11/#24 finishing a turn never leaves the chat busy', () => {
 describe('#12 one broken flow state does not keep the others from booting', () => {
   it('an unreadable state file is reported, the others load', async () => {
     const root = path.join(await tmpDir(), 'Vault');
-    const flows = path.join(root, '.tessera', 'flows');
+    const flows = path.join(appDirOf(root), 'flows');
     await fs.mkdir(flows, { recursive: true });
     for (const n of ['0000.json', 'ffff.json']) await fs.mkdir(path.join(flows, n)); // EISDIR on read
     const state = { version: 1, canvas: 'P.canvas', groupId: 'g', paused: true, runs: [], turns: [], waiting: [], free: [], held: [], log: [] };
@@ -221,7 +221,7 @@ describe('#13 a state file that could not be written is written later', () => {
   it('keeps it dirty and retries', async () => {
     await fs.mkdir(path.join(s.root, 'F13'), { recursive: true });
     const a = await s.newChat('A13', 'script', 'F13');
-    const c = await writeBoard(s.root, 'F13', { a }, []);
+    const c = await writeBoard(s, 'F13', { a }, []);
     await flowEngineOf(s.ctx)!.ready;
     const file = path.join(s.ctx.config.appDir, 'flows', flowKey(c, 'g') + '.json');
     await fs.mkdir(path.join(file, 'blockiert'), { recursive: true }); // rename onto a non-empty dir fails

@@ -54,6 +54,8 @@ export async function startServer(root?: string, opts: { watch?: boolean } = {})
   const dir = root ?? path.join(await tmpDir(), 'Vault');
   const t = await createTessera({ root: dir, port: 0, dev: true, watch: opts.watch ?? false });
   const base = `http://127.0.0.1:${await t.listen()}`;
+  /** The window cookie of this server (`name=value`): tests are the user at the computer unless they say otherwise. */
+  const cookie = t.ctx.auth.windowCookie();
   const rt = t.ctx.chats as ChatRuntime;
   const script = new ScriptProvider();
   rt.registerProvider(script);
@@ -68,7 +70,7 @@ export async function startServer(root?: string, opts: { watch?: boolean } = {})
   const call = async <T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> => {
     const res = await fetch(base + url, {
       method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -97,14 +99,18 @@ export async function startServer(root?: string, opts: { watch?: boolean } = {})
     await t.close();
     if (!keep && !root) await fs.rm(path.dirname(dir), { recursive: true, force: true });
   };
-  return { t, ctx: t.ctx, base, rt, script, bus, hub, call, root: dir, readChat, newChat, finished, close };
+  return { t, ctx: t.ctx, base, cookie, rt, script, bus, hub, call, root: dir, readChat, newChat, finished, close };
 }
 
 export type TestServer = Awaited<ReturnType<typeof startServer>>;
 
-/** Writes `<dir>/<name>.canvas`: the files in a row inside one flow frame `g`. */
+/**
+ * Writes `<dir>/<name>.canvas`: the files in a row inside one flow frame `g`. With a test server the board is written
+ * through its vault, like the user drawing it in the window (the flow counts as confirmed); with a bare vault path
+ * the file just appears on disk, like one an agent wrote (the engine does not act on it until it is started in the window).
+ */
 export async function writeBoard(
-  root: string,
+  target: string | { root: string; ctx: { vault: { writeFile(p: string, content: string): Promise<unknown> } } },
   dir: string,
   files: Record<string, string>,
   edges: { id?: string; fromNode: string; toNode: string; [k: string]: unknown }[],
@@ -118,7 +124,10 @@ export async function writeBoard(
   }
   nodes.unshift({ id: 'g', type: 'group', label: 'Testflow', x: 0, y: 0, width: x, height: 200, flow: {} });
   const p = `${dir ? dir + '/' : ''}${name}.canvas`;
+  const root = typeof target === 'string' ? target : target.root;
+  const content = JSON.stringify({ nodes, edges: edges.map((e, i) => ({ id: e.id ?? `e${i}`, ...e })) }, null, 2);
   await fs.mkdir(path.join(root, dir), { recursive: true });
-  await fs.writeFile(path.join(root, p), JSON.stringify({ nodes, edges: edges.map((e, i) => ({ id: e.id ?? `e${i}`, ...e })) }, null, 2));
+  if (typeof target === 'string') await fs.writeFile(path.join(root, p), content);
+  else await target.ctx.vault.writeFile(p, content);
   return p;
 }

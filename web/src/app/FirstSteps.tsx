@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Check, ChevronRight, Circle, Columns2, FolderSymlink, MessageSquare, X, type LucideIcon } from 'lucide-react';
 import { hideFirstSteps, useFirstSteps, type FirstStep } from '../store/firstSteps';
-import { startChat, startPingPong, startProject, startSideBySide } from './starts';
+import { startChat, startProject, startSideBySide, startTogether } from './starts';
 
 /** The four ways in: the tiles of the start view and the steps in the sidebar are this one list. */
 export const STEPS: { id: FirstStep; label: string; text: string; icon: LucideIcon; run: () => void }[] = [
@@ -13,7 +13,13 @@ export const STEPS: { id: FirstStep; label: string; text: string; icon: LucideIc
     icon: Columns2,
     run: () => void startSideBySide(),
   },
-  { id: 'connect', label: 'Zwei Agenten im Wechsel', text: 'Einer schreibt, ein zweiter prüft, bis es passt. Du gibst nur die Aufgabe.', icon: ArrowLeftRight, run: () => void startPingPong() },
+  {
+    id: 'connect',
+    label: 'Agenten zusammenarbeiten lassen',
+    text: 'Eine Arbeitsweise wählen – etwa: einer baut, ein zweiter prüft. Du gibst nur die Aufgabe.',
+    icon: ArrowLeftRight,
+    run: startTogether,
+  },
   {
     id: 'project',
     label: 'Eigenen Ordner verknüpfen',

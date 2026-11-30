@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,6 +58,11 @@ export function dataBaseDir(env: NodeJS.ProcessEnv = process.env): string {
 /** Folder name of a vault below `<data>/vaults/`: hash of its resolved path. */
 export const vaultKey = (realRoot: string): string =>
   createHash('sha256').update(process.platform === 'win32' ? realRoot.toLowerCase() : realRoot).digest('hex').slice(0, 20);
+
+/** App-data folder of the vault at `root` (which must exist). */
+export function appDirFor(root: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(realpathSync(dataBaseDir(env)), 'vaults', vaultKey(realpathSync(root)));
+}
 
 /** The main server only ever listens on loopback; other addresses are opened by remote access, behind its gate. */
 export const LOOPBACK_HOST = '127.0.0.1';

@@ -11,7 +11,7 @@ import { flowEngineOf } from '../server/flows';
 import { flowKey } from '../server/flows/engine';
 import { Scheduler } from '../server/schedules';
 import { sleep, startServer, until, writeBoard, type TestServer } from './harness';
-import { tmpDir } from './helpers';
+import { appDirOf, tmpDir } from './helpers';
 
 process.env.TESSERA_DEMO_SPEED = '50';
 
@@ -66,19 +66,21 @@ describe('#1 read-modify-write of vault files is serialized per path', () => {
 describe('#2 broken JSON files are kept and reported, not silently emptied', () => {
   it('projects.json, schedules.json, settings.json, order.json and a flow state: backup + notice', async () => {
     const root = path.join(await tmpDir(), 'Vault');
-    const app = path.join(root, '.tessera');
+    const app = appDirOf(root);
+    const local = path.join(root, '.tessera');
     await fs.mkdir(path.join(app, 'flows'), { recursive: true });
+    await fs.mkdir(local, { recursive: true });
     await fs.writeFile(path.join(app, 'projects.json'), '[{"folder": "A", "workdir": "/x"');
     await fs.writeFile(path.join(app, 'schedules.json'), '[{"id": "s1"');
     await fs.writeFile(path.join(app, 'settings.json'), '{"theme": ');
-    await fs.writeFile(path.join(app, 'order.json'), '{"": [');
+    await fs.writeFile(path.join(local, 'order.json'), '{"": [');
     await fs.writeFile(path.join(app, 'flows', flowKey('B.canvas', 'g') + '.json'), '{"version": 1,');
     await fs.writeFile(path.join(root, 'Leer.md'), '');
     const w = await startServer(root);
     try {
       await flowEngineOf(w.ctx)!.ready;
       await w.call('GET', '/api/vault/tree');
-      const names = await fs.readdir(app);
+      const names = [...(await fs.readdir(app)), ...(await fs.readdir(local))];
       for (const f of ['projects.json', 'schedules.json', 'settings.json', 'order.json']) {
         expect(names.some((n) => n.startsWith(`${f}.corrupt-`)), f).toBe(true);
       }
@@ -100,7 +102,7 @@ describe('#2 broken JSON files are kept and reported, not silently emptied', () 
   });
 
   it('card data: a broken record is backed up and reported', async () => {
-    const f = cardDataFile(s.ctx.config.appDir, 'Karte.html');
+    const f = cardDataFile(s.ctx.config.vaultDir, 'Karte.html');
     await fs.mkdir(path.dirname(f), { recursive: true });
     await fs.writeFile(f, '{"path": "Karte.html", "data": {');
     const r = await s.call('GET', '/api/cards/data?path=Karte.html');
@@ -112,7 +114,7 @@ describe('#2 broken JSON files are kept and reported, not silently emptied', () 
 
   it('schedules.json: entries that cannot be read are not dropped silently', async () => {
     const root = path.join(await tmpDir(), 'Vault');
-    const app = path.join(root, '.tessera');
+    const app = appDirOf(root);
     await fs.mkdir(app, { recursive: true });
     const good = { id: 'gut', target: { kind: 'chat', path: 'A.chat' }, text: 'x', nextAt: Date.now() + 3600_000 };
     await fs.writeFile(path.join(app, 'schedules.json'), JSON.stringify([good, { id: 'kaputt' }]));
@@ -139,7 +141,7 @@ describe('#3 a flow never replaces a note it could not read', () => {
     const a = await s.newChat('Notizschreiber', 'script', 'F3');
     const note = (await s.ctx.vault.create('F3', 'note', 'Ziel')).path;
     await fs.writeFile(path.join(s.root, note), '# Wichtig\n\nalter Inhalt\n');
-    const c = await writeBoard(s.root, 'F3', { a, n: note }, [{ fromNode: 'a', toNode: 'n' }]);
+    const c = await writeBoard(s, 'F3', { a, n: note }, [{ fromNode: 'a', toNode: 'n' }]);
     s.script.scripts.set(a, 'neuer Eintrag');
     const orig = s.ctx.vault.readFile.bind(s.ctx.vault);
     s.ctx.vault.readFile = async (p: string) => {
@@ -179,7 +181,7 @@ describe('#4 server side: ifMtime is checked under the write lock; card inbox su
 
   it('PUT /cards/data keeps the inbox the flow appended', async () => {
     await fs.writeFile(path.join(s.root, 'Box.html'), '<p>Box</p>'); // card data only exists for existing cards
-    const f = cardDataFile(s.ctx.config.appDir, 'Box.html');
+    const f = cardDataFile(s.ctx.config.vaultDir, 'Box.html');
     await fs.mkdir(path.dirname(f), { recursive: true });
     await fs.writeFile(f, JSON.stringify({ path: 'Box.html', data: { count: 1, inbox: [{ from: 'A', text: 'neu', at: 1 }] } }));
     // The card saves its own state with what it loaded before the flow appended.

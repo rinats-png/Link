@@ -1,8 +1,10 @@
+import { mkdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '@shared/types';
 import { Bus } from '../server/bus';
+import { appDirFor } from '../server/config';
 import { Vault } from '../server/vault/vault';
 
 export async function tmpDir(prefix = 'tessera-test-'): Promise<string> {
@@ -26,3 +28,10 @@ export async function write(root: string, rel: string, content: string): Promise
 
 export const readJsonFile = async <T = any>(root: string, rel: string): Promise<T> =>
   JSON.parse(await fs.readFile(path.join(root, rel), 'utf8')) as T;
+
+/** App-data folder of a test vault (outside the vault; the base comes from AETHER_DATA_DIR, see vitest.config.ts). */
+export function appDirOf(root: string): string {
+  mkdirSync(root, { recursive: true });
+  mkdirSync(process.env.AETHER_DATA_DIR!, { recursive: true });
+  return appDirFor(root);
+}

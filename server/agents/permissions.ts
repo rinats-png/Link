@@ -1,15 +1,18 @@
 import type { AgentAnswer, AgentRequest, PermissionMode } from '@shared/types';
-import fs from 'node:fs/promises';
+import { readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { SAFE_GIT_CONFIG } from '../changes/git';
 import { APP_ROOT } from '../config';
-import { isSecretPath } from '../secrets';
+import { isSecretPath, SECRET_DIRS, SECRET_FILES } from '../secrets';
 import { truncate } from './labels';
 
 /** Commands that only read. Anything else is not on the positive list. */
 const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'git', 'pwd', 'echo']);
-/** Tessera's own command line; these subcommands only show things or place a card (no agent is started). */
+/** The app's own command line; these subcommands only show things or place a card (no agent is started). */
 export const CTL_PATH = path.join(APP_ROOT, 'bin', 'tessera-ctl.mjs');
 const CTL_QUIET = new Set(['status', 'ls', 'results', 'place', 'help']);
+/** An argument that passes the Windows wrapper (`%*` through cmd.exe) as it is: nothing cmd gives a meaning to. */
+const CTL_ARG = /^[\p{L}\p{N} _.\/:@=+-]*$/u;
 /** What may follow a pipe: filters that only read their input (and write nothing but standard output). */
 const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'grep', 'rg']);
 const GIT_READ = new Set(['status', 'log', 'diff', 'show']);
@@ -17,6 +20,20 @@ const GIT_READ = new Set(['status', 'log', 'diff', 'show']);
 const FIND_WRITES = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/;
 /** rg options that start programs (a preprocessor per file, a program that prints the host name). */
 const RG_PROGRAMS = /^--(pre|hostname-bin)(=|$)/;
+/** git: --output writes a file; --ext-diff, --textconv and --show-signature run configured programs, --help a configured viewer. */
+const GIT_RISKY = ['output', 'ext-diff', 'textconv', 'show-signature', 'help'];
+/** sort: --output writes a file, --compress-program runs one. */
+const SORT_RISKY = ['output', 'compress-program'];
+/** Commands with such options: a pattern that may expand to a file named like an option is not seen through. */
+const OPTION_RISK = new Set(['find', 'rg', 'git', 'sort', 'uniq']);
+/**
+ * What an agent's reading git command runs with: the overrides of the server's own calls, no repository taken from
+ * a plain folder (`HEAD`, `config` … written beside the files), no program for signatures.
+ */
+const AGENT_GIT = [
+  ...SAFE_GIT_CONFIG,
+  ...['safe.bareRepository=explicit', 'gpg.program=/dev/null', 'gpg.openpgp.program=/dev/null', 'gpg.ssh.program=/dev/null', 'gpg.x509.program=/dev/null'].flatMap((c) => ['-c', c]),
+].join(' ');
 
 /** Where a command runs: paths outside `roots` (working folder + extra folders) are not "clearly reading". */
 export interface PathContext {
@@ -24,93 +41,129 @@ export interface PathContext {
   roots: string[];
 }
 
-/** `tool`: Tessera's own command line showing or placing things (allowed in `edits`, see commandDecision). */
+/** `tool`: the app's own command line showing or placing things (allowed in `edits`, see commandDecision). */
 export type CommandClass = 'read' | 'tool' | 'sensitive' | 'other';
 
 /**
- * Splits a command line into its lists (`&&`, `;`) of pipelines (`|`), aware of quotes: a separator inside
- * quotes is text. Returns null for anything this small parser does not see through — line breaks, backticks,
- * `$(…)`, redirections, `||`, `&`, sub-shells, an open quote, an empty part — so "in doubt: not reading".
+ * One word of a command as the shell forms it: `text` after bash's quote removal, `alt` the same word as PowerShell
+ * reads it (a backslash is an ordinary character there, a doubled quote inside a string one quote). Every check
+ * looks at both.
  */
-export function splitCommandChain(command: string): string[][] | null {
+interface Word {
+  text: string;
+  alt: string;
+  /** Has an unquoted `*`, `?` or `[`: the shell puts the matching file names in its place. */
+  glob: boolean;
+  /** Has a `$` the shell expands. */
+  expands: boolean;
+  /** Position in the trimmed command. */
+  start: number;
+  end: number;
+}
+
+/**
+ * Splits a command line into its lists (`&&`, `;`) of pipelines (`|`) of words, the way a shell does: quotes and
+ * backslashes are removed, a separator inside quotes is text. Returns null for anything this small parser does not
+ * see through — line breaks and other control characters, backticks, `$(…)`, `$'…'`, redirections and here-documents,
+ * `||`, `&`, sub-shells, braces, a backslash before a character that means something to a shell, an open quote,
+ * an empty part — so "in doubt: not reading".
+ */
+export function parseCommand(command: string): Word[][][] | null {
   const cmd = command.trim();
-  if (!cmd || /[\n\r`]|\$\(/.test(cmd)) return null;
-  const lists: string[][] = [[]];
-  let cur = '';
-  let quote: string | null = null;
-  const endPart = () => {
-    const part = cur.trim();
-    cur = '';
-    if (!part) return false;
-    lists[lists.length - 1]!.push(part);
-    return true;
+  if (!cmd || /[\0-\x08\x0a-\x1f\x7f`]|\$\(/.test(cmd)) return null;
+  const lists: Word[][][] = [[[]]];
+  let w: Word | undefined;
+  const part = () => lists.at(-1)!.at(-1)!;
+  const add = (i: number, text: string, alt = text): Word => {
+    w ??= { text: '', alt: '', glob: false, expands: false, start: i, end: i };
+    w.text += text;
+    w.alt += alt;
+    return w;
+  };
+  const endPart = (i: number) => {
+    if (w) part().push({ ...w, end: i });
+    w = undefined;
+    return part().length > 0;
+  };
+  // `$?` is a number; `${…}` and every other `$` is replaced by something we cannot see. Returns where it ends.
+  const dollar = (i: number): number => {
+    if (cmd[i + 1] === '?') {
+      add(i, '0');
+      return i + 1;
+    }
+    const end = cmd[i + 1] === '{' ? cmd.indexOf('}', i) : i;
+    if (end >= 0) add(i, cmd.slice(i, end + 1)).expands = true;
+    return end;
   };
   for (let i = 0; i < cmd.length; i++) {
     const ch = cmd[i]!;
-    if (quote) {
-      if (ch === quote) quote = null;
-      else if (ch === '\\' && quote === '"') {
-        cur += ch + (cmd[++i] ?? '');
-        continue;
+    if (ch === ' ' || ch === '\t') {
+      if (w) part().push({ ...w, end: i });
+      w = undefined;
+    } else if (ch === "'" || ch === '"') {
+      add(i, '');
+      for (i++; cmd[i] !== ch; i++) {
+        const c = cmd[i];
+        if (c === undefined) return null;
+        if (ch === "'" || (c !== '$' && c !== '\\')) add(i, c);
+        else if (c === '$') {
+          if ((i = dollar(i)) < 0) return null;
+        } else {
+          const n = cmd[++i];
+          // `\"` ends the string in PowerShell and not in bash.
+          if (n === undefined || n === '"') return null;
+          if (n === '$') add(i, '$', '\\$').expands = true;
+          else add(i, n === '\\' ? n : '\\' + n, '\\' + n);
+        }
       }
-      cur += ch;
-      continue;
-    }
-    if (ch === '\\') {
-      cur += ch + (cmd[++i] ?? '');
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      cur += ch;
-      continue;
-    }
-    // `2>&1` (stderr to stdout) is the one redirection that writes nothing.
-    if (ch === '>' && cur.endsWith('2') && /(^|\s)2$/.test(cur) && /^>&1(\s|$|[;&|])/.test(cmd.slice(i))) {
-      cur = cur.slice(0, -1);
+      if (cmd[i + 1] === ch) w!.alt += ch;
+    } else if (ch === '\\') {
+      const n = cmd[++i];
+      // Before a character that means something to a shell, bash and PowerShell split the line differently.
+      if (n === undefined || !/[\w.\/:@%+=,-]|[^\0-\x7f]/.test(n)) return null;
+      add(i, n, '\\' + n);
+    } else if (ch === '$') {
+      if (cmd[i + 1] === "'" || cmd[i + 1] === '"' || (i = dollar(i)) < 0) return null;
+    } else if (ch === '>' && w && cmd.slice(w.start, i) === '2' && /^>&1(\s|$|[;&|])/.test(cmd.slice(i))) {
+      // `2>&1` (stderr to stdout) is the one redirection that writes nothing.
+      w = undefined;
       i += 2;
-      continue;
-    }
-    if ('<>()'.includes(ch)) return null;
-    if (ch === '&') {
-      if (cmd[i + 1] !== '&' || !endPart()) return null;
+    } else if ('<>(){}'.includes(ch)) return null;
+    else if (ch === '&') {
+      if (cmd[i + 1] !== '&' || !endPart(i)) return null;
       i++;
-      lists.push([]);
-      continue;
-    }
-    if (ch === ';') {
-      if (!endPart()) return null;
-      lists.push([]);
-      continue;
-    }
-    if (ch === '|') {
-      if (cmd[i + 1] === '|' || !endPart()) return null;
-      continue;
-    }
-    cur += ch;
+      lists.push([[]]);
+    } else if (ch === ';') {
+      if (!endPart(i)) return null;
+      lists.push([[]]);
+    } else if (ch === '|') {
+      if (cmd[i + 1] === '|' || !endPart(i)) return null;
+      lists.at(-1)!.push([]);
+    } else if ('*?['.includes(ch)) add(i, ch).glob = true;
+    else add(i, ch);
   }
-  if (quote || !endPart()) return null;
-  return lists;
+  return endPart(cmd.length) ? lists : null;
 }
 
 /**
  * Sorts a shell command into
- *  - `read`: on the small positive list of clearly reading commands (ls, cat, head, tail, wc, grep, rg, pwd,
+ *  - `read`: on the small positive list of clearly reading commands (ls, cat, head, tail, wc, grep, rg, pwd, echo,
  *    find without -delete/-exec, git status|log|diff|show), touching only the working folders and no secrets;
- *  - `sensitive`: on that list, but an argument reaches outside (`~`, `$HOME`, an absolute path outside the roots,
- *    a `..` escape) or names a secret (`.env`, keys, `git show HEAD:.env`);
+ *  - `sensitive`: on that list, but a word reaches outside (`~`, `$HOME`, an absolute path outside the roots,
+ *    a `..` escape, a link) or names a secret (`.env`, keys, `git show HEAD:.env`, a pattern that matches one);
  *  - `other`: everything else.
- * A chain of `&&`, `;` and `|` counts when every member does on its own; behind a pipe only reading filters
- * (head, tail, wc, sort, uniq, cut, grep, rg). No redirections, `||`, `&`, backticks, `$(…)` or line breaks.
+ * Judged are the words the shell forms (parseCommand), in bash's and in PowerShell's reading. A chain of `&&`, `;`
+ * and `|` counts when every member does on its own; behind a pipe only reading filters (head, tail, wc, sort, uniq,
+ * cut, grep, rg).
  */
 export function classifyCommand(command: string, ctx?: PathContext): CommandClass {
-  const lists = splitCommandChain(command);
+  const lists = parseCommand(command);
   if (!lists) return 'other';
   let sensitive = false;
   let tool = false;
   for (const pipeline of lists) {
     for (const [i, part] of pipeline.entries()) {
-      const c = i === 0 ? classifyPart(part, ctx) : classifyFilter(part, ctx);
+      const c = classifyPart(part, i > 0, ctx);
       if (c === 'other') return 'other';
       if (c === 'sensitive') sensitive = true;
       if (c === 'tool') tool = true;
@@ -123,61 +176,140 @@ export function isReadOnlyCommand(command: string, ctx?: PathContext): boolean {
   return classifyCommand(command, ctx) === 'read';
 }
 
-/** A command behind a pipe. `sort -o` and `uniq <in> <out>` write files. */
-function classifyFilter(part: string, ctx?: PathContext): CommandClass {
-  const [head, ...args] = part.split(/\s+/).filter(Boolean);
-  if (!head || !PIPE_FILTERS.has(head)) return 'other';
-  if (head === 'sort' && args.some((a) => a === '-o' || /^--output\b/.test(a) || /^-[a-zA-Z]*o/.test(a))) return 'other';
-  if (head === 'uniq' && args.some((a) => !a.startsWith('-'))) return 'other';
-  if (head === 'grep' || head === 'rg') return classifyPart(part, ctx);
-  return args.some((a) => sensitiveArg(a, false, ctx)) ? 'sensitive' : 'read';
+/**
+ * K2: the command with `git status|log|diff|show` rewritten to run with AGENT_GIT (and without external diff and
+ * textconv programs), so a repository's own config starts nothing. Commands that are not on the read list stay as
+ * they are: those the user has seen and allowed.
+ */
+export function hardenedCommand(command: string, ctx?: PathContext): string {
+  if (classifyCommand(command, ctx) === 'other') return command;
+  const lead = command.length - command.trimStart().length;
+  const insert = (s: string, at: number, text: string) => s.slice(0, lead + at) + text + s.slice(lead + at);
+  let out = command;
+  for (const [head, sub] of parseCommand(command)!.flat().reverse()) {
+    if (head!.text !== 'git' || !sub) continue;
+    if (sub.text !== 'status') out = insert(out, sub.end, ' --no-ext-diff --no-textconv');
+    out = insert(out, head!.end, ` ${AGENT_GIT}`);
+  }
+  return out;
 }
 
-function classifyPart(part: string, ctx?: PathContext): CommandClass {
-  const words = part.split(/\s+/).filter(Boolean);
-  const [head, ...args] = words;
-  // `node <CTL_PATH> …`, or the desktop app's wrapper (TESSERA_CTL_COMMAND, one path) followed by the subcommand.
-  const wrapper = process.env.TESSERA_CTL_COMMAND;
-  const ctlArgs = head === 'node' && args[0] && unquote(args[0]) === CTL_PATH ? args.slice(1) : wrapper && head && unquote(head) === wrapper ? args : null;
-  if (ctlArgs) {
-    if (!CTL_QUIET.has(ctlArgs[0] ?? '')) return 'other';
-    return ctlArgs.slice(1).some((a) => sensitiveArg(a, false, ctx)) ? 'sensitive' : 'tool';
+/** The word when it is plain text in both readings, else undefined. */
+const plain = (w: Word | undefined) => (w && !w.glob && !w.expands && w.text === w.alt ? w.text : undefined);
+const views = (w: Word) => (w.text === w.alt ? [w.text] : [w.text, w.alt]);
+const anyView = (words: Word[], test: (v: string) => boolean) => words.some((w) => views(w).some(test));
+/** `--name` or `--name=value` where `name` is one of `names` or an abbreviation of one (getopt and git accept those). */
+const longOption = (arg: string, names: string[]) => {
+  const m = /^--([^=]+)/.exec(arg);
+  return !!m && names.some((n) => n.startsWith(m[1]!));
+};
+
+/** One command of a chain; `piped`: it stands behind a pipe. `sort -o` and `uniq <in> <out>` write files. */
+function classifyPart(words: Word[], piped: boolean, ctx?: PathContext): CommandClass {
+  const [first, ...args] = words;
+  const head = plain(first);
+  // `$X`, a pattern or a name the two shells read differently in command position.
+  if (head === undefined) return 'other';
+  if (!piped) {
+    // `node <CTL_PATH> …`, or the desktop app's wrapper (TESSERA_CTL_COMMAND, one path) followed by the subcommand.
+    const wrapper = process.env.TESSERA_CTL_COMMAND;
+    const ctl = head === 'node' && plain(args[0]) === CTL_PATH ? args.slice(1) : wrapper && head === wrapper ? args : null;
+    if (ctl) {
+      if (!CTL_QUIET.has(plain(ctl[0]) ?? '')) return 'other';
+      if (ctl.some((a) => wordSensitive(a, false, ctx))) return 'sensitive';
+      return anyView(ctl, (a) => !CTL_ARG.test(a)) ? 'other' : 'tool';
+    }
+    // echo only prints its words; what the shell puts in their place (`$…`, the names a pattern matches) can tell.
+    if (head === 'echo') return args.some((a) => a.expands || (a.glob && wordSensitive(a, false, ctx))) ? 'sensitive' : 'read';
   }
-  // echo only prints; `$?` (the last exit code) is the one expansion it may show.
-  if (head === 'echo') return args.some((a) => unquote(a).replace(/\$\?/g, '').includes('$')) ? 'sensitive' : 'read';
-  if (!head || !READ_COMMANDS.has(head)) return 'other';
-  if (head === 'find' && args.some((a) => FIND_WRITES.test(a))) return 'other';
-  if (head === 'rg' && args.some((a) => RG_PROGRAMS.test(a))) return 'other';
+  if (!(piped ? PIPE_FILTERS : READ_COMMANDS).has(head)) return 'other';
+  if (head === 'find' && anyView(args, (a) => FIND_WRITES.test(a))) return 'other';
+  if (head === 'rg' && anyView(args, (a) => RG_PROGRAMS.test(a))) return 'other';
+  if (head === 'sort' && anyView(args, (a) => /^-[a-zA-Z]*o/.test(a) || longOption(a, SORT_RISKY))) return 'other';
+  if (head === 'uniq' && anyView(args, (a) => !a.startsWith('-'))) return 'other';
   if (head === 'git') {
-    if (!GIT_READ.has(args[0] ?? '')) return 'other';
-    // --output writes a file, --ext-diff/--textconv run configured programs.
-    if (args.some((a) => /^--(output|ext-diff|textconv)\b/.test(a) || a === '-o')) return 'other';
+    if (!GIT_READ.has(plain(args[0]) ?? '')) return 'other';
+    // `%G…` in a format verifies signatures with a configured program.
+    if (anyView(args, (a) => a === '-o' || a.includes('%G') || longOption(a, GIT_RISKY))) return 'other';
   }
-  return args.some((a) => sensitiveArg(a, head === 'git', ctx)) ? 'sensitive' : 'read';
+  if (OPTION_RISK.has(head) && args.some((a) => a.glob && views(a).some((v) => /^[-*?[]/.test(v)))) return 'other';
+  return args.some((a) => wordSensitive(a, head === 'git', ctx)) ? 'sensitive' : 'read';
 }
 
-const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, '$2').replace(/^['"]|['"]$/g, '');
+/** True when a word, in one of its readings, looks like a path outside the working folders or like a secret. */
+function wordSensitive(w: Word, git: boolean, ctx?: PathContext): boolean {
+  return w.expands || views(w).some((v) => argSensitive(v, w.glob, git, ctx));
+}
 
-/** True when one argument looks like a path outside the working folders or like a secret. */
-function sensitiveArg(raw: string, git: boolean, ctx?: PathContext): boolean {
-  const arg = unquote(raw);
-  if (arg.includes('$')) return true; // $HOME, ${HOME}, any expansion we cannot see through
+function argSensitive(arg: string, glob: boolean, git: boolean, ctx?: PathContext): boolean {
+  // zsh puts the path of the program `name` in place of `=name`.
+  if (/^=./.test(arg)) return true;
   const candidates = [arg];
-  const eq = arg.indexOf('=');
-  if (arg.startsWith('-') && eq > 0) candidates.push(arg.slice(eq + 1));
-  // git show <rev>:<path>, git diff <rev>:<path>
-  if (git && !arg.startsWith('-') && arg.includes(':')) candidates.push(arg.slice(arg.indexOf(':') + 1));
-  return candidates.some((c) => c !== '' && !c.startsWith('-') && sensitivePath(c, ctx));
+  if (arg.startsWith('-')) {
+    // --file=/x, PowerShell's -Path:/x, and a value glued to a short option (-f/x)
+    const sep = arg.search(/[=:]/);
+    if (sep > 0) candidates.push(arg.slice(sep + 1));
+    if (!arg.startsWith('--') && arg.length > 3) candidates.push(arg.slice(2));
+  } else {
+    // git show <rev>:<path>; PowerShell takes `a,b` as two paths
+    if (git && arg.includes(':')) candidates.push(arg.slice(arg.indexOf(':') + 1));
+    if (arg.includes(',')) candidates.push(...arg.split(','));
+  }
+  return candidates.some((c) => c !== '' && !c.startsWith('-') && pathSensitive(c, glob, ctx));
 }
 
-function sensitivePath(p: string, ctx?: PathContext): boolean {
-  if (p.startsWith('~')) return true;
-  if (isSecretPath(p)) return true;
-  const isAbs = p.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(p);
-  if (!isAbs && !p.split(/[\\/]/).includes('..')) return false;
-  if (!ctx) return true;
+function pathSensitive(p: string, glob: boolean, ctx?: PathContext): boolean {
+  if (p.startsWith('~') || isSecretPath(p)) return true;
+  if (glob) {
+    if (globHitsSecret(p)) return true;
+    const hits = ctx && expandGlob(p, ctx.cwd);
+    if (hits === null || hits?.some((h) => pathSensitive(h, false, ctx))) return true;
+  }
+  if (!ctx) return p.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(p) || p.split(/[\\/]/).includes('..');
   const abs = path.resolve(ctx.cwd, p);
-  return !ctx.roots.some((r) => isInsideDir(r, abs));
+  if (!ctx.roots.some((r) => isInsideDir(r, abs))) return true;
+  // The whole real path counts: a link (or a Windows short name) to a secret, a secret folder that is itself a root.
+  const real = realPath(abs);
+  return isSecretPath(real) || !ctx.roots.some((r) => isInsideDir(realPath(r), real));
+}
+
+/** A glob segment as a regular expression; `[…]` stands for any one character (wider than a shell, never narrower). */
+const segmentRe = (seg: string) =>
+  new RegExp(`^${seg.replace(/\[[^\]]*\]?|\*+|\?|[.+^${}()|\\\]]/g, (m) => (m[0] === '*' ? '.*' : m === '?' || m[0] === '[' ? '.' : `\\${m}`))}$`, 'i');
+
+/** Names a pattern is tried against: every secret folder and file name, a `*` in the list once empty and once filled. */
+const SECRET_SAMPLES = ['.git', ...SECRET_DIRS, ...SECRET_FILES.flatMap((f) => [f.replace(/\*/g, ''), f.replace(/\*/g, 'x')])];
+
+/** True when a glob can match a secret by name, segment by segment (`**` before further segments only names folders). */
+export function globHitsSecret(pattern: string): boolean {
+  return pattern.split(/[\\/]+/).some((seg, i, all) => /[*?[]/.test(seg) && !(seg === '**' && i < all.length - 1) && SECRET_SAMPLES.some((s) => segmentRe(seg).test(s)));
+}
+
+/**
+ * The paths a shell pattern matches below `cwd` right now — dot files included, as a shell option may ask for — or
+ * null when that cannot be told (`**`, a folder that cannot be read, too many).
+ */
+function expandGlob(pattern: string, cwd: string): string[] | null {
+  if (pattern.includes('**')) return null;
+  let found = [pattern.startsWith('/') ? '/' : '.'];
+  for (const seg of pattern.split('/').filter(Boolean)) {
+    const next: string[] = [];
+    for (const dir of found) {
+      if (!/[*?[]/.test(seg)) {
+        next.push(path.join(dir, seg));
+        continue;
+      }
+      try {
+        const re = segmentRe(seg);
+        for (const name of readdirSync(path.resolve(cwd, dir))) if (re.test(name)) next.push(path.join(dir, name));
+      } catch (err) {
+        if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) return null;
+      }
+    }
+    if (next.length > 500) return null;
+    found = next;
+  }
+  return found;
 }
 
 export const isInsideDir = (dir: string, p: string) => {
@@ -199,10 +331,10 @@ export function commandDecision(permission: PermissionMode, command: string, ctx
   return permission === 'readonly' ? 'deny' : 'ask';
 }
 
-/** Folders whose files steer tools or Tessera itself; in `edits` writing there always asks (any depth, any case). */
-const PROTECTED_DIRS = ['.git', '.claude', '.tessera', '.vscode', '.husky'];
+/** Folders whose files steer tools, other agents' CLIs or the app itself; in `edits` writing there always asks (any depth, any case). */
+const PROTECTED_DIRS = ['.git', '.claude', '.tessera', '.vscode', '.husky', '.gemini', '.codex', '.grok', '.agents'];
 
-/** True when a path relative to a working folder lies in a folder that configures tools (`.git/`, `.github/workflows/` …). */
+/** True when a path (relative or absolute) lies in a folder that configures tools (`.git/`, `.github/workflows/` …). */
 export function isProtectedPath(rel: string): boolean {
   const parts = rel.split(/[\\/]+/).filter(Boolean).map((p) => p.toLowerCase());
   const dirs = parts.slice(0, -1);
@@ -213,13 +345,13 @@ export function isProtectedPath(rel: string): boolean {
 }
 
 /** realpath of `p`, also for files that do not exist yet (realpath of the deepest existing folder + the rest). */
-export async function realTarget(p: string): Promise<string> {
+export function realPath(p: string): string {
   const abs = path.resolve(p);
   const rest: string[] = [];
   let probe = abs;
   for (;;) {
     try {
-      return path.join(await fs.realpath(probe), ...rest.reverse());
+      return path.join(realpathSync.native(probe), ...rest.reverse());
     } catch {
       const parent = path.dirname(probe);
       if (parent === probe) return abs;
@@ -229,18 +361,28 @@ export async function realTarget(p: string): Promise<string> {
   }
 }
 
+export const realTarget = async (p: string): Promise<string> => realPath(p);
+
+/** A chat or a canvas: its content carries authority in the app (rights, agent, flows, schedules). Windows ignores dots and blanks at the end. */
+const isAuthorityFile = (p: string) => /\.(chat|canvas)$/i.test(path.basename(p).split(':')[0]!.replace(/[. ]+$/, ''));
+
+/** `{a,b}` in a tool's glob, written out. */
+const braces = (glob: string): string[] => {
+  const m = /\{([^{}]*)\}/.exec(glob);
+  return m ? m[1]!.split(',').flatMap((alt) => braces(glob.slice(0, m.index) + alt + glob.slice(m.index + m[0].length))) : [glob];
+};
+
 export const READ_TOOLS = new Set([
   'Read', 'Glob', 'Grep', 'LS', 'NotebookRead', 'WebFetch', 'WebSearch', 'TodoWrite', 'Task', 'Agent',
   'ToolSearch', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ExitPlanMode', 'EnterPlanMode',
 ]);
 /** Read tools that take a path. */
 const PATH_READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
-const WEB_TOOLS = new Set(['WebFetch', 'WebSearch']);
 export const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 export const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 
 export interface ToolContext extends PathContext {
-  /** Vault root: its `.tessera/` (Tessera's settings, rights, worktree records) is never written in a mode below `full`. */
+  /** Vault root: its `.tessera/` (the app's settings, rights, worktree records) is never written in a mode below `full`. */
   vaultRoot?: string;
 }
 
@@ -253,31 +395,41 @@ export function toolPath(name: string, input: Record<string, unknown>, cwd: stri
 
 /**
  * Decision for one tool call of an agent (Claude), before any rule the user added with "Immer erlauben".
- *  - reads inside the working folders pass, secrets and anything outside ask (also in `readonly`);
- *  - WebFetch/WebSearch ask in `readonly`/`ask`;
+ *  - reads inside the working folders pass; secrets, anything outside and a search pattern that names either ask
+ *    (also in `readonly`);
+ *  - WebFetch asks in every mode below `full` (the address can carry what the agent has read), WebSearch in
+ *    `readonly`/`ask`;
  *  - edits: `readonly` denies, `ask` asks, `edits` passes inside the working folders except protected folders
- *    (`.git/`, `.claude/`, `.tessera/`, `.vscode/`, `.husky/`, `.github/workflows/`), which ask;
+ *    (PROTECTED_DIRS, `.github/workflows/`) and chat/canvas files, which ask;
  *  - the vault's own `.tessera/` is refused in every mode below `full`;
  *  - shell commands: commandDecision; everything else asks (`readonly`: denied).
+ * Secret and protected names are looked for in the whole real path, so a root that is itself such a folder counts.
  */
 export async function toolDecision(permission: PermissionMode, name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<'allow' | 'ask' | 'deny'> {
   if (permission === 'full') return 'allow';
   if (SHELL_TOOLS.has(name)) return commandDecision(permission, String(input.command ?? ''), ctx);
-  if (WEB_TOOLS.has(name)) return permission === 'edits' ? 'allow' : 'ask';
+  if (name === 'WebFetch') return 'ask';
+  if (name === 'WebSearch') return permission === 'edits' ? 'allow' : 'ask';
   const target = toolPath(name, input, ctx.cwd);
-  const real = target ? await realTarget(target) : undefined;
-  const roots = await Promise.all(ctx.roots.map((r) => realTarget(r)));
-  const root = real ? roots.find((r) => isInsideDir(r, real)) : undefined;
-  const rel = real && root ? path.relative(root, real) : undefined;
+  const real = target ? realPath(target) : undefined;
+  const inside = (p: string) => ctx.roots.some((r) => isInsideDir(realPath(r), p));
   if (READ_TOOLS.has(name)) {
     if (!real) return 'allow';
-    return root && !isSecretPath(rel!) ? 'allow' : 'ask';
+    if (!inside(real) || isSecretPath(real)) return 'ask';
+    if (name === 'Glob' && typeof input.pattern === 'string') {
+      // The part before the first wildcard says where the search runs; `..` behind it leaves that place again.
+      const [base, ...rest] = input.pattern.split(/[*?[{]/);
+      if (base!.startsWith('~') || !inside(realPath(path.resolve(real, base!))) || rest.join('').split(/[\\/]/).includes('..')) return 'ask';
+    }
+    // A glob overrides the ignore rules that keep `.env` and the like out of a plain search.
+    if (name === 'Grep' && typeof input.glob === 'string' && braces(input.glob).some((g) => isSecretPath(g) || globHitsSecret(g))) return 'ask';
+    return 'allow';
   }
   if (EDIT_TOOLS.has(name)) {
-    if (real && ctx.vaultRoot && isInsideDir(path.join(await realTarget(ctx.vaultRoot), '.tessera'), real)) return 'deny';
+    if (real && ctx.vaultRoot && isInsideDir(path.join(realPath(ctx.vaultRoot), '.tessera'), real)) return 'deny';
     if (permission === 'readonly') return 'deny';
-    if (permission === 'ask' || !real || !root) return 'ask';
-    return isProtectedPath(rel!) ? 'ask' : 'allow';
+    if (permission === 'ask' || !real || !inside(real)) return 'ask';
+    return isProtectedPath(real) || isAuthorityFile(real) ? 'ask' : 'allow';
   }
   return permission === 'readonly' ? 'deny' : 'ask';
 }

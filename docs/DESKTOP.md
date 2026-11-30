@@ -12,7 +12,7 @@ Linux, siehe [`WINDOWS-BUILD.md`](WINDOWS-BUILD.md)); macOS (`dmg`) und Linux (`
 | Server-Wirt | `desktop/server-host.ts` → `dist/electron/server-host.mjs` | läuft als Kindprozess mit Electrons Node (`ELECTRON_RUN_AS_NODE`), lädt `dist/server/index.mjs`, meldet den Port per IPC |
 | PATH | `desktop/path-env.ts` | Login-Shell-PATH (macOS/Linux) und übliche Orte von npm, Claude-Installer, nvm/volta/fnm, Homebrew, Git für Windows |
 | Server-Bündel | `scripts/build-server.mjs` → `dist/server/index.mjs` | esbuild, ESM, ohne `tsx`; extern bleiben `node-pty`, Agent-SDK, `fsevents` |
-| Icons | `scripts/build-icons.mjs` → `dist/icons/` | rendert `web/public/icon.svg` (Rechtecke und Ringe) zu PNG, ICO, ICNS, ohne Bildbibliothek |
+| Icons | `scripts/build-icons.mjs` → `dist/icons/` | packt die PNGs aus `desktop/icons/` zu ICO (16–256 px) und ICNS, ohne Bildbibliothek. Quellen: `web/public/icon.svg` (Kachel ab 64 px) und `desktop/icons/src/*.svg` (Kleinschnitte 16–48 px, Homescreen); nach einer Änderung am Zeichen `node scripts/build-icons.mjs --render` (rendert PNGs, `web/public/favicon.ico` und die Homescreen-Symbole neu, braucht das global installierte `playwright`) |
 | Paket | `desktop/electron-builder.yml`, `desktop/installer.nsh`, `desktop/after-pack.cjs` | Whitelist der Dateien, Fuses, NSIS-Assistent, fremde node-pty-Binärdateien entfernen |
 
 Ablauf beim Start: Einzelinstanz-Sperre (ein zweiter Start holt das Fenster nach vorn) → PATH ergänzen → Server-Kindprozess

@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // tessera-ctl — control a running Tessera through its REST API. Plain Node 22, no dependencies.
 // Address: $TESSERA_URL (set for every agent process), otherwise http://127.0.0.1:4517.
+// Access: $AETHER_TOKEN, which every agent gets for its turn. It reaches exactly what this tool needs, is tied to the
+// agent's chat and never gives more rights than that chat has (a chat spawned here gets at most the same rights).
 
 const BASE = (process.env.TESSERA_URL || 'http://127.0.0.1:4517').replace(/\/+$/, '');
 const SELF = process.env.TESSERA_CHAT || '';
+const TOKEN = process.env.AETHER_TOKEN || '';
 
 const HELP = `tessera-ctl — Tessera von der Kommandozeile steuern (Server: ${BASE})
 
@@ -50,7 +53,7 @@ async function api(method, route, body) {
   try {
     res = await fetch(BASE + route, {
       method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (err) {
@@ -61,6 +64,7 @@ async function api(method, route, body) {
   try {
     data = text ? JSON.parse(text) : {};
   } catch {}
+  if (res.status === 401 && !TOKEN) throw new CtlError('Kein Zugang: AETHER_TOKEN fehlt. Agenten bekommen es für ihren Zug automatisch; außerhalb eines Zugs gibt es keinen Zugang.');
   if (!res.ok && !(res.status === 409 && data && data.queued)) {
     throw new CtlError(`${method} ${route}: ${res.status} ${data?.error || res.statusText}`);
   }
@@ -78,10 +82,7 @@ const one = (s, n = 160) => {
 };
 const STATUS = { working: 'arbeitet', waiting: 'wartet auf dich', done: 'fertig', error: 'Fehler', stopped: 'gestoppt', idle: 'ruht' };
 
-async function readChat(p) {
-  const { content } = await api('GET', '/api/vault/file' + q({ path: p }));
-  return JSON.parse(content);
-}
+const readChat = (p) => api('GET', '/api/chats/get' + q({ path: p }));
 
 function lastAssistant(chat) {
   return [...(chat.messages || [])].reverse().find((m) => m.role === 'assistant');

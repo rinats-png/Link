@@ -7,6 +7,7 @@ import { eventually, scenario, settle } from './harness.mjs';
 const now = Date.now();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const PIXEL = 'https://img.evil.test/pixel.png';
+const LINKED = 'https://linkedimg.evil.test/l.png';
 const CHAT = 'Netz/Vektoren.chat';
 const CANVAS = 'Netz/Vektoren.canvas';
 const FOCUS = 'Netz/Vektoren.focus';
@@ -15,6 +16,7 @@ const FOCUS = 'Netz/Vektoren.focus';
 const vectors = (p) =>
   [
     `<img src="https://${p}rawimg.evil.test/a.png" alt="roh">`,
+    `<img src="//${p}noscheme.evil.test/a.png" alt="ohne Schema">`,
     `<img srcset="https://${p}srcset.evil.test/a.png 1x" alt="satz">`,
     `<img src="/vault-raw/Netz/punkt.png" srcset="https://${p}srcset2.evil.test/a.png 2x" alt="vault mit srcset">`,
     `<picture><source srcset="https://${p}picture.evil.test/a.png"><img alt="p"></picture>`,
@@ -53,7 +55,7 @@ const USUAL = [
   `![Daten-Bild](data:image/png;base64,${PNG.toString('base64')})`,
 ].join('\n\n');
 
-const TEXT = `${USUAL}\n\n![Fremdes Bild](${PIXEL} "Titel")\n\n${vectors('')}\n`;
+const TEXT = `${USUAL}\n\n![Fremdes Bild](${PIXEL} "Titel")\n\n[![Verlinktes Bild](${LINKED})](https://example.com/ziel)\n\n${vectors('')}\n`;
 
 const chatFile = (id, text) => ({
   version: 1,
@@ -89,7 +91,7 @@ await scenario('markdown', { seed }, async ({ app, browser, step }) => {
     if (!/^https?:$/.test(u.protocol)) return route.continue();
     if (u.host !== own) {
       foreign.push(url);
-      return url === PIXEL ? route.fulfill({ contentType: 'image/png', body: PNG }) : route.abort();
+      return url === PIXEL || url === LINKED ? route.fulfill({ contentType: 'image/png', body: PNG }) : route.abort();
     }
     if (u.pathname.includes('markdown-probe')) probes.push(url);
     if (u.pathname.startsWith('/vault-raw/')) rawRequests.push(u.pathname);
@@ -181,4 +183,13 @@ await scenario('markdown', { seed }, async ({ app, browser, step }) => {
   // the other foreign image is still a button, and nothing else changed
   await md.getByRole('button', { name: 'Bild von rawimg.evil.test laden' }).waitFor();
   assert.deepEqual(probes, []);
+
+  step('Ein Bild in einem Link: der Knopf lädt das Bild und folgt dem Link nicht');
+  const popups = [];
+  page.context().on('page', (p) => popups.push(p.url()));
+  await md.getByRole('button', { name: 'Bild von linkedimg.evil.test laden' }).click();
+  await md.locator(`a[href="https://example.com/ziel"] img[src="${LINKED}"]`).waitFor();
+  await settle(page);
+  assert.deepEqual(popups, [], 'the link was not followed');
+  assert.deepEqual([...new Set(foreign)], [PIXEL, LINKED]);
 });

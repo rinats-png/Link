@@ -241,7 +241,9 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
   const call = async (base: string, method: string, url: string, opts: { body?: unknown; cookie?: string } = {}) => {
     const headers: Record<string, string> = {};
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
-    if (opts.cookie) headers.cookie = opts.cookie;
+    // Calls on the loopback address are the window at the computer; it shows this server's secret.
+    const cookies = [opts.cookie, base === local ? t.ctx.auth.windowCookie() : ''].filter(Boolean).join('; ');
+    if (cookies) headers.cookie = cookies;
     const res = await fetch(base + url, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body), redirect: 'manual' });
     const text = await res.text();
     let body: any = text;
@@ -446,7 +448,7 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
   it('keeps the paired devices and the on-state in remote.json (and only hashes)', async () => {
     await freshStart();
     const cookie = await pairDevice();
-    const raw = await fs.readFile(path.join(root, '.tessera', 'remote.json'), 'utf8');
+    const raw = await fs.readFile(path.join(t.ctx.config.appDir, 'remote.json'), 'utf8');
     const file = JSON.parse(raw);
     expect(file.enabled).toBe(true);
     expect(file.devices.length).toBeGreaterThan(0);

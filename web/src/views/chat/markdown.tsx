@@ -187,6 +187,8 @@ function onClick(e: MouseEvent<HTMLDivElement>) {
   const target = e.target as HTMLElement;
   const load = target.closest<HTMLButtonElement>('button.md-img-load');
   if (load) {
+    // the image may sit inside a link: loading it must not follow that link
+    e.preventDefault();
     allowImage(load.dataset.src);
     return;
   }

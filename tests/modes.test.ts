@@ -73,7 +73,7 @@ let base: string;
 let root: string;
 
 async function call<T = any>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> {
-  const res = await fetch(base + url, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(base + url, { method, headers: { cookie: t.ctx.auth.windowCookie(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   let parsed: unknown = text;
   try {
@@ -116,7 +116,8 @@ async function board(dir: string, files: Record<string, string>, edges: Partial<
   nodes.unshift({ id: 'g', type: 'group', label: 'Testflow', x: 0, y: 0, width: x, height: 200, flow });
   const canvas: CanvasFile = { nodes, edges: edges.map((e, i) => ({ id: e.id ?? `e${i}`, ...e }) as CanvasEdge) };
   const p = `${dir}/Board.canvas`;
-  await fs.writeFile(path.join(root, p), JSON.stringify(canvas, null, 2));
+  // Like the user drawing it in the window: written through the vault, which takes the flow as confirmed.
+  await t.ctx.vault.writeFile(p, JSON.stringify(canvas, null, 2));
   return p;
 }
 const q = (c: string) => `canvas=${encodeURIComponent(c)}&groupId=g`;

@@ -1,10 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect x="24" y="24" width="464" height="464" rx="112" fill="#0a2226"/>
-  <circle cx="196" cy="196" r="168" fill="#2f9f7d" opacity=".05"/>
-  <circle cx="196" cy="196" r="128" fill="#2f9f7d" opacity=".06"/>
-  <circle cx="196" cy="196" r="88" fill="#2f9f7d" opacity=".06"/>
-  <circle cx="244" cy="268" r="124" fill="none" stroke="#ecc170" stroke-width="84" opacity=".08"/>
-  <circle cx="244" cy="268" r="124" fill="none" stroke="#ecc170" stroke-width="56" opacity=".14"/>
-  <circle cx="244" cy="268" r="124" fill="none" stroke="#ecc170" stroke-width="34"/>
-  <circle cx="284" cy="232" r="96" fill="none" stroke="#7fdcb6" stroke-width="16" opacity=".85"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">Aether</title>
+  <path id="tile" fill="#07110f" d="M112 0 H400 A112 112 0 0 1 512 112 V400 A112 112 0 0 1 400 512 H112 A112 112 0 0 1 0 400 V112 A112 112 0 0 1 112 0 Z"/>
+  <g id="symbol" transform="translate(29.14 29.14) scale(1.77)">
+    <path id="pane-back" fill="#5fae95" d="M64 24 H112 A40 40 0 0 1 152 64 V152 A40 40 0 0 1 112 192 H64 A40 40 0 0 1 24 152 V64 A40 40 0 0 1 64 24 Z"/>
+    <path id="pane-front" fill="#eef0e6" d="M144 64 H192 A40 40 0 0 1 232 104 V192 A40 40 0 0 1 192 232 H144 A40 40 0 0 1 104 192 V104 A40 40 0 0 1 144 64 Z"/>
+    <path id="overlap" fill="#ecc170" d="M144 64 H152 V152 A40 40 0 0 1 112 192 H104 V104 A40 40 0 0 1 144 64 Z"/>
+  </g>
 </svg>

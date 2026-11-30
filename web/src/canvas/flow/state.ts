@@ -212,7 +212,7 @@ export function applyFlowEvent(event: ServerEvent): void {
         const i = key.lastIndexOf('#');
         void loadFlow(key.slice(0, i), key.slice(i + 1));
       }
-      whenVaultLoaded(() => void scanWaiting());
+      void scanWaiting();
       break;
   }
 }
@@ -224,40 +224,33 @@ subscribe(applyFlowEvent);
 /** Names of flows by key, read from their canvas files (a waiting flow is listed by name, also while its canvas is closed). */
 const useFlowNames = create<Record<string, string>>(() => ({}));
 
-/** The flow frames of a canvas file. Remembers their names. */
-async function nameFlows(canvas: string): Promise<string[]> {
+/** Remembers the names of the flow frames of a canvas file. */
+async function nameFlows(canvas: string): Promise<void> {
   try {
     const doc = JSON.parse((await api.vault.read(canvas)).content) as CanvasFile;
     const flows = (doc.nodes ?? []).filter((n): n is CanvasGroupNode => n?.type === 'group' && !!n.flow);
     useFlowNames.setState(Object.fromEntries(flows.map((g) => [flowKey(canvas, g.id), g.label?.trim() || displayName(canvas)])));
-    return flows.map((g) => g.id);
   } catch {
-    return [];
+    /* the list falls back to the canvas name */
   }
 }
 
-function whenVaultLoaded(fn: () => void): void {
-  if (useVault.getState().tree) return fn();
-  const off = useVault.subscribe((s) => {
-    if (!s.tree) return;
-    off();
-    fn();
-  });
-}
-
-const SCAN_MAX = 60;
 /**
- * After (re)connecting: asks every flow in the vault what waits. `flow.waiting` events only tell about changes
- * from now on, and there is no route that lists the waiting flows of all canvases.
+ * After (re)connecting: asks once what waits in any flow of the vault. `flow.waiting` events only tell about
+ * changes from now on. Flows on screen are loaded by their name bar.
  */
 async function scanWaiting(): Promise<void> {
-  const canvases = Object.values(useVault.getState().index).filter((e) => e.kind === 'canvas').slice(0, SCAN_MAX);
-  for (const c of canvases) {
-    for (const groupId of await nameFlows(c.path)) {
-      if (isShown(c.path, groupId)) continue; // its name bar loads it
-      const items = await api.flows.waiting(c.path, groupId).catch(() => null);
-      if (Array.isArray(items) && (items.length || useFlowLive.getState().flows[flowKey(c.path, groupId)]?.waiting.length)) patch(c.path, groupId, () => ({ waiting: items }));
-    }
+  const list = await api.flows.waitingAll().catch(() => null);
+  if (!Array.isArray(list)) return;
+  const waits = new Map(list.map((f) => [flowKey(f.canvas, f.groupId), f]));
+  useFlowNames.setState(Object.fromEntries(list.map((f) => [flowKey(f.canvas, f.groupId), f.name])));
+  // Also what waited before the connection dropped and no longer does.
+  for (const key of new Set([...waits.keys(), ...Object.keys(useFlowLive.getState().flows)])) {
+    const i = key.lastIndexOf('#');
+    const [canvas, groupId] = [key.slice(0, i), key.slice(i + 1)];
+    const items = waits.get(key)?.items ?? [];
+    if (isShown(canvas, groupId) || (!items.length && !useFlowLive.getState().flows[key]?.waiting.length)) continue;
+    patch(canvas, groupId, () => ({ waiting: items }));
   }
 }
 

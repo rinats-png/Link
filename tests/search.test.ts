@@ -125,9 +125,9 @@ describe('full-text search', () => {
 
   it('is served by the route', async () => {
     const base = `http://127.0.0.1:${await t.listen()}`;
-    const hits = (await (await fetch(`${base}/api/search?q=${encodeURIComponent('käsekuchen')}&limit=5`)).json()) as SearchHit[];
+    const hits = (await (await fetch(`${base}/api/search?q=${encodeURIComponent('käsekuchen')}&limit=5`, { headers: { cookie: t.ctx.auth.windowCookie() } })).json()) as SearchHit[];
     expect(hits[0]).toMatchObject({ kind: 'note', path: 'Notiz.md' });
-    expect(await (await fetch(`${base}/api/search?q=x`)).json()).toEqual([]);
+    expect(await (await fetch(`${base}/api/search?q=x`, { headers: { cookie: t.ctx.auth.windowCookie() } })).json()).toEqual([]);
   });
 
   it('name rules', () => {

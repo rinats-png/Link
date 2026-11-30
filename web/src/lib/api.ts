@@ -20,6 +20,8 @@ import type {
   ProjectFileEntry,
   RemoteInfo,
   ReviewComment,
+  RoleOutcome,
+  RoleSetup,
   Schedule,
   SearchHit,
   Skill,
@@ -27,6 +29,7 @@ import type {
   TurnDiff,
   UndoResult,
   UsageReport,
+  WaitingFlow,
   WorktreeApplyResult,
 } from '@shared/types';
 
@@ -67,6 +70,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     }
   }
   if (!res.ok) {
+    // The server no longer knows this window (it was restarted, or the page was opened without the sign-in address).
+    if (res.status === 401 && data && typeof data === 'object' && (data as { login?: unknown }).login === true && location.pathname !== '/auth') location.assign('/auth');
     const serverMsg = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : '';
     throw new ApiError(res.status, serverMsg || res.statusText || `HTTP ${res.status}`, data);
   }
@@ -170,10 +175,12 @@ export const api = {
     stop: (canvas: string, groupId: string) => request<object>('POST', '/api/flows/stop', { canvas, groupId }),
     pause: (canvas: string, groupId: string, paused: boolean) => request<object>('POST', '/api/flows/pause', { canvas, groupId, paused }),
     templates: () => request<FlowTemplate[]>('GET', '/api/flows/templates'),
-    fromTemplate: (canvas: string, templateId: string, x: number, y: number) =>
-      request<{ groupId: string }>('POST', '/api/flows/from-template', { canvas, templateId, x, y }),
+    /** `roles`: the user's choice per role key; roles left out keep what the server cast. */
+    fromTemplate: (canvas: string, templateId: string, x: number, y: number, roles?: Record<string, RoleSetup>) =>
+      request<{ groupId: string; roles: RoleOutcome[] }>('POST', '/api/flows/from-template', { canvas, templateId, x, y, roles }),
     log: (canvas: string, groupId: string) => request<FlowLogEntry[]>('GET', '/api/flows/log' + q({ canvas, groupId })),
     waiting: (canvas: string, groupId: string) => request<FlowWaitingItem[]>('GET', '/api/flows/waiting' + q({ canvas, groupId })),
+    waitingAll: () => request<WaitingFlow[]>('GET', '/api/flows/waiting/all'),
     decide: (canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback' | 'accept', text?: string) =>
       request<object>('POST', '/api/flows/decide', { canvas, groupId, itemId, decision, text }),
     // TODO Vertrag: GET /api/flows/card-routes?path= and POST /api/flows/emit { canvas, groupId, nodeId, text } → { runId }.

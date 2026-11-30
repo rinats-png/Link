@@ -1,8 +1,10 @@
 import express, { type Express } from 'express';
+import type { WaitingFlow } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
-import { normalizeVaultPath } from '../vault/paths';
+import { displayName, normalizeVaultPath } from '../vault/paths';
 import { FlowEngine } from './engine';
+import { parseCanvas } from './model';
 import { createFromTemplate, listTemplates } from './templates';
 
 const engines = new WeakMap<ServerContext, FlowEngine>();
@@ -18,7 +20,7 @@ function target(src: Record<string, unknown> | undefined): { canvas: string; gro
 
 /**
  * Flow engine: passes chat answers along the arrows of flow frames (see docs/FLOWS.md).
- * Routes: start, stop, pause, waiting, decide, log, state, templates, from-template, card-routes, emit.
+ * Routes: start, stop, pause, waiting, waiting/all, decide, log, state, templates, from-template, card-routes, emit.
  */
 export function registerFlows(app: Express, ctx: ServerContext): void {
   const engine = new FlowEngine(ctx);
@@ -48,6 +50,17 @@ export function registerFlows(app: Express, ctx: ServerContext): void {
   r.get('/flows/waiting', async (req, res) => {
     const { canvas, groupId } = target(req.query as Record<string, unknown>);
     res.json(await engine.waiting(canvas, groupId));
+  });
+
+  // What waits in any flow of the vault ("Braucht dich"), named by its frame. Flows whose canvas or frame is gone are left out.
+  r.get('/flows/waiting/all', async (_req, res) => {
+    const out: WaitingFlow[] = [];
+    for (const f of await engine.waitingAll()) {
+      const doc = await ctx.vault.readFile(f.canvas).then((file) => parseCanvas(file.content), () => null);
+      const frame = doc?.nodes.find((n) => n.id === f.groupId);
+      if (frame?.type === 'group' && frame.flow) out.push({ ...f, name: frame.label?.trim() || displayName(f.canvas, false) });
+    }
+    res.json(out);
   });
 
   r.get('/flows/log', async (req, res) => {

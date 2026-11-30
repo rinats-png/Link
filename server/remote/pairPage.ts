@@ -15,7 +15,7 @@ export const PAIR_PAGE = `<!doctype html>
 <meta name="robots" content="noindex">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<title>Tessera koppeln</title>
+<title>Aether koppeln</title>
 <style>
 :root{color-scheme:dark;--bg:#07110f;--surface:#0f1b19;--surface-2:#182825;--surface-3:#243733;--line:#243733;--line-strong:#3c4644;--text:#eef0e6;--text-2:#c4cfc8;--text-3:#adbbb3;--accent:#ecc170;--accent-ink:#221704;--danger:#d9776c;--font:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
 @media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#eef3f2;--surface:#f5f8f8;--surface-2:#fbfcfc;--surface-3:#e3eaeb;--line:#dbe2e3;--line-strong:#c3cdcf;--text:#17222a;--text-2:#3c4c56;--text-3:#4f5f6a;--accent:#b5502f;--accent-ink:#fff;--danger:#b9473b}}
@@ -44,7 +44,7 @@ button:disabled{opacity:.5}
   <div>
     <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <h1 style="margin-top:20px">Dieses Gerät koppeln</h1>
-    <p>Öffne am Rechner in Tessera die Einstellungen, Abschnitt „Fernzugriff“, und gib hier den Code ein, der dort steht.</p>
+    <p>Öffne am Rechner in Aether die Einstellungen, Abschnitt „Fernzugriff“, und gib hier den Code ein, der dort steht.</p>
   </div>
   <form id="f" autocomplete="off">
     <label for="code">Sechsstelliger Code</label>

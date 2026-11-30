@@ -1,4 +1,7 @@
+import { Router } from 'express';
+import fs from 'node:fs/promises';
 import path from 'node:path';
+import { requireString } from '../errors';
 import { readJson, withLock, writeJson } from '../vault/fsutil';
 import { truncate } from './labels';
 import { realTarget, SHELL_TOOLS, toolPath } from './permissions';
@@ -6,7 +9,7 @@ import { realTarget, SHELL_TOOLS, toolPath } from './permissions';
 type PermissionUpdate = import('@anthropic-ai/claude-agent-sdk').PermissionUpdate;
 
 /**
- * "Immer erlauben", kept by Tessera itself (per chat, in `<appDir>/permission-rules.json`) instead of the
+ * "Immer erlauben", kept by the app itself (per chat, in `<appDir>/permission-rules.json`) instead of the
  * CLI's `<workdir>/.claude/settings.local.json`: project settings are not loaded anymore (a foreign repository
  * could bring its own allow rules), so the CLI would forget them — and they must never widen another chat.
  */
@@ -85,6 +88,26 @@ export async function ruleMatches(rule: AlwaysRule, name: string, input: Record<
   return true;
 }
 
+/** The chat a rule belongs to: its vault path and the id in its file. A new chat under an old path has a new id. */
+export interface ChatRef {
+  path: string;
+  id?: string;
+}
+
+/** The id of the chat file at `chatPath` (what its rules are bound to), or undefined. */
+export async function chatIdOf(vaultRoot: string, chatPath: string): Promise<string | undefined> {
+  try {
+    const id = JSON.parse(await fs.readFile(path.join(vaultRoot, chatPath), 'utf8')).id;
+    return typeof id === 'string' && id ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type Stored = Record<string, { id: string; rules: AlwaysRule[] }>;
+
+const below = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
+
 export class AlwaysRules {
   private file: string;
 
@@ -92,25 +115,88 @@ export class AlwaysRules {
     this.file = path.join(stateDir, 'permission-rules.json');
   }
 
-  private async all(): Promise<Record<string, AlwaysRule[]>> {
-    const raw = await readJson<Record<string, AlwaysRule[]>>(this.file, {});
-    const out: Record<string, AlwaysRule[]> = Object.create(null);
-    if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) out[k] = v;
+  /** Entries without an id (written before rules were bound to a chat) are dropped: they could belong to any chat. */
+  private async all(): Promise<Stored> {
+    const raw = await readJson<Stored>(this.file, {});
+    const out: Stored = Object.create(null);
+    if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) if (v && typeof v.id === 'string' && Array.isArray(v.rules)) out[k] = v;
     return out;
   }
 
-  async matches(chatPath: string, name: string, input: Record<string, unknown>, cwd: string): Promise<boolean> {
-    for (const r of (await this.all())[chatPath] ?? []) if (await ruleMatches(r, name, input, cwd)) return true;
-    return false;
-  }
-
-  async add(chatPath: string, rule: AlwaysRule): Promise<void> {
-    await withLock(this.file, async () => {
+  private change(fn: (map: Stored) => void): Promise<void> {
+    return withLock(this.file, async () => {
       const map = await this.all();
-      const list = map[chatPath] ?? [];
-      if (!list.some((r) => JSON.stringify(r) === JSON.stringify(rule))) list.push(rule);
-      map[chatPath] = list.slice(-200);
+      fn(map);
       await writeJson(this.file, map);
     });
   }
+
+  /** The rules of the chat at this path, whatever its id (for the user to look at and take back). */
+  async list(chatPath: string): Promise<AlwaysRule[]> {
+    return (await this.all())[chatPath]?.rules ?? [];
+  }
+
+  async matches(chat: ChatRef, name: string, input: Record<string, unknown>, cwd: string): Promise<boolean> {
+    const entry = (await this.all())[chat.path];
+    if (!entry || entry.id !== chat.id) return false;
+    for (const r of entry.rules) if (await ruleMatches(r, name, input, cwd)) return true;
+    return false;
+  }
+
+  /** Without a chat id nothing is kept: the rule could not be told from one of a later chat under the same path. */
+  async add(chat: ChatRef, rule: AlwaysRule): Promise<void> {
+    const id = chat.id;
+    if (!id) return;
+    await this.change((map) => {
+      const list = map[chat.path]?.id === id ? map[chat.path]!.rules : [];
+      if (!list.some((r) => JSON.stringify(r) === JSON.stringify(rule))) list.push(rule);
+      map[chat.path] = { id, rules: list.slice(-200) };
+    });
+  }
+
+  /** Takes back one rule (as `list` returned it) or, without `rule`, all rules of the chat. */
+  async remove(chatPath: string, rule?: AlwaysRule): Promise<void> {
+    await this.change((map) => {
+      const rest = rule ? (map[chatPath]?.rules ?? []).filter((r) => JSON.stringify(r) !== JSON.stringify(rule)) : [];
+      if (rest.length) map[chatPath]!.rules = rest;
+      else delete map[chatPath];
+    });
+  }
+
+  /** A chat (or a folder of chats) was moved: its rules go with it. */
+  async moved(from: string, to: string): Promise<void> {
+    await this.change((map) => {
+      for (const k of Object.keys(map).filter((k) => below(k, from))) {
+        map[to + k.slice(from.length)] = map[k]!;
+        delete map[k];
+      }
+    });
+  }
+
+  /** A chat (or a folder of chats) was deleted: its rules end with it. */
+  async deleted(p: string): Promise<void> {
+    await this.change((map) => {
+      for (const k of Object.keys(map)) if (below(k, p)) delete map[k];
+    });
+  }
+}
+
+/**
+ * Routes to look at and take back "Immer erlauben" (to be mounted below `/api`):
+ *   GET  /chats/rules?path=<chat>             → { rules: { rule, text }[] }, `text` in words for the user
+ *   POST /chats/rules/remove { path, rule? }  → the same list afterwards; `rule` as listed, without it all are removed
+ */
+export function alwaysRoutes(rules: AlwaysRules): Router {
+  const r = Router();
+  const listed = async (p: string) => ({ rules: (await rules.list(p)).map((rule) => ({ rule, text: describeRule(rule) })) });
+  r.get('/chats/rules', async (req, res) => {
+    res.json(await listed(requireString(req.query.path, 'path')));
+  });
+  r.post('/chats/rules/remove', async (req, res) => {
+    const p = requireString(req.body?.path, 'path');
+    const rule = req.body?.rule;
+    await rules.remove(p, rule && typeof rule === 'object' ? (rule as AlwaysRule) : undefined);
+    res.json(await listed(p));
+  });
+  return r;
 }

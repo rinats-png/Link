@@ -4,7 +4,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentAnswer } from '@shared/types';
 import { classifyCommand, commandDecision, CTL_PATH, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
 import { commandSummary, labelForTool } from '../server/agents/labels';
-import { AlwaysRules, describeRule, ruleFor, ruleMatches } from '../server/agents/always';
+import express from 'express';
+import { AlwaysRules, alwaysRoutes, describeRule, ruleFor, ruleMatches } from '../server/agents/always';
+import { errorMiddleware } from '../server/errors';
 import type { AskRequest, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { tmpDir } from './helpers';
 
@@ -33,6 +35,8 @@ beforeAll(async () => {
   for (const d of [work, path.join(work, '.git'), path.join(vault, '.tessera'), outside]) await fs.mkdir(d, { recursive: true });
   await fs.writeFile(path.join(outside, 'x.txt'), 'x');
   await fs.symlink(outside, path.join(work, 'link-out'));
+  // "Immer erlauben" is bound to the chat's id; the adapter reads it from the chat file beside the state folder.
+  await fs.writeFile(path.join(dir, 'Test.chat'), JSON.stringify({ id: 'chat-test' }));
   ctx = { cwd: work, roots: [work], vaultRoot: vault };
 });
 afterAll(() => fs.rm(dir, { recursive: true, force: true }));
@@ -52,6 +56,13 @@ describe('M5: shell commands on the read list', () => {
     'git show main:secrets/prod.pem',
     'rg --files /',
     'cat a.txt | grep x ~/.netrc',
+    'cat ""/etc/passwd',
+    'cat \\/etc/passwd',
+    'cat .e""nv',
+    'cat .en?',
+    'cat .""./.""./x',
+    'echo /etc/*',
+    'cat link-out/x.txt',
   ])('%j reaches outside or a secret → ask (also readonly)', (cmd) => {
     expect(classifyCommand(cmd, pctx())).toBe('sensitive');
     expect(commandDecision('readonly', cmd, pctx())).toBe('ask');
@@ -116,11 +127,11 @@ describe('H3/M5: tool decisions', () => {
       expect(await toolDecision(mode, 'Grep', { pattern: 'x', path: '/etc' }, ctx)).toBe('ask');
     }
   });
-  it('WebFetch/WebSearch ask in readonly and ask, not in edits/full', async () => {
+  it('WebFetch asks below full, WebSearch in readonly and ask', async () => {
     for (const t of ['WebFetch', 'WebSearch']) {
       expect(await toolDecision('readonly', t, { url: 'https://x.example' }, ctx)).toBe('ask');
       expect(await toolDecision('ask', t, { url: 'https://x.example' }, ctx)).toBe('ask');
-      expect(await toolDecision('edits', t, { url: 'https://x.example' }, ctx)).toBe('allow');
+      expect(await toolDecision('edits', t, { url: 'https://x.example' }, ctx)).toBe(t === 'WebFetch' ? 'ask' : 'allow');
       expect(await toolDecision('full', t, { url: 'https://x.example' }, ctx)).toBe('allow');
     }
   });
@@ -140,9 +151,74 @@ describe('H2: "Immer erlauben" kept by Tessera', () => {
   it('rules are per chat', async () => {
     const rules = new AlwaysRules(path.join(dir, 'state'));
     await fs.mkdir(path.join(dir, 'state'), { recursive: true });
-    await rules.add('A.chat', { tool: 'Bash', command: 'make' });
-    expect(await rules.matches('A.chat', 'Bash', { command: 'make' }, work)).toBe(true);
-    expect(await rules.matches('B.chat', 'Bash', { command: 'make' }, work)).toBe(false);
+    const a = { path: 'A.chat', id: 'a1' };
+    await rules.add(a, { tool: 'Bash', command: 'make' });
+    expect(await rules.matches(a, 'Bash', { command: 'make' }, work)).toBe(true);
+    expect(await rules.matches({ path: 'B.chat', id: 'b1' }, 'Bash', { command: 'make' }, work)).toBe(false);
+  });
+  it('K10: rules are bound to the chat, follow a move, end with the chat and can be taken back', async () => {
+    const state = path.join(dir, 'state-k10');
+    await fs.mkdir(state, { recursive: true });
+    const rules = new AlwaysRules(state);
+    const make = { tool: 'Bash', command: 'make' };
+    const input = { command: 'make' };
+    const a = { path: 'Ordner/A.chat', id: 'a1' };
+    await rules.add(a, make);
+    await rules.add(a, { tool: 'WebFetch', domain: 'x.example' });
+    // a new chat under the old path, a chat whose id is unknown, another chat with the same id
+    expect(await rules.matches({ path: a.path, id: 'neu' }, 'Bash', input, work)).toBe(false);
+    expect(await rules.matches({ path: a.path }, 'Bash', input, work)).toBe(false);
+    expect(await rules.matches({ path: 'B.chat', id: 'a1' }, 'Bash', input, work)).toBe(false);
+    await rules.add({ path: 'C.chat' }, make);
+    expect(await rules.list('C.chat')).toEqual([]);
+    // "Immer" by a new chat under the old path starts from nothing
+    await rules.add({ path: a.path, id: 'neu' }, { tool: 'Bash', command: 'ls' });
+    expect(await rules.list(a.path)).toEqual([{ tool: 'Bash', command: 'ls' }]);
+    await rules.remove(a.path);
+    await rules.add(a, make);
+    // moved with its folder, then alone
+    await rules.moved('Ordner', 'Archiv');
+    expect(await rules.matches(a, 'Bash', input, work)).toBe(false);
+    expect(await rules.matches({ path: 'Archiv/A.chat', id: 'a1' }, 'Bash', input, work)).toBe(true);
+    await rules.moved('Archiv/A.chat', 'A.chat');
+    expect(await rules.list('A.chat')).toEqual([make]);
+    // taken back one by one, or deleted with the chat
+    await rules.add({ path: 'A.chat', id: 'a1' }, { tool: 'WebFetch', domain: 'x.example' });
+    await rules.remove('A.chat', make);
+    expect(await rules.list('A.chat')).toEqual([{ tool: 'WebFetch', domain: 'x.example' }]);
+    await rules.deleted('A.chat');
+    expect(await rules.list('A.chat')).toEqual([]);
+    // entries written before rules were bound to a chat are not used
+    await fs.writeFile(path.join(state, 'permission-rules.json'), JSON.stringify({ 'A.chat': [make] }));
+    expect(await rules.matches({ path: 'A.chat', id: 'a1' }, 'Bash', input, work)).toBe(false);
+  });
+  it('K10: the routes list the rules in words and take them back', async () => {
+    const state = path.join(dir, 'state-k10-routes');
+    await fs.mkdir(state, { recursive: true });
+    const rules = new AlwaysRules(state);
+    await rules.add({ path: 'A.chat', id: 'a1' }, { tool: 'Bash', prefix: 'npm test' });
+    await rules.add({ path: 'A.chat', id: 'a1' }, { tool: 'WebFetch', domain: 'x.example' });
+    const app = express();
+    app.use(express.json());
+    app.use('/api', alwaysRoutes(rules));
+    app.use(errorMiddleware);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/chats/rules`;
+    try {
+      const list = (await (await fetch(`${base}?path=A.chat`)).json()) as { rules: { rule: unknown; text: string }[] };
+      expect(list.rules).toEqual([
+        { rule: { tool: 'Bash', prefix: 'npm test' }, text: expect.stringContaining('„npm test“ mit beliebigen weiteren Argumenten') },
+        { rule: { tool: 'WebFetch', domain: 'x.example' }, text: 'jeden Abruf von x.example' },
+      ]);
+      const post = (body: unknown) => fetch(`${base}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      expect(await (await post({ path: 'A.chat', rule: list.rules[0]!.rule })).json()).toMatchObject({ rules: [{ rule: { tool: 'WebFetch' } }] });
+      expect(await (await post({ path: 'A.chat' })).json()).toEqual({ rules: [] });
+      expect((await post({})).status).toBe(400);
+      expect((await fetch(base)).status).toBe(400);
+    } finally {
+      server.close();
+    }
   });
 });
 
@@ -218,6 +294,49 @@ describe('H2/H3: Claude adapter', () => {
       signal: new AbortController().signal,
     });
     expect(deny.hookSpecificOutput.permissionDecision).toBe('deny');
+  });
+
+  it('K2: a reading git command reaches the CLI with the safe switches, without a question', async () => {
+    const asked: AskRequest[] = [];
+    for (const mode of ['readonly', 'ask', 'edits'] as const) {
+      const { options } = await claudeTurn(mode, work, path.join(dir, 'state-git'), [], asked);
+      const sig = { signal: new AbortController().signal };
+      const hook = (command: string, cwd?: string) => options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }, 'id', sig);
+      // The hook sends it to canUseTool (the CLI would run a command it deems read-only as written) …
+      expect((await hook('git status')).hookSpecificOutput.permissionDecision).toBe('ask');
+      // … which allows the rewritten command by itself.
+      const res = await options.canUseTool('Bash', { command: 'git status && git diff HEAD~1' }, sig);
+      expect(res.behavior).toBe('allow');
+      expect(res.updatedInput.command).toMatch(/^git -c core\.fsmonitor=false .* status && git -c core\.fsmonitor=false .* diff --no-ext-diff --no-textconv HEAD~1$/);
+      expect(await hook('ls -la')).toEqual({});
+      expect((await options.canUseTool('Bash', { command: 'ls -la' }, sig)).updatedInput).toEqual({ command: 'ls -la' });
+      // The folder the CLI names for the shell is where relative paths are judged from.
+      expect(await hook('cat a.txt', work)).toEqual({});
+      expect((await hook('cat a.txt', outside)).hookSpecificOutput.permissionDecision).toBe('ask');
+      await hook('ls', work);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('F2/N1: edits asks before a chat file and before a fetch; "Immer" covers the host, never the chat file', async () => {
+    const asked: AskRequest[] = [];
+    const always = { kind: 'permission', decision: 'always' } as const;
+    const { options } = await claudeTurn('edits', work, path.join(dir, 'state-f2'), [always, always, always], asked);
+    const sig = { signal: new AbortController().signal };
+    const hook = (tool_name: string, tool_input: unknown) => options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name, tool_input }, 'id', sig);
+    const chat = { file_path: path.join(work, 'Helfer.chat'), content: '{"permission":"full"}' };
+    expect((await hook('Write', chat)).hookSpecificOutput.permissionDecision).toBe('ask');
+    await options.canUseTool('Write', chat, sig);
+    await options.canUseTool('Write', chat, sig);
+    expect(asked).toHaveLength(2);
+    expect((asked[0] as { detail: string }).detail).toContain('nur dieses eine Mal');
+    const fetchA = { url: 'https://x.example/a?q=1', prompt: 'x' };
+    expect((await hook('WebFetch', fetchA)).hookSpecificOutput.permissionDecision).toBe('ask');
+    await options.canUseTool('WebFetch', fetchA, sig);
+    expect((asked[2] as { detail: string }).detail).toContain('Immer erlauben gilt für: jeden Abruf von x.example');
+    expect(await hook('WebFetch', { url: 'https://x.example/b' })).toEqual({});
+    expect((await hook('WebFetch', { url: 'https://y.example/b' })).hookSpecificOutput.permissionDecision).toBe('ask');
+    expect(asked).toHaveLength(3);
   });
 
   it('"Immer erlauben" on a command is Tessera’s rule for this chat (not written into the working folder)', async () => {

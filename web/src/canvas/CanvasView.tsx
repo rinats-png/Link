@@ -22,10 +22,9 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, CanvasSide, FlowTemplate } from '@shared/types';
+import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, CanvasSide } from '@shared/types';
 import type { ViewProps } from '../views/registry';
 import { getEntryActions } from '../views/actions';
-import { api } from '../lib/api';
 import { formatShortcut, isMac } from '../lib/commands';
 import { useTabs } from '../store/tabs';
 import { useChats } from '../store/chats';
@@ -72,6 +71,7 @@ import {
   withMembers,
 } from './ops';
 import { getEdgeMenuItems, getGroupMenuItems, takePendingReveal } from './api';
+import { openModes } from './flow/modes';
 import { CanvasCard, GroupView, NodeView } from './NodeView';
 import { EdgeLabels, EdgeLayer } from './EdgeLayer';
 import { MapHud, SearchBox, SelectionToolbar, colorItems } from './Hud';
@@ -119,7 +119,6 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const raf = useRef(0);
   const pendingView = useRef<View | null>(null);
   const [search, setSearch] = useState(false);
-  const [templates, setTemplates] = useState<FlowTemplate[] | null>(null);
 
   const doc = useStore(canvas.store, (s) => s.doc);
   const error = useStore(canvas.store, (s) => s.error);
@@ -276,10 +275,6 @@ function Board({ path, active }: { path: string; active: boolean }) {
       },
       focusRoot: () => rootRef.current?.focus({ preventScroll: true }),
     });
-    api.flows
-      .templates()
-      .then((t) => setTemplates(Array.isArray(t) ? t : null))
-      .catch(() => setTemplates(null));
     return detach;
   }, [canvas, toWorld, commitView, zoomAt, fitAll, reveal]);
 
@@ -934,30 +929,8 @@ function Board({ path, active }: { path: string; active: boolean }) {
     const st = canvas.state;
     const flowItems: MenuItem[] = [
       { label: 'Leerer Flow', icon: icon(Workflow), onSelect: () => addFrame(canvas, { x: at.x, y: at.y, width: 760, height: 460 }, 'Flow', { flow: { freshRuns: true } }) },
+      { label: 'Arbeitsweise wählen …', icon: icon(ArrowLeftRight), onSelect: () => openModes({ canvas: path, at }) },
     ];
-    if (templates?.length) {
-      flowItems.push('sep', { label: 'Vorlagen', kind: 'label' });
-      for (const t of templates)
-        flowItems.push({
-          label: t.name,
-          onSelect: () =>
-            void api.flows
-              .fromTemplate(path, t.id, Math.round(at.x), Math.round(at.y))
-              .then(({ groupId }) => showNew(groupId))
-              .catch(() => toast('Flow-Vorlagen gehen gerade nicht')),
-        });
-    } else
-      flowItems.push({
-        label: 'Aus Vorlage …',
-        onSelect: () =>
-          void api.flows
-            .templates()
-            .then((t) => {
-              setTemplates(t);
-              toast(t.length ? 'Vorlagen geladen, öffne das Menü noch einmal' : 'Es gibt noch keine Flow-Vorlagen');
-            })
-            .catch(() => toast('Flow-Vorlagen gibt es noch nicht')),
-      });
     openMenu(e, [
       { label: 'Neuer Chat', icon: icon(MessageSquarePlus), hint: 'Doppelklick', onSelect: () => void createAt(canvas, 'chat', at) },
       { label: 'Neue Notiz', icon: icon(StickyNote), onSelect: () => void createAt(canvas, 'note', at) },
@@ -1004,17 +977,6 @@ function Board({ path, active }: { path: string; active: boolean }) {
     const tens = curView().zoom * 10;
     zoomAt(Math.max(1, dir > 0 ? Math.floor(tens + 1e-6) + 1 : Math.ceil(tens - 1e-6) - 1) / tens);
   }, [zoomAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** A flow just made from a template: into view once the file change has arrived. */
-  const showNew = (groupId: string) => {
-    if (canvas.state.index[groupId]) return void reveal(groupId);
-    const off = canvas.store.subscribe((s) => {
-      if (!s.index[groupId]) return;
-      off();
-      reveal(groupId);
-    });
-    setTimeout(off, 5000);
-  };
-
   const dot = 20 * view.zoom < 9 ? 40 * view.zoom : 20 * view.zoom;
   const empty = doc && doc.nodes.length === 0;
   const twoChats = chatFiles.length >= 2;
@@ -1022,17 +984,6 @@ function Board({ path, active }: { path: string; active: boolean }) {
     if (twoChats) markStep('canvas');
   }, [twoChats]);
   const middle = () => ({ x: (size.width / 2 - view.x) / view.zoom, y: (size.height / 2 - view.y) / view.zoom });
-  const pingPong = () => {
-    const at = middle();
-    void api.flows
-      .fromTemplate(path, 'ping-pong', Math.round(at.x - 500), Math.round(at.y - 300))
-      .then(({ groupId }) => {
-        showNew(groupId);
-        markStep('connect');
-      })
-      .catch((err: Error) => toast(`Anlegen ging nicht: ${err.message}`));
-  };
-
   return (
     <BoardContext.Provider value={board}>
       <div
@@ -1089,9 +1040,9 @@ function Board({ path, active }: { path: string; active: boolean }) {
                 {icon(MessageSquarePlus)}
                 Chat hinzufügen
               </button>
-              <button className="btn" onClick={pingPong}>
+              <button className="btn" onClick={() => openModes({ canvas: path, at: { x: middle().x - 500, y: middle().y - 300 } })}>
                 {icon(ArrowLeftRight)}
-                Zwei Agenten im Wechsel
+                Agenten zusammenarbeiten lassen
               </button>
             </span>
             <span>Doppelklick für einen Chat · Rechtsklick für mehr · Scrollen schwenkt, {isMac ? '⌘' : 'Strg'}+Scroll zoomt</span>

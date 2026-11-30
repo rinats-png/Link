@@ -17,7 +17,7 @@ const url = (qs: Record<string, string>) => `ws://127.0.0.1:${port}/ws/term?${ne
 
 /** Opens a socket and collects everything the server sends. */
 function open(qs: Record<string, string>, headers: Record<string, string> = {}) {
-  const ws = new WebSocket(url(qs), { headers });
+  const ws = new WebSocket(url(qs), { headers: { cookie: t.ctx.auth.windowCookie(), ...headers } });
   const out = { text: '', control: [] as any[] };
   ws.on('message', (data, isBinary) => {
     if (isBinary) out.text += data.toString('utf8');
@@ -57,8 +57,8 @@ beforeAll(async () => {
   t = await createTessera({ root: path.join(tmp, 'Vault'), port: 0, dev: true, watch: false });
   port = await t.listen();
   const base = `http://127.0.0.1:${port}`;
-  await fetch(base + '/api/vault/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: '', kind: 'folder', name: 'Proj' }) });
-  const r = await fetch(base + '/api/projects', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: 'Proj', workdir: work }) });
+  await fetch(base + '/api/vault/create', { method: 'POST', headers: { cookie: t.ctx.auth.windowCookie(), 'content-type': 'application/json' }, body: JSON.stringify({ folder: '', kind: 'folder', name: 'Proj' }) });
+  const r = await fetch(base + '/api/projects', { method: 'PUT', headers: { cookie: t.ctx.auth.windowCookie(), 'content-type': 'application/json' }, body: JSON.stringify({ folder: 'Proj', workdir: work }) });
   expect(r.status).toBe(200);
 });
 afterAll(async () => {
@@ -208,7 +208,7 @@ describe('cleanup', () => {
   it('leaves no shell behind when the server closes', async () => {
     const other = await createTessera({ root: path.join(tmp, 'Vault2'), port: 0, dev: true, watch: false });
     const p = await other.listen();
-    const ws = new WebSocket(`ws://127.0.0.1:${p}/ws/term?cwd=${encodeURIComponent(other.ctx.config.root)}&id=zombie-test`);
+    const ws = new WebSocket(`ws://127.0.0.1:${p}/ws/term?cwd=${encodeURIComponent(other.ctx.config.root)}&id=zombie-test`, { headers: { cookie: other.ctx.auth.windowCookie() } });
     const pids: number[] = [];
     await new Promise<void>((resolve) => ws.once('open', () => resolve()));
     ws.send(Buffer.from('echo PID=$$\n'));

@@ -22,6 +22,8 @@ export interface TurnInput {
   env: Record<string, string>;
   /** Vault path of the chat this turn belongs to. */
   chatPath: string;
+  /** The chat's id as the runtime knows it ("Immer erlauben" is bound to it); without it the adapter reads the file. */
+  chatId?: string;
 }
 
 export type AskRequest =

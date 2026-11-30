@@ -45,7 +45,7 @@ describe('a chat file with broken entries', () => {
     const p = await s.newChat('Null');
     const chat = await s.readChat(p);
     await fs.writeFile(path.join(s.root, p), JSON.stringify({ ...chat, messages: [null] }));
-    await fs.rm(path.join(s.root, '.tessera', 'activity.json'), { force: true });
+    await fs.rm(path.join(s.ctx.config.appDir, 'activity.json'), { force: true });
     (s.rt as unknown as { recentLoaded?: unknown }).recentLoaded = undefined;
     expect((await s.call('GET', '/api/activity')).status).toBe(200);
   });
@@ -83,7 +83,7 @@ describe('a card sends along its flow arrows', () => {
   it('card-routes lists the flow, emit passes the text on like an answer', async () => {
     await fs.writeFile(path.join(s.root, 'Knopf.html'), '<button>x</button>');
     await fs.writeFile(path.join(s.root, 'Eingang.md'), '');
-    const canvas = await writeBoard(s.root, '', { k: 'Knopf.html', n: 'Eingang.md' }, [{ fromNode: 'k', toNode: 'n' }], 'Karten');
+    const canvas = await writeBoard(s, '', { k: 'Knopf.html', n: 'Eingang.md' }, [{ fromNode: 'k', toNode: 'n' }], 'Karten');
     const routes = await s.call('GET', '/api/flows/card-routes?path=Knopf.html');
     expect(routes.body).toEqual([{ canvas, groupId: 'g', nodeId: 'k', flow: 'Testflow' }]);
     expect((await s.call('GET', '/api/flows/card-routes?path=Eingang.md')).body).toEqual([]);
