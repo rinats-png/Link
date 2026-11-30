@@ -380,7 +380,7 @@ export function Overlays() {
 // Test hook (dev builds or localStorage "tessera.debug"), like window.__tesseraChats.
 try {
   if (import.meta.env.DEV || localStorage.getItem('tessera.debug'))
-    (window as unknown as Record<string, unknown>).__tesseraOverlays = { confirmDialog, promptDialog, openMenu, closeMenu };
+    (window as unknown as Record<string, unknown>).__tesseraOverlays = { confirmDialog, promptDialog, openMenu, closeMenu, toast };
 } catch {
   /* storage blocked */
 }

@@ -143,9 +143,57 @@ export function splitDone(text: string): { done: boolean; text: string } {
   return { done: true, text: lines.slice(0, -1).join('\n').trim() };
 }
 
+/**
+ * Two chats with an arrow each way (A → B, B → A): an alternation or a review loop. Both arrows share one
+ * round count per run. Its limit is the `tries` either arrow carries (0 wins: no limit; else the larger), default 3.
+ * `worded`: one of the arrows carries only certain answers (PASS/FAIL …) – a review loop.
+ */
+export interface Pair {
+  key: string;
+  reverse: CanvasEdge;
+  tries: number;
+  worded: boolean;
+}
+
+export function pairOf(flow: Flow, edge: CanvasEdge): Pair | undefined {
+  if (edge.fromNode === edge.toNode) return undefined;
+  if (flow.members.get(edge.fromNode)?.kind !== 'chat' || flow.members.get(edge.toNode)?.kind !== 'chat') return undefined;
+  const reverse = flow.edges.find((r) => r.fromNode === edge.toNode && r.toNode === edge.fromNode);
+  if (!reverse) return undefined;
+  const set = [edge.tries, reverse.tries].filter((v): v is number => typeof v === 'number' && v >= 0);
+  const tries = !set.length ? DEFAULT_TRIES : set.includes(0) ? 0 : Math.max(...set);
+  return { key: [edge.id, reverse.id].sort().join('|'), reverse, tries, worded: !!(edge.when?.trim() || reverse.when?.trim()) };
+}
+
+/** Name of a provider for a sentence („Claude“, „Codex (ChatGPT)“), with the model if one is set. */
+export function providerLabel(provider?: string, model?: string): string {
+  const names: Record<string, string> = { claude: 'Claude', codex: 'Codex (ChatGPT)', demo: 'Demo-Agent' };
+  const name = provider ? (names[provider] ?? provider) : 'unbekannte KI';
+  return model && model !== 'default' && model !== 'auto' ? `${name}, Modell ${model}` : name;
+}
+
+export interface ContextExtra {
+  /** Provider and model of member chats (node id → …), to say who is on the other side. */
+  chats?: Map<string, { provider?: string; model?: string }>;
+  /** Who sent the message this turn answers (`via.from` of a flow message). */
+  sender?: string;
+}
+
 /** What goes with every message into a flow chat (not shown in the chat). */
-export function hiddenContextFor(flow: Flow, nodeId: string): string {
+export function hiddenContextFor(flow: Flow, nodeId: string, extra: ContextExtra = {}): string {
+  const who = (id: string) => {
+    const m = flow.members.get(id);
+    const c = extra.chats?.get(id);
+    return m?.kind === 'chat' && c ? `„${m.name}“ (${providerLabel(c.provider, c.model)})` : `„${m?.name ?? id}“`;
+  };
   const parts: string[] = [`Du arbeitest als Teil des Flows „${flow.label}“. Deine Antwort wird automatisch weitergereicht.`];
+  const senders = (extra.sender ?? '')
+    .split(', ')
+    .map((n) => [...flow.members.values()].find((m) => m.name === n && m.id !== nodeId))
+    .filter((m): m is Member => !!m);
+  if (senders.length) {
+    parts.push(`Die Nachricht, auf die du antwortest, kommt über den Flow von ${senders.map((m) => who(m.id)).join(', ')} – von einem anderen Agenten, nicht von einem Menschen.`);
+  }
   const brief = flow.config.brief?.trim();
   if (brief) parts.push(`Auftrag des Flows:\n${brief}`);
   const job = flow.config.jobs?.[nodeId]?.trim();
@@ -155,7 +203,16 @@ export function hiddenContextFor(flow: Flow, nodeId: string): string {
   parts.push(names.length ? `Deine Antwort geht weiter an: ${names.join(', ')}.` : 'Deine Antwort geht an niemanden weiter; sie bleibt in diesem Chat.');
   const words = [...new Set(out.map((e) => e.when?.trim()).filter((w): w is string => !!w))];
   if (words.length) parts.push(`Beende deine Antwort mit einer letzten Zeile, die nur eines dieser Wörter enthält: ${words.join(', ')}`);
-  if (inLoop(flow, nodeId)) {
+  const pairs = out.map((e) => ({ e, p: pairOf(flow, e) })).filter((x): x is { e: CanvasEdge; p: Pair } => !!x.p);
+  for (const { e, p } of pairs) {
+    const other = who(e.toNode);
+    const limit = p.tries > 0 ? `Ihr habt höchstens ${p.tries} ${p.tries === 1 ? 'Runde' : 'Runden'} (eine Runde = einmal hin und zurück); danach entscheidet der Nutzer, ob es weitergeht.` : 'Eine feste Rundenzahl gibt es nicht; die Obergrenze des Flows gilt trotzdem.';
+    parts.push(
+      `Du wechselst dich mit ${other} ab: Deine Antwort geht automatisch an diesen Agenten – nicht an einen Menschen –, und seine Antwort kommt zu dir zurück. ${limit} ` +
+        `Wenn die Sache erledigt ist und keine weitere Runde nötig ist, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Wechsel.`,
+    );
+  }
+  if (!pairs.length && inLoop(flow, nodeId)) {
     parts.push(`Wenn du Arbeit zurückbekommst und alles erledigt ist, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Lauf.`);
   }
   return parts.join('\n\n');
