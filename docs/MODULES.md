@@ -64,3 +64,17 @@ Shell-Ausbau (Kontextmenüs, Drag-and-drop im Baum, Befehlspalette, Einstellunge
 - Nur Tokens aus `tokens.css`, keine festen Farben. Oberfläche deutsch, Code englisch.
 - Dateien schreibt der Client nur über `useFileText`/`saveFile`; `.chat` schreibt nur der Server.
 - Tests: Server-Logik in `tests/*.test.ts` (Helfer `tests/helpers.ts`), Oberfläche in `tests/e2e/*.e2e.mjs` (Helfer `harness.mjs`).
+
+## Gemeinsame Bausteine seit Runde 2 (nicht nachbauen, benutzen)
+| Datei | Wofür |
+|---|---|
+| `web/src/ui/overlays.tsx` | `openMenu`, `confirmDialog`, `promptDialog`, `toast` — jedes Menü, jeder Dialog, jeder Hinweis |
+| `web/src/styles/ui.css` | `.chip`, `.badge`, `.dot[data-status]`, `.toolbar`, `.segmented`, `.switch`, `.dialog`, `.field` … |
+| `web/src/lib/commands.ts` | `registerCommand({ id, title, group, shortcut, run })` — erscheint in der Befehlspalette, Kürzel wird gebunden |
+| `web/src/views/actions.ts` | `registerEntryActions(kind, fn)` / `getEntryActions(path, place)` — artspezifische Menüeinträge; `onRequest`/`request` für modulübergreifende Bitten (`open-diff`, `fill-composer`, `reveal`, `open-project-file`, `open-settings`) |
+| `web/src/lib/api.ts` | enthält bereits **alle** Routen aus Runde 2 (answer, broadcast, changes, undo, review, worktree, flows.*, schedules, usage, search, project.*, remote, skills) |
+
+Wer besitzt was (parallel arbeitende Agenten, nicht in fremden Dateien ändern):
+`server/agents/**`, `bin/` → Agenten-Laufzeit · `web/src/canvas/**` → Canvas · `web/src/views/chat/**`, `web/src/store/chats.ts` → Chat ·
+`web/src/views/{note,card,image,web}/**` → Inhalts-Views · `web/src/app/**`, `web/src/store/{vault,tabs,settings}.ts` → Shell · `seed/`, `README.md` → Inhalte.
+Gemeinsame Dateien (`shared/types.ts`, `tokens.css`, `ui.css`, `overlays.tsx`, `commands.ts`, `actions.ts`, `api.ts`, `main.tsx`, `views/index.ts`, `package.json`) ändert nur die Integrationsinstanz — Wünsche in den Abschlussbericht.

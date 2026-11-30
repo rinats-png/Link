@@ -11,6 +11,20 @@ import type {
   TrashItem,
   VaultEntry,
   VaultInfo,
+  AgentAnswer,
+  FlowLogEntry,
+  FlowTemplate,
+  FlowWaitingItem,
+  ProjectFileEntry,
+  RemoteInfo,
+  ReviewComment,
+  Schedule,
+  SearchHit,
+  Skill,
+  TurnChanges,
+  TurnDiff,
+  UsageReport,
+  WorktreeApplyResult,
 } from '@shared/types';
 
 /** Typed client for every REST route in shared/types.ts. Errors throw ApiError. */
@@ -52,12 +66,15 @@ const q = (params: Record<string, string>) => '?' + new URLSearchParams(params).
 /** URL-encodes each segment of a vault path. */
 export const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 
-export type ChatVia = { kind: 'flow' | 'card'; from: string };
+export type ChatVia = NonNullable<import('@shared/types').ChatMessage['via']>;
 export type SendResult = { messageId: string; queued?: false } | { queued: true; messageId?: undefined };
 export interface ChatMetaPatch {
   provider?: ProviderId;
   model?: string;
   permission?: PermissionMode;
+  icon?: string;
+  instructions?: string;
+  effort?: ChatFile['effort'];
 }
 export interface FsListing {
   path: string;
@@ -111,10 +128,54 @@ export const api = {
     },
     stop: (path: string) => request<object>('POST', '/api/chats/stop', { path }),
     setMeta: (path: string, patch: ChatMetaPatch) => request<ChatFile>('PATCH', '/api/chats/meta', { path, ...patch }),
+    answer: (path: string, requestId: string, answer: AgentAnswer) => request<object>('POST', '/api/chats/answer', { path, requestId, answer }),
+    clear: (path: string) => request<ChatFile>('POST', '/api/chats/clear', { path }),
+    broadcast: (paths: string[], text: string) => request<{ sent: string[]; queued: string[] }>('POST', '/api/chats/broadcast', { paths, text }),
+    branch: (path: string, messageId: string) => request<{ path: string }>('POST', '/api/chats/branch', { path, messageId }),
+    removeQueued: (path: string, id: string) => request<object>('POST', '/api/chats/queue/remove', { path, id }),
+    changes: (path: string, messageId?: string) => request<TurnDiff>('GET', '/api/chats/changes' + q(messageId ? { path, messageId } : { path })),
+    undo: (path: string, messageId: string, file?: string) => request<TurnChanges>('POST', '/api/chats/undo', { path, messageId, file }),
+    redo: (path: string, messageId: string) => request<TurnChanges>('POST', '/api/chats/redo', { path, messageId }),
+    review: (path: string, messageId: string, comments: ReviewComment[], note?: string) =>
+      request<{ messageId: string }>('POST', '/api/chats/review', { path, messageId, comments, note }),
+    worktree: (path: string, action: 'create' | 'apply' | 'remove') =>
+      request<ChatFile | WorktreeApplyResult>('POST', '/api/chats/worktree', { path, action }),
   },
   flows: {
     start: (canvas: string, groupId: string, text: string) => request<{ runId: string }>('POST', '/api/flows/start', { canvas, groupId, text }),
     stop: (canvas: string, groupId: string) => request<object>('POST', '/api/flows/stop', { canvas, groupId }),
+    pause: (canvas: string, groupId: string, paused: boolean) => request<object>('POST', '/api/flows/pause', { canvas, groupId, paused }),
+    templates: () => request<FlowTemplate[]>('GET', '/api/flows/templates'),
+    fromTemplate: (canvas: string, templateId: string, x: number, y: number) =>
+      request<{ groupId: string }>('POST', '/api/flows/from-template', { canvas, templateId, x, y }),
+    log: (canvas: string, groupId: string) => request<FlowLogEntry[]>('GET', '/api/flows/log' + q({ canvas, groupId })),
+    waiting: (canvas: string, groupId: string) => request<FlowWaitingItem[]>('GET', '/api/flows/waiting' + q({ canvas, groupId })),
+    decide: (canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback', text?: string) =>
+      request<object>('POST', '/api/flows/decide', { canvas, groupId, itemId, decision, text }),
+  },
+  schedules: {
+    list: () => request<Schedule[]>('GET', '/api/schedules'),
+    create: (schedule: Omit<Schedule, 'id' | 'nextAt'>) => request<Schedule>('POST', '/api/schedules', schedule),
+    remove: (id: string) => request<object>('DELETE', '/api/schedules' + q({ id })),
+  },
+  usage: (days = 30) => request<UsageReport>('GET', '/api/usage' + q({ days: String(days) })),
+  search: (query: string, limit = 40) => request<SearchHit[]>('GET', '/api/search' + q({ q: query, limit: String(limit) })),
+  project: {
+    files: (folder: string, dir = '') => request<ProjectFileEntry[]>('GET', '/api/project/files' + q({ folder, dir })),
+    read: (folder: string, path: string) => request<FileContent>('GET', '/api/project/file' + q({ folder, path })),
+    write: (folder: string, path: string, content: string) => request<{ mtime: number }>('PUT', '/api/project/file', { folder, path, content }),
+    git: (folder: string) => request<{ branch?: string; changed: number } | null>('GET', '/api/project/git' + q({ folder })),
+    open: (folder: string, path?: string, editor?: string) => request<object>('POST', '/api/project/open', { folder, path, editor }),
+  },
+  remote: {
+    get: () => request<RemoteInfo>('GET', '/api/remote'),
+    set: (enabled: boolean) => request<RemoteInfo>('PUT', '/api/remote', { enabled }),
+    pair: (code: string) => request<{ ok: true }>('POST', '/api/remote/pair', { code }),
+  },
+  skills: {
+    list: () => request<Skill[]>('GET', '/api/skills'),
+    save: (skill: Skill) => request<Skill>('PUT', '/api/skills', skill),
+    remove: (name: string) => request<object>('DELETE', '/api/skills' + q({ name })),
   },
   cards: {
     getData: (path: string) => request<{ data: unknown | null }>('GET', '/api/cards/data' + q({ path })),

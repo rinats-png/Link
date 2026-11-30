@@ -108,6 +108,7 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
   app.use('/api', r);
 
   bus.on('vault.moved', ({ from, to }) => projects.onMoved(from, to));
+  bus.on('vault.moved', ({ from, to }) => ctx.hub.broadcast({ type: 'vault.moved', from, to }));
 
   app.get('/vault-raw/*splat', async (req, res) => {
     const splat = (req.params as { splat: string[] }).splat;
