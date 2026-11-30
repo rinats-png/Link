@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ActivityItem, CanvasFile, RunStatus } from '@shared/types';
 import { onRequest, request } from '../views/actions';
+import { revealInCanvas } from '../canvas/api';
 import { useTabs } from '../store/tabs';
 import { useVault } from '../store/vault';
 import { useSettings } from '../store/settings';
@@ -30,10 +31,8 @@ function openCanvasesShowing(path: string): string[] {
 
 function revealOnCanvas(canvas: string, path: string): void {
   useTabs.getState().open(canvas);
-  // The canvas engine is built separately; the request waits there until the canvas view is mounted.
-  void import('../canvas/api')
-    .then((m) => (m as { revealInCanvas?: (c: string, p: string) => void }).revealInCanvas?.(canvas, path))
-    .catch(() => undefined);
+  // Waits inside the canvas engine until the canvas view is mounted and loaded.
+  revealInCanvas(canvas, path);
 }
 
 /** Registers the shell's cross-module request handlers (`reveal`, `open-settings`). */

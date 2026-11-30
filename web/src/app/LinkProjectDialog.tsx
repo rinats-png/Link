@@ -22,6 +22,15 @@ function Inner({ folder }: { folder: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    dialogRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) closeLinkDialog();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const go = useCallback(async (target?: string) => {
     try {
@@ -64,6 +73,8 @@ function Inner({ folder }: { folder: string }) {
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && closeLinkDialog()}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="dialog link-dialog"
         role="dialog"
         aria-modal="true"

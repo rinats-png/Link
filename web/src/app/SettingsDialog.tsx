@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, Bot, Cpu, Info, Palette as PaletteIcon, Route, X } from 'lucide-react';
 import type { ModelRouting, PermissionMode, ProviderInfo, Settings } from '@shared/types';
 import { ACCENTS, resolvedTheme, useSettings } from '../store/settings';
@@ -34,13 +34,29 @@ function Inner({ initial }: { initial: SettingsSection }) {
   const [section, setSection] = useState<SettingsSection>(initial);
   // Another `open-settings` request while open switches the section.
   const requested = useShell((s) => s.settings?.section);
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (requested) setSection(requested);
   }, [requested]);
+  // Take focus so Esc works at once; give it back to the page when closing.
+  useEffect(() => {
+    const back = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) closeSettings();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (back instanceof HTMLElement && document.contains(back)) back.focus({ preventScroll: true });
+    };
+  }, []);
 
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && closeSettings()}>
       <div
+        ref={ref}
+        tabIndex={-1}
         className="dialog wide settings"
         role="dialog"
         aria-modal="true"

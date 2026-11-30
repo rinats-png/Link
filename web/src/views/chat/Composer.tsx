@@ -52,6 +52,9 @@ function loadSkills(): Promise<Skill[]> {
 }
 
 // ── model / rights menus ────────────────────────────────────────────────
+/** Providers list "default" and "auto" themselves; the menu has its own entries for those. */
+const realModels = (p?: ProviderInfo) => (p?.models ?? []).filter((m) => m.id !== 'default' && m.id !== 'auto');
+
 function modelLabel(chat: ChatFile, prov?: ProviderInfo): string {
   if (chat.model === 'auto') return 'Auto';
   const id = chat.model || prov?.defaultModel;
@@ -91,18 +94,19 @@ function modelMenu(path: string, chat: ChatFile, providers: ProviderInfo[]): Men
       hint: prov?.models.find((m) => m.id === prov.defaultModel)?.label ?? prov?.defaultModel,
       onSelect: () => setMeta(path, { model: '' }),
     },
-    ...(prov?.models ?? []).map((m): MenuItem => ({ label: m.label, checked: chat.model === m.id, onSelect: () => setMeta(path, { model: m.id }) })),
+    ...realModels(prov).map((m): MenuItem => ({ label: m.label, checked: chat.model === m.id, onSelect: () => setMeta(path, { model: m.id }) })),
     'sep',
   ];
   if (chat.provider !== 'demo')
     items.push({
       label: 'Aufwand',
       hint: chat.effort ? EFFORT_LABEL[chat.effort] : 'Automatisch',
-      submenu: (Object.keys(EFFORT_LABEL) as (keyof typeof EFFORT_LABEL)[]).map((e) => ({
-        label: EFFORT_LABEL[e],
-        checked: chat.effort === e,
-        onSelect: () => setMeta(path, { effort: e }),
-      })),
+      submenu: [
+        { label: 'Automatisch', checked: !chat.effort, onSelect: () => setMeta(path, { effort: '' as never }) },
+        ...(Object.keys(EFFORT_LABEL) as (keyof typeof EFFORT_LABEL)[]).map(
+          (e): MenuItem => ({ label: EFFORT_LABEL[e], checked: chat.effort === e, onSelect: () => setMeta(path, { effort: e }) }),
+        ),
+      ],
     });
   items.push({ label: 'Rechte', hint: PERMISSION_LABEL[chat.permission], submenu: rightsItems(path, chat) });
   items.push({
@@ -295,7 +299,7 @@ export function Composer({
           if (btn) menuAt(btn, modelMenu(path, fresh, providers));
           return true;
         }
-        const models = providers.find((p) => p.id === fresh.provider)?.models ?? [];
+        const models = realModels(providers.find((p) => p.id === fresh.provider));
         const hit =
           q === 'default' || q === 'standard'
             ? ''

@@ -178,8 +178,7 @@ try {
   await eventually(async () => !(await exists('Ziel/Zweite.md')), 5000, 'deleted via api');
   await page.keyboard.press('Control+k');
   await palette.getByRole('combobox').fill('zweite');
-  await palette.getByRole('option', { name: /Wiederherstellen „Zweite“/ }).waitFor();
-  await page.keyboard.press('Enter');
+  await palette.getByRole('option', { name: /Wiederherstellen „Zweite“/ }).click();
   await eventually(() => exists('Ziel/Zweite.md'), 5000, 'restored from the palette');
   await page.getByRole('tab', { name: /Zweite/ }).waitFor();
 

@@ -78,10 +78,23 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
       aria-label={nodeLabel(node)}
       onFocus={(e) => {
         // Keyboard focus (Tab) selects; a mouse press selects through pressNode.
-        if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible') && !canvas.state.selection.includes(id)) canvas.select([id]);
+        if (e.target !== e.currentTarget || !e.currentTarget.matches(':focus-visible')) return;
+        if (!canvas.state.selection.includes(id)) canvas.select([id]);
+        canvas.controller?.ensureVisible(id);
       }}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || e.key !== 'Enter') return;
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+          e.preventDefault();
+          board.nodeMenu(e.currentTarget.getBoundingClientRect(), id);
+          return;
+        }
+        if (e.key === 'F2' && file) {
+          e.preventDefault();
+          canvas.store.setState({ renaming: id });
+          return;
+        }
+        if (e.key !== 'Enter') return;
         e.preventDefault();
         if (file) board.openFile(file);
         else (e.currentTarget.querySelector('textarea') as HTMLTextAreaElement | null)?.focus();
@@ -122,14 +135,14 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
         {kind === 'chat' && <span className="dot" data-status={status} aria-label={STATUS_LABEL[status]} />}
         <span className="cn-spacer" />
         {node.type === 'link' && (
-          <button className="icon-btn sm" aria-label="Im Browser öffnen" title="Im Browser öffnen" onClick={() => window.open(normalizeUrl(node.url), '_blank', 'noopener')}>
+          <button tabIndex={-1} className="icon-btn sm" aria-label="Im Browser öffnen" title="Im Browser öffnen" onClick={() => window.open(normalizeUrl(node.url), '_blank', 'noopener')}>
             <ExternalLink size={14} strokeWidth={1.75} />
           </button>
         )}
-        <button className="icon-btn sm cn-hover" aria-label="Mehr" title="Mehr" onClick={(e) => board.nodeMenu(e.currentTarget.getBoundingClientRect(), id)}>
+        <button tabIndex={-1} className="icon-btn sm cn-hover" aria-label="Mehr" title="Mehr" onClick={(e) => board.nodeMenu(e.currentTarget.getBoundingClientRect(), id)}>
           <Ellipsis size={14} strokeWidth={1.75} />
         </button>
-        <button className="icon-btn sm cn-hover" aria-label="Vom Canvas nehmen" title="Vom Canvas nehmen" onClick={() => removeFromCanvas(canvas, [id])}>
+        <button tabIndex={-1} className="icon-btn sm cn-hover" aria-label="Vom Canvas nehmen" title="Vom Canvas nehmen" onClick={() => removeFromCanvas(canvas, [id])}>
           <X size={14} strokeWidth={1.75} />
         </button>
       </header>
@@ -235,7 +248,7 @@ export const GroupView = memo(function GroupView({ id }: { id: string }) {
           </span>
         )}
         {node.flow ? <FlowBarSlot group={node} /> : null}
-        <button className="icon-btn sm cg-more" aria-label="Rahmen-Menü" title="Mehr" onClick={(e) => board.nodeMenu(e.currentTarget.getBoundingClientRect(), id)}>
+        <button tabIndex={-1} className="icon-btn sm cg-more" aria-label="Rahmen-Menü" title="Mehr" onClick={(e) => board.nodeMenu(e.currentTarget.getBoundingClientRect(), id)}>
           <Ellipsis size={14} strokeWidth={1.75} />
         </button>
       </div>

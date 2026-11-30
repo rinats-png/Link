@@ -48,7 +48,8 @@ let installed = false;
 export function installShortcuts(): void {
   if (installed) return;
   installed = true;
-  window.addEventListener('keydown', onKeyDown);
+  // Capture phase: views may stop propagation of key events inside their own area.
+  window.addEventListener('keydown', onKeyDown, true);
 }
 
 const hasTab = () => {

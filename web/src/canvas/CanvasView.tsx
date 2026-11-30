@@ -102,6 +102,8 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const canvas = useMemo(() => getCanvasStore(path), [path]);
   const rootRef = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  const pointerId = useRef(0);
+  const startClient = useRef({ x: 0, y: 0 });
   const lastPointer = useRef<{ clientX: number; clientY: number; altKey: boolean } | null>(null);
   const space = useRef(false);
   const raf = useRef(0);
@@ -225,6 +227,16 @@ function Board({ path, active }: { path: string; active: boolean }) {
       fitAll,
       reveal,
       openSearch: () => setSearch(true),
+      ensureVisible: (id) => {
+        const r = canvas.rectOf(id);
+        if (!r) return;
+        const v = curView();
+        const { width, height } = canvas.state.size;
+        const sx = r.x * v.zoom + v.x;
+        const sy = r.y * v.zoom + v.y;
+        if (sx >= 0 && sy >= 0 && sx + r.width * v.zoom <= width && sy + r.height * v.zoom <= height) return;
+        commitView({ ...v, x: width / 2 - (r.x + r.width / 2) * v.zoom, y: height / 2 - (r.y + r.height / 2) * v.zoom });
+      },
       focusRoot: () => rootRef.current?.focus({ preventScroll: true }),
     };
     api.flows
@@ -297,7 +309,10 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const begin = (e: RPointerEvent<Element>, g: Gesture) => {
     gesture.current = g;
     lastPointer.current = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey };
-    rootRef.current?.setPointerCapture(e.pointerId);
+    pointerId.current = e.pointerId;
+    startClient.current = { x: e.clientX, y: e.clientY };
+    // A press on an element captures only once it turns into a drag: capturing retargets click/dblclick to the root.
+    if (g.kind !== 'move') rootRef.current?.setPointerCapture(e.pointerId);
     if (g.kind !== 'pan' && g.kind !== 'marquee') autoScroll();
   };
 
@@ -314,10 +329,12 @@ function Board({ path, active }: { path: string; active: boolean }) {
       const speed = 14;
       let dx = 0,
         dy = 0;
-      if (p.clientX < r.left + edge) dx = speed;
-      else if (p.clientX > r.right - edge) dx = -speed;
-      if (p.clientY < r.top + edge) dy = speed;
-      else if (p.clientY > r.bottom - edge) dy = -speed;
+      // Only when the pointer went toward that edge (a drag that starts near an edge does not scroll at once).
+      const s0 = startClient.current;
+      if (p.clientX < r.left + edge && p.clientX < s0.x - 8) dx = speed;
+      else if (p.clientX > r.right - edge && p.clientX > s0.x + 8) dx = -speed;
+      if (p.clientY < r.top + edge && p.clientY < s0.y - 8) dy = speed;
+      else if (p.clientY > r.bottom - edge && p.clientY > s0.y + 8) dy = -speed;
       if ((dx || dy) && (g.kind !== 'move' || g.moved)) {
         const v = curView();
         commitView({ ...v, x: v.x + dx, y: v.y + dy });
@@ -351,6 +368,9 @@ function Board({ path, active }: { path: string; active: boolean }) {
       if (!g.moved) {
         if (Math.hypot((e.clientX - g.s0.x), (e.clientY - g.s0.y)) < 4) return;
         g.moved = true;
+        try {
+          rootRef.current?.setPointerCapture(pointerId.current);
+        } catch {}
         canvas.store.setState({ busy: true });
       }
       let guides: import('./geometry').Guide[] = [];
@@ -891,6 +911,11 @@ function Board({ path, active }: { path: string; active: boolean }) {
         onPointerCancel={() => end(null, true)}
         onLostPointerCapture={() => gesture.current && end(lastPointer.current)}
         onKeyDown={onKeyDown}
+        onScroll={(e) => {
+          // Focusing something near the edge must not scroll the viewport itself; the view pans instead.
+          e.currentTarget.scrollLeft = 0;
+          e.currentTarget.scrollTop = 0;
+        }}
         onContextMenu={onContextMenu}
         onDoubleClick={onDoubleClick}
         onCopy={onCopy}

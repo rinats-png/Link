@@ -67,6 +67,8 @@ export interface CanvasController {
   fitAll(): void;
   reveal(target: string): boolean;
   openSearch(): void;
+  /** Pans (keeping the zoom) so the element is on screen. */
+  ensureVisible(id: string): void;
   focusRoot(): void;
 }
 

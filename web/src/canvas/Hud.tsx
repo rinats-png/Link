@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import {
   AArrowDown,
@@ -62,9 +62,15 @@ export function SelectionToolbar() {
   const size = useStore(canvas.store, (s) => s.size);
   const [broadcast, setBroadcast] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [barW, setBarW] = useState(0);
+  useLayoutEffect(() => {
+    const w = barRef.current?.offsetWidth ?? 0;
+    if (w !== barW) setBarW(w);
+  });
   useEffect(() => setBroadcast(null), [selection]);
   useEffect(() => {
-    if (broadcast !== null) inputRef.current?.focus();
+    if (broadcast !== null) inputRef.current?.focus({ preventScroll: true });
   }, [broadcast !== null]);
 
   const nodes = selection.map((id) => index[id]).filter((n): n is CanvasNode => !!n);
@@ -103,7 +109,8 @@ export function SelectionToolbar() {
   return (
     <div
       className={`canvas-toolbar toolbar${below ? ' below' : ''}`}
-      style={{ left: Math.max(8, Math.min(size.width - 8, sx)), top: sy }}
+      ref={barRef}
+      style={{ left: Math.max(barW / 2 + 8, Math.min(size.width - barW / 2 - 8, sx)), top: sy }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       role="toolbar"
