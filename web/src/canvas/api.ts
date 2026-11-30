@@ -52,6 +52,23 @@ export function registerEdgeMenu(fn: EdgeMenuProvider): () => void {
 }
 export const getEdgeMenuItems = (ctx: EdgeMenuContext) => edgeMenus.flatMap((fn) => fn(ctx));
 
+// ───────────── frame menu ─────────────
+
+export interface GroupMenuContext {
+  canvas: string;
+  group: CanvasGroupNode;
+  update(patch: Partial<CanvasGroupNode>): void;
+}
+type GroupMenuProvider = (ctx: GroupMenuContext) => MenuItem[];
+const groupMenus: GroupMenuProvider[] = [];
+
+/** Adds entries at the top of a frame's menu (right-click on its name bar or its "⋯"). */
+export function registerGroupMenu(fn: GroupMenuProvider): () => void {
+  groupMenus.push(fn);
+  return () => void groupMenus.splice(groupMenus.indexOf(fn), 1);
+}
+export const getGroupMenuItems = (ctx: GroupMenuContext) => groupMenus.flatMap((fn) => fn(ctx));
+
 // ───────────── group bar ─────────────
 
 export interface GroupBarProps {

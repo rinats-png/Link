@@ -180,7 +180,11 @@ export function SidebarTree({ query }: { query: string }) {
 
   const focusRow = useCallback((p: string) => {
     useTreeSel.setState({ focus: p });
-    requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(p)}"]`)?.focus({ preventScroll: false }));
+    const find = () => treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(p)}"]`);
+    // Right away when the row exists (fast key repeat), else once it has been rendered.
+    const el = find();
+    if (el) el.focus();
+    else requestAnimationFrame(() => find()?.focus());
   }, []);
 
   // Follow the active tab.

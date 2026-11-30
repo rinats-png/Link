@@ -66,12 +66,13 @@ import {
   removeFromCanvas,
   withMembers,
 } from './ops';
-import { getEdgeMenuItems, takePendingReveal } from './api';
+import { getEdgeMenuItems, getGroupMenuItems, takePendingReveal } from './api';
 import { CanvasCard, GroupView, NodeView } from './NodeView';
 import { EdgeLabels, EdgeLayer } from './EdgeLayer';
 import { MapHud, SearchBox, SelectionToolbar, colorItems } from './Hud';
 import { isCanvasOnly, setActiveCanvas, setCanvasOnly } from './commands';
 import './canvas.css';
+import './flow';
 
 const TESSERA_PATH = 'application/x-tessera-path';
 const MIN_W = 160;
@@ -829,7 +830,7 @@ function Board({ path, active }: { path: string; active: boolean }) {
     const at = toWorld(e);
     const st = canvas.state;
     const flowItems: MenuItem[] = [
-      { label: 'Leerer Flow', icon: icon(Workflow), onSelect: () => addFrame(canvas, { x: at.x, y: at.y, width: 760, height: 460 }, 'Flow', { flow: {} }) },
+      { label: 'Leerer Flow', icon: icon(Workflow), onSelect: () => addFrame(canvas, { x: at.x, y: at.y, width: 760, height: 460 }, 'Flow', { flow: { freshRuns: true } }) },
     ];
     if (templates?.length) {
       flowItems.push('sep', { label: 'Vorlagen', kind: 'label' });
@@ -973,7 +974,9 @@ function nodeMenuItems(canvas: CanvasStore, id: string, board: BoardApi): MenuIt
   if (!n) return [];
   const ids = canvas.state.selection.includes(id) ? canvas.state.selection : [id];
   if (n.type === 'group') {
+    const extra = getGroupMenuItems({ canvas: canvas.path, group: n, update: (patch) => canvas.updateNode(id, patch as Partial<CanvasNode>) });
     return [
+      ...(extra.length ? ([...extra, 'sep'] as MenuItem[]) : []),
       { label: 'An Inhalt anpassen', icon: icon(Scan), onSelect: () => fitFrame(canvas, id) },
       { label: 'Farbe', icon: icon(Frame), submenu: colorItems(canvas, [id]) },
       { label: 'Umbenennen', icon: icon(Pencil), onSelect: () => canvas.store.setState({ renaming: id }) },

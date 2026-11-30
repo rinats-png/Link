@@ -1,0 +1,364 @@
+/* Flow UI: name bar, start field, waiting popover, log panel, dialogs. Tokens only (docs/DESIGN.md). */
+
+/* The bar shows its own state dot; the frame's generic flow dot would double it. */
+.canvas-group.is-flow .cg-name::before {
+  display: none;
+}
+
+.flow-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-left: var(--s1);
+}
+.flow-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 var(--s2) 0 6px;
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: default;
+}
+.flow-state[data-state='working'] {
+  color: var(--text-2);
+}
+.flow-state.needs-you {
+  color: var(--accent);
+  cursor: pointer;
+}
+.flow-state.needs-you:hover,
+.flow-state.needs-you[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+.flow-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+.canvas-group-bar:hover .flow-actions,
+.canvas-group-bar:focus-within .flow-actions,
+.canvas-group.is-selected .flow-actions,
+.flow-bar.is-open .flow-actions {
+  display: inline-flex;
+}
+.flow-actions .icon-btn[aria-pressed='true'] {
+  color: var(--accent-2);
+}
+.icon-btn.flow-start {
+  color: var(--accent);
+}
+.icon-btn.flow-start:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ── floating: start field, waiting popover ── */
+.flow-pop {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: 380px;
+  padding: var(--s3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: var(--fs-md);
+  animation: flow-pop-in var(--t-fast) var(--ease);
+}
+@keyframes flow-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.flow-pop .grow {
+  flex: 1;
+}
+.flow-pop-title {
+  display: block;
+  margin-bottom: var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.flow-startfield textarea {
+  min-height: 64px;
+  resize: none;
+}
+.flow-startrow,
+.flow-conflict {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
+}
+.flow-switch-label {
+  color: var(--text-2);
+}
+.flow-goes {
+  overflow: hidden;
+  max-width: 50%;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-conflict {
+  flex-wrap: wrap;
+  color: var(--text-2);
+}
+
+.flow-waiting {
+  width: 420px;
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: var(--s2);
+}
+.flow-waiting .flow-pop-title {
+  padding: var(--s1) var(--s2) 0;
+}
+.fw-list {
+  display: grid;
+  gap: var(--s1);
+  padding: 0;
+  list-style: none;
+}
+.fw-item {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+}
+.fw-item + .fw-item {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.fw-text {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  color: var(--text);
+  line-height: 1.4;
+}
+.fw-text:hover span:last-child {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.fw-kind {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.fw-item[data-kind='failed'] .fw-kind {
+  color: var(--danger);
+}
+.fw-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.fw-preview.is-open {
+  display: block;
+  max-height: 280px;
+  overflow: auto;
+}
+.fw-actions,
+.fw-sendback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.fw-sendback {
+  align-items: flex-end;
+  flex-wrap: nowrap;
+}
+.fw-sendback textarea {
+  min-height: 52px;
+  resize: none;
+}
+
+/* ── log panel ── */
+.flow-log {
+  position: fixed;
+  z-index: var(--z-dock);
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 90vw);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  animation: flow-log-in var(--t-med) var(--ease);
+}
+@keyframes flow-log-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.flow-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s3) var(--s3) var(--s3) var(--s4);
+}
+.flow-log-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.flow-log-sub {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.flow-log-body {
+  flex: 1;
+  overflow: auto;
+  padding: 0 var(--s2) var(--s4);
+}
+.flow-run + .flow-run {
+  margin-top: var(--s3);
+}
+.flow-run-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  padding: var(--s2);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.flow-log-row {
+  display: grid;
+  grid-template-columns: auto 6px 1fr auto;
+  align-items: baseline;
+  gap: var(--s2);
+  padding: 5px var(--s2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.flow-log-row:hover {
+  background: var(--surface-2);
+}
+.flow-log-time,
+.flow-log-cost {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.flow-log-mark {
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.flow-log-row[data-kind='hop'] .flow-log-mark,
+.flow-log-row[data-kind='start'] .flow-log-mark {
+  background: var(--accent-2);
+}
+.flow-log-row[data-kind='held'] .flow-log-mark,
+.flow-log-row[data-kind='limit'] .flow-log-mark {
+  background: var(--accent);
+}
+.flow-log-row[data-kind='failed'] .flow-log-mark {
+  background: var(--danger);
+}
+.flow-log-row[data-kind='done'] .flow-log-mark {
+  background: var(--ok);
+}
+.flow-log-text {
+  color: var(--text);
+}
+
+/* ── dialogs ── */
+.flow-dialog-body {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s3);
+}
+.flow-dialog .dialog-actions {
+  align-items: center;
+}
+.flow-dialog-hint {
+  margin-right: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.flow-dialog .input {
+  margin-top: 0;
+}
+textarea.input.flow-brief {
+  min-height: 200px;
+}
+.flow-dialog-empty {
+  color: var(--text-3);
+}
+.flow-roles {
+  display: grid;
+  gap: var(--s3);
+  max-height: 55vh;
+  overflow: auto;
+}
+.flow-role {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: var(--s3);
+  align-items: start;
+}
+.flow-role-name {
+  padding-top: 7px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-role textarea {
+  min-height: 52px;
+}
+.flow-every {
+  justify-self: start;
+}
+.flow-when {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+.flow-when select {
+  width: 160px;
+}
+.flow-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.flow-inline input {
+  width: 110px;
+}
+.flow-budget {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3);
+}
+.flow-label {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}

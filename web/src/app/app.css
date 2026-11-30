@@ -332,7 +332,7 @@
 }
 .foot-list {
   min-height: 0;
-  max-height: 232px;
+  max-height: 176px;
   overflow: auto;
   padding: 2px 0 var(--s1);
 }
@@ -913,12 +913,15 @@
 .dialog.settings {
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
-  height: min(580px, 82vh);
+  height: min(640px, 86vh);
   padding: 0;
   overflow: hidden;
 }
 .settings .input {
   margin-top: 0;
+}
+.settings .segmented {
+  justify-self: start;
 }
 .settings-nav {
   display: flex;
@@ -959,7 +962,7 @@
   position: relative;
   display: grid;
   align-content: start;
-  gap: var(--s5);
+  gap: var(--s4);
   min-height: 0;
   padding: var(--s5) var(--s6) var(--s6);
   overflow: auto;
@@ -1073,13 +1076,13 @@
 
 .choices {
   display: grid;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 .choice {
   display: flex;
   align-items: flex-start;
   gap: var(--s3);
-  padding: var(--s3);
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   text-align: left;

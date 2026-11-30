@@ -1,0 +1,1049 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { nanoid } from 'nanoid';
+import type { CanvasEdge, ChatFile, FlowLogEntry, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
+import { RESTART_ERROR } from '../agents/runtime';
+import { cardDataFile } from '../cards';
+import type { ServerContext } from '../context';
+import { HttpError } from '../errors';
+import { exists, readJson, writeJson } from '../vault/fsutil';
+import { remapPath } from '../vault/refs';
+import {
+  DEFAULT_MAX_HOPS,
+  DEFAULT_TRIES,
+  START_TEXT,
+  edgeMode,
+  flowFromCanvas,
+  flowsOfCanvas,
+  hiddenContextFor,
+  nextDue,
+  outgoing,
+  parseCanvas,
+  prevDue,
+  scheduleKey,
+  splitDone,
+  startNodes,
+  verdictOf,
+  type Flow,
+  type Member,
+} from './model';
+
+export type RunState = 'running' | 'waiting' | 'paused' | 'done' | 'stopped';
+
+const LOG_MAX = 1000;
+const LOG_PAGE = 200;
+const ASK_MAX = 100;
+const INBOX_MAX = 50;
+const RUNS_MAX = 20;
+const PREVIEW_MAX = 600;
+const MISSED_GRACE_MS = 2 * 60_000;
+const NEAR_NEXT_MS = 10 * 60_000;
+const START_FROM = 'Start';
+const USER_FROM = 'Rückmeldung';
+
+/** A turn the engine asked a chat for. `msgId` once the runtime started it, `queueId` while it waits in chat.queue. */
+interface TurnRec {
+  id: string;
+  runId: string;
+  nodeId: string;
+  path: string;
+  text: string;
+  from: string;
+  fresh?: boolean;
+  /** The answer goes only along this edge (send back from an ask-first edge). */
+  onlyEdge?: string;
+  msgId?: string;
+  queueId?: string;
+  at: number;
+}
+
+interface RunRec {
+  id: string;
+  startedAt: number;
+  state: RunState;
+  hops: number;
+  hopLimit?: number;
+  cost: number;
+  costLimit?: number;
+  /** Uses of edges that lead back to a chat that already worked in this run. */
+  edgeUses: Record<string, number>;
+  edgeLimit: Record<string, number>;
+  /** Node ids of chats that worked (or were asked to work) in this run. */
+  worked: string[];
+  /** wait-all: target node → edge id → delivered answer. */
+  buckets: Record<string, Record<string, { from: string; text: string }>>;
+  /** A chat ended the run with [flow done]: answers still land on notes/cards, never on chats. */
+  ended?: boolean;
+  stopped?: boolean;
+}
+
+type Payload =
+  /** ask-first, limit: deliver `text` along `edgeIds` to `targetId`. */
+  | { t: 'deliver'; edgeIds: string[]; targetId: string; from: string; text: string; limit?: 'tries' | 'hops' | 'cost' }
+  /** no-route: route the answer of `nodeId` as one of its words. */
+  | { t: 'route'; nodeId: string; text: string }
+  /** failed: send the same input again. */
+  | { t: 'resend'; nodeId: string; path: string; text: string; from: string; onlyEdge?: string }
+  /** incomplete: wait-all bucket of `targetId`. */
+  | { t: 'bucket'; targetId: string };
+
+export type WaitingItem = FlowWaitingItem & { runId: string; options?: string[] };
+interface Waiting {
+  item: WaitingItem;
+  p: Payload;
+}
+
+/** Answers that wait for one of several chats to become free (one-free edges and line-per-task starts). */
+interface FreeItem {
+  id: string;
+  runId: string;
+  sourceId: string;
+  targets: { nodeId: string; edgeId?: string }[];
+  text: string;
+  from: string;
+  start?: boolean;
+  at: number;
+}
+
+/** Answers that came in while the flow was paused. */
+interface HeldItem {
+  runId: string;
+  nodeId: string;
+  text: string;
+  onlyEdge?: string;
+}
+
+interface FlowState {
+  version: 1;
+  canvas: string;
+  groupId: string;
+  paused: boolean;
+  currentRunId?: string;
+  runs: RunRec[];
+  turns: TurnRec[];
+  waiting: Waiting[];
+  free: FreeItem[];
+  held: HeldItem[];
+  log: FlowLogEntry[];
+  schedule?: { key: string; lastCheck: number };
+}
+
+/** Cost of one answer; the first log line written for that answer carries it. */
+type CostNote = { v?: number };
+
+export const flowKey = (canvas: string, groupId: string) => createHash('sha1').update(`${canvas}\n${groupId}`).digest('hex').slice(0, 24);
+const isOpen = (s?: RunStatus) => s === 'working' || s === 'waiting';
+const cut = (s: string, n = PREVIEW_MAX) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const pad = (n: number) => String(n).padStart(2, '0');
+const stamp = (t: number) => {
+  const d = new Date(t);
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/**
+ * Passes answers along the arrows of flow frames. The canvas file is read fresh for every step;
+ * run state (runs, waiting items, log) lives in `.tessera/flows/<key>.json`.
+ * Every mutation runs in one serialized chain, so events never interleave.
+ */
+export class FlowEngine {
+  /** Clock for schedules (tests replace it). */
+  now: () => number = () => Date.now();
+  readonly ready: Promise<void>;
+  private states = new Map<string, FlowState>();
+  private dirty = new Set<string>();
+  private published = new Map<string, string>();
+  private ignored = new Set<string>();
+  private chain: Promise<unknown> = Promise.resolve();
+  private dir: string;
+  private timer?: NodeJS.Timeout;
+
+  constructor(private ctx: ServerContext) {
+    this.dir = path.join(ctx.config.appDir, 'flows');
+    ctx.bus.on('chat.started', (e) => this.exclusive(() => this.matchQueued(e.path, e.messageId)));
+    ctx.bus.on('chat.finished', (e) => this.exclusive(() => this.onFinished(e)));
+    ctx.bus.on('vault.moved', ({ from, to }) => this.exclusive(async () => this.onMoved(from, to)));
+    this.ready = this.exclusive(() => this.boot());
+    this.ready.then(() => this.tick()).catch((err) => console.error('[flows] boot failed:', err));
+    this.timer = setInterval(() => void this.tick(), 60_000);
+    this.timer.unref();
+  }
+
+  // ───────────── plumbing ─────────────
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(async () => {
+      try {
+        return await fn();
+      } finally {
+        await this.flush().catch((err) => console.error('[flows] saving failed:', err));
+      }
+    });
+    this.chain = next.catch((err) => {
+      if (!(err instanceof HttpError)) console.error('[flows]', err);
+    });
+    return next;
+  }
+
+  private file(key: string) {
+    return path.join(this.dir, key + '.json');
+  }
+
+  private state(canvas: string, groupId: string): FlowState {
+    const key = flowKey(canvas, groupId);
+    let st = this.states.get(key);
+    if (!st) {
+      st = { version: 1, canvas, groupId, paused: false, runs: [], turns: [], waiting: [], free: [], held: [], log: [] };
+      this.states.set(key, st);
+    }
+    return st;
+  }
+
+  private touch(st: FlowState) {
+    this.dirty.add(flowKey(st.canvas, st.groupId));
+  }
+
+  private async flush(): Promise<void> {
+    for (const key of [...this.dirty]) {
+      this.dirty.delete(key);
+      const st = this.states.get(key);
+      if (!st) continue;
+      await this.settle(st);
+      this.dirty.delete(key);
+      st.runs = st.runs.slice(-RUNS_MAX);
+      await writeJson(this.file(key), st);
+      const items = this.items(st);
+      const sig = JSON.stringify(items);
+      if (this.published.get(key) !== sig) {
+        this.published.set(key, sig);
+        this.ctx.hub.broadcast({ type: 'flow.waiting', canvas: st.canvas, groupId: st.groupId, items });
+      }
+    }
+  }
+
+  private items(st: FlowState): WaitingItem[] {
+    return st.waiting.map((w) => w.item);
+  }
+
+  private run(st: FlowState, runId: string): RunRec | undefined {
+    return st.runs.find((r) => r.id === runId);
+  }
+
+  private current(st: FlowState): RunRec | undefined {
+    return st.currentRunId ? this.run(st, st.currentRunId) : undefined;
+  }
+
+  private active(st: FlowState, runId: string): boolean {
+    return st.turns.some((t) => t.runId === runId) || st.free.some((f) => f.runId === runId) || st.held.some((h) => h.runId === runId);
+  }
+
+  private log(st: FlowState, runId: string, kind: FlowLogEntry['kind'], text: string, extra: { from?: string; to?: string; cost?: CostNote } = {}) {
+    const entry: FlowLogEntry = { at: Date.now(), runId, kind, text };
+    if (extra.from) entry.from = extra.from;
+    if (extra.to) entry.to = extra.to;
+    if (extra.cost?.v !== undefined) {
+      entry.costUsd = Math.round(extra.cost.v * 1e6) / 1e6;
+      extra.cost.v = undefined;
+    }
+    st.log.push(entry);
+    if (st.log.length > LOG_MAX) st.log.splice(0, st.log.length - LOG_MAX);
+    this.touch(st);
+  }
+
+  private addWaiting(st: FlowState, runId: string, item: Omit<WaitingItem, 'id' | 'at' | 'runId'>, p: Payload) {
+    st.waiting.push({ item: { id: nanoid(10), at: Date.now(), runId, ...item }, p });
+    this.touch(st);
+  }
+
+  /** Recomputes the run state; creates `incomplete` items once a run has come to rest. */
+  private async settle(st: FlowState): Promise<void> {
+    const run = this.current(st);
+    if (!run) return;
+    let next: RunState;
+    if (run.stopped) next = 'stopped';
+    else if (st.paused) next = 'paused';
+    else if (this.active(st, run.id)) next = 'running';
+    else {
+      await this.markIncomplete(st, run);
+      next = st.waiting.length ? 'waiting' : 'done';
+    }
+    if (next === run.state) return;
+    run.state = next;
+    if (next === 'done') this.log(st, run.id, 'done', 'Lauf abgeschlossen');
+    this.touch(st);
+    this.ctx.hub.broadcast({ type: 'flow.state', canvas: st.canvas, groupId: st.groupId, runId: run.id, state: next });
+  }
+
+  private async markIncomplete(st: FlowState, run: RunRec): Promise<void> {
+    const targets = Object.keys(run.buckets).filter((k) => Object.keys(run.buckets[k]).length);
+    if (!targets.length) return;
+    const flow = await this.readFlow(st.canvas, st.groupId);
+    if (!flow) return;
+    for (const targetId of targets) {
+      if (st.waiting.some((w) => w.item.kind === 'incomplete' && w.item.runId === run.id && w.item.nodeId === targetId)) continue;
+      const target = flow.members.get(targetId);
+      const need = (await this.requiredWaitAll(flow, targetId)).length;
+      const have = Object.keys(run.buckets[targetId]).length;
+      this.addWaiting(st, run.id, { kind: 'incomplete', text: `${target?.name ?? 'Ziel'} hat ${have} von ${need}`, nodeId: targetId }, { t: 'bucket', targetId });
+    }
+  }
+
+  private async readFlow(canvas: string, groupId: string): Promise<Flow | null> {
+    try {
+      return flowFromCanvas(canvas, parseCanvas((await this.ctx.vault.readFile(canvas)).content), groupId);
+    } catch {
+      return null;
+    }
+  }
+
+  private async fileExists(p?: string): Promise<boolean> {
+    if (!p) return false;
+    try {
+      return await exists(await this.ctx.vault.abs(p));
+    } catch {
+      return false;
+    }
+  }
+
+  private engineBusy(p: string): boolean {
+    for (const st of this.states.values()) if (st.turns.some((t) => t.path === p)) return true;
+    return false;
+  }
+
+  private isFree(p: string): boolean {
+    return !this.ctx.chats.isBusy(p) && !this.engineBusy(p);
+  }
+
+  // ───────────── boot / recovery ─────────────
+
+  private async boot(): Promise<void> {
+    for (const name of await fs.readdir(this.dir).catch(() => [] as string[])) {
+      if (!name.endsWith('.json')) continue;
+      const st = await readJson<FlowState | null>(path.join(this.dir, name), null);
+      if (!st || st.version !== 1 || typeof st.canvas !== 'string') continue;
+      for (const k of ['runs', 'turns', 'waiting', 'free', 'held', 'log'] as const) if (!Array.isArray(st[k])) (st as any)[k] = [];
+      this.states.set(flowKey(st.canvas, st.groupId), st);
+      this.published.set(flowKey(st.canvas, st.groupId), JSON.stringify(this.items(st)));
+    }
+    for (const st of this.states.values()) {
+      for (const turn of [...st.turns]) await this.recoverTurn(st, turn);
+      if (st.free.length) this.touch(st);
+    }
+    await this.drain();
+  }
+
+  /** After a restart: route answers that finished unseen, offer cut-off turns again, resend what was still queued. */
+  private async recoverTurn(st: FlowState, turn: TurnRec): Promise<void> {
+    const drop = () => {
+      st.turns = st.turns.filter((t) => t !== turn);
+      this.touch(st);
+    };
+    const run = this.run(st, turn.runId);
+    if (!run || run.stopped) return drop();
+    const chat = await this.ctx.chats.read(turn.path).catch(() => null);
+    if (!chat) {
+      drop();
+      this.log(st, run.id, 'skipped', `${this.nameOf(turn.path)} fehlt – Schritt übersprungen`, { to: this.nameOf(turn.path) });
+      return;
+    }
+    if (turn.msgId) {
+      const m = chat.messages.find((x) => x.id === turn.msgId);
+      if (m && isOpen(m.status) && this.ctx.chats.isBusy(turn.path)) return;
+      drop();
+      if (m?.status === 'done' && m.text.trim()) return this.finishTurn(st, turn, 'done', m.text, m.usage);
+      return this.failTurn(st, turn, m?.status ?? 'stopped', m?.error ?? RESTART_ERROR);
+    }
+    if (turn.queueId && chat.queue?.some((q) => q.id === turn.queueId)) {
+      // The runtime's queue options did not survive the restart: take the item back and send it again.
+      await this.ctx.chats.update(turn.path, (c) => {
+        c.queue = (c.queue ?? []).filter((q) => q.id !== turn.queueId);
+      });
+      drop();
+      const flow = await this.readFlow(st.canvas, st.groupId);
+      const target = flow?.members.get(turn.nodeId);
+      if (flow && target) {
+        if (!turn.fresh) run.worked = run.worked.filter((n) => n !== target.id).concat(target.id);
+        else run.worked = run.worked.filter((n) => n !== target.id);
+        await this.sendToChat(st, flow, run, target, turn.text, turn.from, turn.onlyEdge);
+      }
+      return;
+    }
+    drop();
+    await this.failTurn(st, turn, 'stopped', RESTART_ERROR);
+  }
+
+  // ───────────── chat events ─────────────
+
+  /** A queued flow message started: learn its assistant message id. */
+  private async matchQueued(p: string, msgId: string): Promise<void> {
+    const cands: TurnRec[] = [];
+    for (const st of this.states.values()) for (const t of st.turns) if (t.path === p && t.queueId && !t.msgId) cands.push(t);
+    if (!cands.length) return;
+    const chat = await this.ctx.chats.read(p).catch(() => null);
+    if (!chat) return;
+    const idx = chat.messages.findIndex((m) => m.id === msgId);
+    const user = idx > 0 ? chat.messages[idx - 1] : undefined;
+    if (!user || user.role !== 'user' || user.via?.kind !== 'flow') return;
+    const queued = new Set((chat.queue ?? []).map((q) => q.id));
+    const gone = cands.filter((t) => !queued.has(t.queueId!));
+    const hit = gone.find((t) => t.text === user.text) ?? gone[0];
+    if (!hit) return;
+    hit.msgId = msgId;
+    delete hit.queueId;
+    for (const st of this.states.values()) if (st.turns.includes(hit)) this.touch(st);
+  }
+
+  private findTurn(msgId: string): { st: FlowState; turn: TurnRec } | null {
+    for (const st of this.states.values()) {
+      const turn = st.turns.find((t) => t.msgId === msgId);
+      if (turn) return { st, turn };
+    }
+    return null;
+  }
+
+  private async onFinished(e: { path: string; messageId: string; status: RunStatus; text: string; usage?: TurnUsage }): Promise<void> {
+    if (this.ignored.delete(e.messageId)) return void (await this.drain());
+    let hit = this.findTurn(e.messageId);
+    if (!hit) {
+      await this.matchQueued(e.path, e.messageId);
+      hit = this.findTurn(e.messageId);
+    }
+    if (hit) {
+      hit.st.turns = hit.st.turns.filter((t) => t !== hit!.turn);
+      this.touch(hit.st);
+      if (e.status === 'done' && e.text.trim()) await this.finishTurn(hit.st, hit.turn, 'done', e.text, e.usage);
+      else {
+        const chat = await this.ctx.chats.read(e.path).catch(() => null);
+        const error = chat?.messages.find((m) => m.id === e.messageId)?.error;
+        await this.failTurn(hit.st, hit.turn, e.status, error);
+      }
+    } else if (e.status === 'done' && e.text.trim()) {
+      await this.onForeignAnswer(e.path, e.text, e.usage);
+    }
+    await this.drain();
+  }
+
+  private async finishTurn(st: FlowState, turn: TurnRec, _status: 'done', text: string, usage?: TurnUsage): Promise<void> {
+    const run = this.run(st, turn.runId);
+    if (!run || run.stopped) return;
+    const cost: CostNote = { v: usage?.costUsd };
+    if (usage?.costUsd) run.cost += usage.costUsd;
+    await this.answer(st, run, turn.nodeId, text, { cost, onlyEdge: turn.onlyEdge });
+  }
+
+  private async failTurn(st: FlowState, turn: TurnRec, status: RunStatus, error?: string): Promise<void> {
+    const run = this.run(st, turn.runId);
+    if (!run || run.stopped) return;
+    const name = this.nameOf(turn.path);
+    if (!(await this.fileExists(turn.path))) {
+      this.log(st, run.id, 'skipped', `${name} fehlt – Schritt übersprungen`, { to: name });
+      return;
+    }
+    const reason =
+      error === RESTART_ERROR
+        ? 'beim Neustart unterbrochen'
+        : status === 'stopped'
+          ? 'gestoppt'
+          : status === 'error'
+            ? `Fehler – ${cut((error ?? 'unbekannt').split('\n')[0], 160)}`
+            : 'keine Antwort';
+    this.addWaiting(st, run.id, { kind: 'failed', text: `${name}: ${reason}`, preview: cut(turn.text), nodeId: turn.nodeId }, {
+      t: 'resend',
+      nodeId: turn.nodeId,
+      path: turn.path,
+      text: turn.text,
+      from: turn.from,
+      onlyEdge: turn.onlyEdge,
+    });
+    this.log(st, run.id, 'failed', `${name}: ${reason}`, { from: name });
+  }
+
+  /** An answer the engine did not ask for (the user typed in a flow chat): it goes on like any answer. */
+  private async onForeignAnswer(chatPath: string, text: string, usage?: TurnUsage): Promise<void> {
+    for (const flow of await this.flowsWithChat(chatPath)) {
+      const member = [...flow.members.values()].find((m) => m.kind === 'chat' && m.file === chatPath)!;
+      const st = this.state(flow.canvas, flow.groupId);
+      let run = this.current(st);
+      if (!run || run.stopped || run.ended) {
+        run = this.newRun(st);
+        this.log(st, run.id, 'start', `Lauf gestartet durch eine Nachricht an ${member.name}`, { to: member.name });
+      }
+      if (!run.worked.includes(member.id)) run.worked.push(member.id);
+      if (usage?.costUsd) run.cost += usage.costUsd;
+      await this.answer(st, run, member.id, text, { cost: { v: usage?.costUsd } });
+    }
+  }
+
+  private async flowsWithChat(chatPath: string): Promise<Flow[]> {
+    const out: Flow[] = [];
+    for (const c of await this.ctx.vault.listFiles((f) => f.endsWith('.canvas'))) {
+      try {
+        const canvas = parseCanvas((await this.ctx.vault.readFile(c)).content);
+        if (!canvas.nodes.some((n) => n.type === 'file' && n.file === chatPath)) continue;
+        for (const f of flowsOfCanvas(c, canvas)) if ([...f.members.values()].some((m) => m.kind === 'chat' && m.file === chatPath)) out.push(f);
+      } catch {
+        // unreadable canvas: not a flow
+      }
+    }
+    return out;
+  }
+
+  private nameOf(p: string): string {
+    return path.posix.basename(p).replace(/\.[^.]+$/, '');
+  }
+
+  private onMoved(from: string, to: string): void {
+    for (const [key, st] of [...this.states]) {
+      for (const t of st.turns) t.path = remapPath(t.path, from, to) ?? t.path;
+      for (const w of st.waiting) if (w.p.t === 'resend') w.p.path = remapPath(w.p.path, from, to) ?? w.p.path;
+      const canvas = remapPath(st.canvas, from, to);
+      if (canvas !== null && canvas !== st.canvas) {
+        this.states.delete(key);
+        void fs.rm(this.file(key), { force: true });
+        st.canvas = canvas;
+        this.states.set(flowKey(canvas, st.groupId), st);
+      }
+      this.touch(st);
+    }
+  }
+
+  // ───────────── routing ─────────────
+
+  private newRun(st: FlowState): RunRec {
+    const run: RunRec = { id: nanoid(10), startedAt: Date.now(), state: 'running', hops: 0, cost: 0, edgeUses: {}, edgeLimit: {}, worked: [], buckets: {} };
+    st.runs.push(run);
+    st.currentRunId = run.id;
+    this.touch(st);
+    this.ctx.hub.broadcast({ type: 'flow.state', canvas: st.canvas, groupId: st.groupId, runId: run.id, state: 'running' });
+    return run;
+  }
+
+  /** Entry point for every finished answer of a member chat. */
+  private async answer(st: FlowState, run: RunRec, nodeId: string, text: string, opts: { cost?: CostNote; onlyEdge?: string; word?: string }): Promise<void> {
+    if (st.paused) {
+      st.held.push({ runId: run.id, nodeId, text, onlyEdge: opts.onlyEdge });
+      this.touch(st);
+      return;
+    }
+    const flow = await this.readFlow(st.canvas, st.groupId);
+    const member = flow?.members.get(nodeId);
+    if (!flow || !member) {
+      this.log(st, run.id, 'skipped', 'Absender gehört nicht mehr zum Flow – Antwort bleibt im Chat', { cost: opts.cost });
+      return;
+    }
+    await this.route(st, flow, run, member, text, opts);
+  }
+
+  private async route(st: FlowState, flow: Flow, run: RunRec, member: Member, raw: string, opts: { cost?: CostNote; onlyEdge?: string; word?: string }): Promise<void> {
+    const cost = opts.cost ?? {};
+    const { done, text } = splitDone(raw);
+    if (done && !run.ended) {
+      run.ended = true;
+      this.log(st, run.id, 'done', `${member.name} beendet den Lauf ([flow done])`, { from: member.name, cost });
+    }
+    let edges = outgoing(flow, member.id);
+    if (opts.onlyEdge) edges = edges.filter((e) => e.id === opts.onlyEdge);
+    if (!edges.length) {
+      if (cost.v !== undefined) this.log(st, run.id, 'done', `${member.name} hat geantwortet`, { from: member.name, cost });
+      return;
+    }
+    const word = (opts.word ?? verdictOf(text)).toLowerCase();
+    const worded = edges.filter((e) => e.when?.trim());
+    const carrying = edges.filter((e) => !e.when?.trim() || e.when.trim().toLowerCase() === word);
+    if (!carrying.length) {
+      const words = [...new Set(worded.map((e) => e.when!.trim()))];
+      const last = text.trim().split('\n').pop()?.trim() ?? '';
+      this.addWaiting(st, run.id, { kind: 'no-route', text: `Antwort von ${member.name} passt zu keinem Pfeil (letzte Zeile: „${cut(last, 80)}“)`, preview: cut(text), nodeId: member.id, options: words }, { t: 'route', nodeId: member.id, text: raw });
+      this.log(st, run.id, 'held', `Antwort von ${member.name} passt zu keinem Pfeil – wartet auf dich`, { from: member.name, cost });
+      return;
+    }
+
+    const freeEdges: CanvasEdge[] = [];
+    for (const e of carrying) {
+      const target = flow.members.get(e.toNode)!;
+      const mode = edgeMode(e);
+      if (mode === 'ask-first') this.holdAskFirst(st, run, e, member, target, text, cost);
+      else if (mode === 'one-free' && target.kind === 'chat') freeEdges.push(e);
+      else if (mode === 'wait-all' && target.kind === 'chat') await this.collect(st, flow, run, e, member, target, text, cost);
+      else await this.deliver(st, flow, run, { edges: [e], target, text, from: member.name, cost });
+    }
+    if (freeEdges.length) {
+      st.free.push({ id: nanoid(10), runId: run.id, sourceId: member.id, targets: freeEdges.map((e) => ({ nodeId: e.toNode, edgeId: e.id })), text, from: member.name, at: Date.now() });
+      this.touch(st);
+      await this.drain();
+    }
+  }
+
+  private holdAskFirst(st: FlowState, run: RunRec, e: CanvasEdge, from: Member, target: Member, text: string, cost: CostNote) {
+    const asks = st.waiting.filter((w) => w.item.kind === 'ask-first');
+    if (asks.length >= ASK_MAX) {
+      const oldest = asks[0];
+      st.waiting = st.waiting.filter((w) => w !== oldest);
+      this.log(st, oldest.item.runId, 'dropped', `Mehr als ${ASK_MAX} Antworten warten – die älteste wurde verworfen (${oldest.item.text})`);
+    }
+    this.addWaiting(st, run.id, { kind: 'ask-first', text: `Antwort von ${from.name} wartet auf dich`, preview: cut(text), edgeId: e.id, nodeId: from.id }, { t: 'deliver', edgeIds: [e.id], targetId: target.id, from: from.name, text });
+    this.log(st, run.id, 'held', `Antwort von ${from.name} wartet auf dich (→ ${target.name})`, { from: from.name, to: target.name, cost });
+  }
+
+  /** wait-all edges whose source still exists. */
+  private async requiredWaitAll(flow: Flow, targetId: string): Promise<CanvasEdge[]> {
+    const out: CanvasEdge[] = [];
+    for (const e of flow.edges) {
+      if (e.toNode !== targetId || edgeMode(e) !== 'wait-all') continue;
+      const src = flow.members.get(e.fromNode);
+      if (src && (src.kind !== 'chat' || (await this.fileExists(src.file)))) out.push(e);
+    }
+    return out;
+  }
+
+  private async collect(st: FlowState, flow: Flow, run: RunRec, e: CanvasEdge, from: Member, target: Member, text: string, cost: CostNote) {
+    const bucket = (run.buckets[target.id] ??= {});
+    bucket[e.id] = { from: from.name, text };
+    this.touch(st);
+    this.ctx.hub.broadcast({ type: 'flow.hop', canvas: st.canvas, groupId: st.groupId, edgeId: e.id, runId: run.id });
+    const required = await this.requiredWaitAll(flow, target.id);
+    const have = required.filter((r) => bucket[r.id]).length;
+    this.log(st, run.id, 'hop', `${from.name} → ${target.name} (wartet auf alle: ${have} von ${required.length})`, { from: from.name, to: target.name, cost });
+    if (have < required.length) return;
+    await this.releaseBucket(st, flow, run, target, required, false);
+  }
+
+  private async releaseBucket(st: FlowState, flow: Flow, run: RunRec, target: Member, required: CanvasEdge[], partial: boolean) {
+    const bucket = run.buckets[target.id] ?? {};
+    delete run.buckets[target.id];
+    st.waiting = st.waiting.filter((w) => !(w.item.kind === 'incomplete' && w.item.runId === run.id && w.item.nodeId === target.id));
+    this.touch(st);
+    const got = required.filter((e) => bucket[e.id]);
+    if (!got.length) return;
+    const parts = got.map((e) => `## ${bucket[e.id].from}\n\n${bucket[e.id].text.trim()}`);
+    if (partial) {
+      const missing = required.filter((e) => !bucket[e.id]).map((e) => flow.members.get(e.fromNode)?.name ?? e.fromNode);
+      if (missing.length) parts.push(`(Keine Antwort von: ${missing.join(', ')})`);
+    }
+    const from = got.map((e) => bucket[e.id].from).join(', ');
+    await this.deliver(st, flow, run, { edges: got, target, text: parts.join('\n\n'), from });
+  }
+
+  /** Moves queued one-free items to chats that became free. */
+  private async drain(): Promise<void> {
+    for (const st of this.states.values()) {
+      if (!st.free.length || st.paused) continue;
+      const flow = await this.readFlow(st.canvas, st.groupId);
+      for (const item of [...st.free]) {
+        const run = this.run(st, item.runId);
+        if (!flow || !run || run.stopped) {
+          st.free = st.free.filter((f) => f !== item);
+          this.touch(st);
+          continue;
+        }
+        const targets = item.targets.map((t) => ({ ...t, m: flow.members.get(t.nodeId) })).filter((t) => t.m?.kind === 'chat');
+        const live: typeof targets = [];
+        for (const t of targets) if (await this.fileExists(t.m!.file)) live.push(t);
+        if (!live.length) {
+          st.free = st.free.filter((f) => f !== item);
+          this.log(st, run.id, 'skipped', `Kein Ziel mehr für die Antwort von ${item.from}`, { from: item.from });
+          continue;
+        }
+        const pick = live.find((t) => this.isFree(t.m!.file!));
+        if (!pick) continue;
+        st.free = st.free.filter((f) => f !== item);
+        this.touch(st);
+        if (item.start) {
+          await this.sendToChat(st, flow, run, pick.m!, item.text, item.from);
+          this.log(st, run.id, 'hop', `Start → ${pick.m!.name}`, { to: pick.m!.name });
+        } else {
+          const edge = flow.edges.find((e) => e.id === pick.edgeId);
+          await this.deliver(st, flow, run, { edges: edge ? [edge] : [], target: pick.m!, text: item.text, from: item.from });
+        }
+      }
+    }
+  }
+
+  /**
+   * One handoff along `edges` into `target`. Notes and cards take every answer; chats are subject to
+   * the try limit of backward edges and the run budget.
+   */
+  private async deliver(
+    st: FlowState,
+    flow: Flow,
+    run: RunRec,
+    d: { edges: CanvasEdge[]; target: Member; text: string; from: string; cost?: CostNote },
+  ): Promise<void> {
+    const { target, text, from } = d;
+    const hop = () => {
+      for (const e of d.edges) this.ctx.hub.broadcast({ type: 'flow.hop', canvas: st.canvas, groupId: st.groupId, edgeId: e.id, runId: run.id });
+    };
+    if (!target.file || !(await this.fileExists(target.file))) {
+      this.log(st, run.id, 'skipped', `${from} → ${target.name}: Ziel nicht gefunden (Knoten ${target.id}) – übersprungen`, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    if (target.kind === 'note') {
+      await this.appendNote(target.file, from, text);
+      hop();
+      this.log(st, run.id, 'hop', `${from} → ${target.name}`, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    if (target.kind === 'card') {
+      await this.toCard(target.file, from, text, run.id);
+      hop();
+      this.log(st, run.id, 'hop', `${from} → ${target.name}`, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    if (target.kind !== 'chat') {
+      this.log(st, run.id, 'skipped', `${from} → ${target.name}: kann nichts empfangen`, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    if (run.ended) {
+      this.log(st, run.id, 'skipped', `${from} → ${target.name}: Lauf ist beendet`, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    const edge = d.edges.length === 1 ? d.edges[0] : undefined;
+    const payload: Payload = { t: 'deliver', edgeIds: d.edges.map((e) => e.id), targetId: target.id, from, text };
+    // Backward: the target worked before the sender in this run (Prüfer → Bauer, not Bauer → Prüfer).
+    const fromIdx = edge ? run.worked.indexOf(edge.fromNode) : -1;
+    const toIdx = run.worked.indexOf(target.id);
+    const backward = !!edge && toIdx >= 0 && (fromIdx < 0 || toIdx <= fromIdx);
+    const tries = edge?.tries ?? DEFAULT_TRIES;
+    if (backward && tries > 0) {
+      const allowed = run.edgeLimit[edge!.id] ?? tries;
+      if ((run.edgeUses[edge!.id] ?? 0) >= allowed) {
+        const t = `${from} → ${target.name}: ${allowed} Versuche`;
+        this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge!.id, nodeId: target.id }, { ...payload, limit: 'tries' });
+        this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
+        return;
+      }
+    }
+    const maxHops = flow.config.budget?.maxHops ?? DEFAULT_MAX_HOPS;
+    const hopLimit = run.hopLimit ?? maxHops;
+    if (maxHops > 0 && run.hops >= hopLimit) {
+      const t = `${hopLimit} Weitergaben in diesem Lauf erreicht (${from} → ${target.name})`;
+      this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge?.id, nodeId: target.id }, { ...payload, limit: 'hops' });
+      this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    const maxCost = flow.config.budget?.maxCostUsd;
+    if (maxCost && maxCost > 0 && run.cost >= (run.costLimit ?? maxCost)) {
+      const t = `Kostengrenze von ${(run.costLimit ?? maxCost).toFixed(2)} $ erreicht (${from} → ${target.name})`;
+      this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge?.id, nodeId: target.id }, { ...payload, limit: 'cost' });
+      this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
+      return;
+    }
+    if (backward) run.edgeUses[edge!.id] = (run.edgeUses[edge!.id] ?? 0) + 1;
+    run.hops++;
+    const ok = await this.sendToChat(st, flow, run, target, text, from);
+    if (!ok) return;
+    hop();
+    this.log(st, run.id, 'hop', `${from} → ${target.name}`, { from, to: target.name, cost: d.cost });
+  }
+
+  private async sendToChat(st: FlowState, flow: Flow, run: RunRec, target: Member, text: string, from: string, onlyEdge?: string): Promise<boolean> {
+    const body = text.trim();
+    const fresh = flow.config.freshRuns !== false && !run.worked.includes(target.id);
+    if (!run.worked.includes(target.id)) run.worked.push(target.id);
+    const rec: TurnRec = { id: nanoid(10), runId: run.id, nodeId: target.id, path: target.file!, text: body, from, at: Date.now() };
+    if (fresh) rec.fresh = true;
+    if (onlyEdge) rec.onlyEdge = onlyEdge;
+    st.turns.push(rec);
+    this.touch(st);
+    try {
+      const r = await this.ctx.chats.send(target.file!, body, { via: { kind: 'flow', from }, hiddenContext: hiddenContextFor(flow, target.id), fresh });
+      if ('messageId' in r) rec.msgId = r.messageId;
+      else rec.queueId = r.id;
+      return true;
+    } catch (err) {
+      st.turns = st.turns.filter((t) => t !== rec);
+      const msg = err instanceof Error ? err.message : String(err);
+      this.addWaiting(st, run.id, { kind: 'failed', text: `${target.name}: ${cut(msg, 160)}`, preview: cut(body), nodeId: target.id }, { t: 'resend', nodeId: target.id, path: target.file!, text: body, from, onlyEdge });
+      this.log(st, run.id, 'failed', `${from} → ${target.name}: ${cut(msg, 160)}`, { from, to: target.name });
+      return false;
+    }
+  }
+
+  private async appendNote(file: string, from: string, text: string): Promise<void> {
+    const cur = await this.ctx.vault.readFile(file).then((f) => f.content, () => '');
+    const sep = cur.trim() ? (cur.endsWith('\n') ? '\n' : '\n\n') : '';
+    await this.ctx.vault.writeFile(file, `${cur}${sep}**${from}** · ${stamp(Date.now())}\n\n${text.trim()}\n`);
+  }
+
+  private async toCard(file: string, from: string, text: string, runId: string): Promise<void> {
+    const f = cardDataFile(this.ctx.config.appDir, file);
+    const rec = await readJson<{ path: string; data: unknown } | null>(f, null);
+    const data = rec?.data && typeof rec.data === 'object' && !Array.isArray(rec.data) ? (rec.data as Record<string, unknown>) : {};
+    const inbox = Array.isArray(data.inbox) ? data.inbox : [];
+    data.inbox = [...inbox, { from, text: text.trim(), at: Date.now(), runId }].slice(-INBOX_MAX);
+    await writeJson(f, { path: file, data });
+    this.ctx.hub.broadcast({ type: 'vault.changed', paths: [file] });
+  }
+
+  // ───────────── public API ─────────────
+
+  private async mustFlow(canvas: string, groupId: string): Promise<Flow> {
+    let content: string;
+    try {
+      content = (await this.ctx.vault.readFile(canvas)).content;
+    } catch {
+      throw new HttpError(404, 'Canvas nicht gefunden');
+    }
+    let flow: Flow | null;
+    try {
+      flow = flowFromCanvas(canvas, parseCanvas(content), groupId);
+    } catch {
+      throw new HttpError(422, 'Canvas-Datei ist kein gültiges JSON');
+    }
+    if (!flow) throw new HttpError(404, 'Kein Flow mit dieser Kennung auf der Canvas');
+    return flow;
+  }
+
+  start(canvas: string, groupId: string, text: string, opts: { restart?: boolean } = {}): Promise<{ runId: string }> {
+    return this.exclusive(async () => {
+      const flow = await this.mustFlow(canvas, groupId);
+      const st = this.state(canvas, groupId);
+      const cur = this.current(st);
+      if (cur && !cur.stopped && this.active(st, cur.id)) {
+        if (!opts.restart) throw new HttpError(409, 'Ein Lauf ist noch unterwegs', { running: true, runId: cur.id });
+        await this.stopAll(st);
+      }
+      return { runId: await this.startRun(st, flow, text, 'Lauf gestartet') };
+    });
+  }
+
+  private async startRun(st: FlowState, flow: Flow, text: string, what: string): Promise<string> {
+    const starts: Member[] = [];
+    const missing: string[] = [];
+    for (const m of startNodes(flow)) {
+      if (await this.fileExists(m.file)) starts.push(m);
+      else missing.push(m.name);
+    }
+    if (!starts.length) throw new HttpError(400, 'Der Flow hat keinen Start-Chat (einen Chat ohne eingehenden Pfeil)');
+    const run = this.newRun(st);
+    this.log(st, run.id, 'start', missing.length ? `${what} – ohne ${missing.join(', ')} (Datei fehlt)` : what);
+    const lines = flow.config.oneTaskPerLine ? text.split('\n').map((l) => l.trim()).filter(Boolean) : [];
+    if (lines.length) {
+      for (const line of lines) {
+        st.free.push({ id: nanoid(10), runId: run.id, sourceId: 'start', targets: starts.map((m) => ({ nodeId: m.id })), text: line, from: START_FROM, start: true, at: Date.now() });
+      }
+      this.touch(st);
+      await this.drain();
+    } else {
+      const msg = text.trim() || START_TEXT;
+      for (const m of starts) {
+        if (await this.sendToChat(st, flow, run, m, msg, START_FROM)) this.log(st, run.id, 'hop', `Start → ${m.name}`, { to: m.name });
+      }
+    }
+    return run.id;
+  }
+
+  stop(canvas: string, groupId: string): Promise<void> {
+    return this.exclusive(async () => {
+      await this.stopAll(this.state(canvas, groupId));
+    });
+  }
+
+  /** Stops the turns this flow started, takes its queued messages back and drops what waits. */
+  private async stopAll(st: FlowState): Promise<void> {
+    const stopping: string[] = [];
+    for (const t of st.turns) {
+      try {
+        if (t.msgId) {
+          const chat = await this.ctx.chats.read(t.path);
+          const m = chat.messages.find((x) => x.id === t.msgId);
+          this.ignored.add(t.msgId);
+          if (m && isOpen(m.status)) {
+            await this.ctx.chats.stop(t.path);
+            stopping.push(t.path);
+          }
+        } else if (t.queueId) {
+          await this.ctx.chats.update(t.path, (c: ChatFile) => {
+            c.queue = (c.queue ?? []).filter((q) => q.id !== t.queueId);
+          });
+        }
+      } catch (err) {
+        console.error('[flows] stopping a turn failed:', err);
+      }
+    }
+    // Wait for the stopped turns to end: a message sent meanwhile would sit in the queue of a stopped turn.
+    const until = Date.now() + 7000;
+    while (stopping.some((p) => this.ctx.chats.isBusy(p)) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+    const runIds = new Set([...st.turns.map((t) => t.runId), ...st.free.map((f) => f.runId), ...st.held.map((h) => h.runId)]);
+    if (st.currentRunId) runIds.add(st.currentRunId);
+    st.turns = [];
+    st.free = [];
+    st.held = [];
+    st.waiting = [];
+    for (const id of runIds) {
+      const run = this.run(st, id);
+      if (!run || run.stopped || run.state === 'done') continue;
+      run.stopped = true;
+      run.state = 'stopped';
+      this.log(st, run.id, 'stopped', 'Flow gestoppt');
+      this.ctx.hub.broadcast({ type: 'flow.state', canvas: st.canvas, groupId: st.groupId, runId: run.id, state: 'stopped' });
+    }
+    this.touch(st);
+  }
+
+  pause(canvas: string, groupId: string, paused: boolean): Promise<void> {
+    return this.exclusive(async () => {
+      await this.mustFlow(canvas, groupId);
+      const st = this.state(canvas, groupId);
+      if (st.paused === paused) return;
+      st.paused = paused;
+      this.touch(st);
+      if (paused) return;
+      const held = st.held;
+      st.held = [];
+      for (const h of held) {
+        const run = this.run(st, h.runId);
+        if (run && !run.stopped) await this.answer(st, run, h.nodeId, h.text, { onlyEdge: h.onlyEdge });
+      }
+      await this.drain();
+    });
+  }
+
+  async waiting(canvas: string, groupId: string): Promise<WaitingItem[]> {
+    await this.ready;
+    return this.items(this.state(canvas, groupId));
+  }
+
+  async logOf(canvas: string, groupId: string): Promise<FlowLogEntry[]> {
+    await this.ready;
+    return [...this.state(canvas, groupId).log].reverse().slice(0, LOG_PAGE);
+  }
+
+  async status(canvas: string, groupId: string): Promise<{ runId?: string; state?: RunState; paused: boolean; running: boolean }> {
+    await this.ready;
+    const st = this.state(canvas, groupId);
+    const run = this.current(st);
+    return { runId: run?.id, state: run?.state, paused: st.paused, running: !!run && !run.stopped && this.active(st, run.id) };
+  }
+
+  decide(canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback', text?: string): Promise<void> {
+    return this.exclusive(async () => {
+      const st = this.state(canvas, groupId);
+      const w = st.waiting.find((x) => x.item.id === itemId);
+      if (!w) throw new HttpError(404, 'Dieser Eintrag wartet nicht mehr');
+      const run = this.run(st, w.item.runId);
+      if (!run) throw new HttpError(404, 'Lauf nicht gefunden');
+      if (decision === 'sendback' && w.item.kind !== 'ask-first') throw new HttpError(400, 'Zurückschicken geht nur bei Antworten, die auf dich warten');
+      if (decision === 'sendback' && !text?.trim()) throw new HttpError(400, 'Was soll anders werden? "text" fehlt');
+      if (decision === 'keep' && w.item.kind === 'no-route') {
+        const opt = w.item.options?.find((o) => o.toLowerCase() === text?.trim().toLowerCase());
+        if (!opt) throw new HttpError(400, `Als welches Wort soll es weitergehen? Möglich: ${(w.item.options ?? []).join(', ')}`);
+      }
+      st.waiting = st.waiting.filter((x) => x !== w);
+      this.touch(st);
+      if (run.stopped) return;
+      if (!st.currentRunId || this.current(st)?.state === 'done') st.currentRunId = run.id;
+      const p = w.p;
+
+      if (decision === 'drop') {
+        if (p.t === 'bucket') delete run.buckets[p.targetId];
+        const what =
+          w.item.kind === 'no-route' ? `Antwort bleibt im Chat: ${w.item.text}` : w.item.kind === 'limit' ? `Stopp: ${w.item.text}` : w.item.kind === 'failed' ? `Übersprungen: ${w.item.text}` : `Verworfen: ${w.item.text}`;
+        this.log(st, run.id, w.item.kind === 'failed' ? 'skipped' : 'dropped', what);
+        return;
+      }
+
+      const flow = await this.readFlow(canvas, groupId);
+      if (!flow) {
+        this.log(st, run.id, 'skipped', 'Flow nicht mehr vorhanden');
+        return;
+      }
+      if (decision === 'sendback') {
+        if (p.t !== 'deliver') return;
+        const sender = flow.members.get(w.item.nodeId ?? '');
+        if (!sender || sender.kind !== 'chat') {
+          this.log(st, run.id, 'skipped', 'Absender nicht mehr im Flow');
+          return;
+        }
+        this.log(st, run.id, 'sentback', `Zurück an ${sender.name}: ${cut(text!.trim(), 120)}`, { to: sender.name });
+        await this.sendToChat(st, flow, run, sender, text!, USER_FROM, w.item.edgeId);
+        return;
+      }
+
+      // keep
+      if (p.t === 'deliver') {
+        const edges = p.edgeIds.map((id) => flow.edges.find((e) => e.id === id)).filter((e): e is CanvasEdge => !!e);
+        const target = flow.members.get(p.targetId);
+        if (!target || (p.edgeIds.length && !edges.length)) {
+          this.log(st, run.id, 'skipped', `${w.item.text}: Pfeil oder Ziel fehlt – übersprungen`);
+          return;
+        }
+        if (p.limit === 'tries' && edges[0]) {
+          const tries = edges[0].tries ?? DEFAULT_TRIES;
+          run.edgeLimit[edges[0].id] = (run.edgeLimit[edges[0].id] ?? tries) + tries;
+        } else if (p.limit === 'hops') {
+          const max = flow.config.budget?.maxHops ?? DEFAULT_MAX_HOPS;
+          run.hopLimit = (run.hopLimit ?? max) + max;
+        } else if (p.limit === 'cost') {
+          const max = flow.config.budget?.maxCostUsd ?? 0;
+          run.costLimit = (run.costLimit ?? max) + max;
+        }
+        this.log(st, run.id, 'kept', p.limit ? `Weiter: ${w.item.text}` : `Freigegeben: ${p.from} → ${target.name}`, { from: p.from, to: target.name });
+        await this.deliver(st, flow, run, { edges, target, text: p.text, from: p.from });
+      } else if (p.t === 'route') {
+        const member = flow.members.get(p.nodeId);
+        if (!member) return;
+        this.log(st, run.id, 'kept', `Antwort von ${member.name} geht weiter als ${text!.trim().toUpperCase()}`, { from: member.name });
+        await this.route(st, flow, run, member, p.text, { word: text!.trim() });
+      } else if (p.t === 'resend') {
+        const member = flow.members.get(p.nodeId);
+        if (!member || member.kind !== 'chat') {
+          this.log(st, run.id, 'skipped', `${w.item.text}: Chat gehört nicht mehr zum Flow`);
+          return;
+        }
+        this.log(st, run.id, 'kept', `Nochmal gesendet an ${member.name}`, { to: member.name });
+        await this.sendToChat(st, flow, run, member, p.text, p.from, p.onlyEdge);
+      } else if (p.t === 'bucket') {
+        const target = flow.members.get(p.targetId);
+        if (!target) return;
+        this.log(st, run.id, 'kept', `${target.name} bekommt, was da ist`, { to: target.name });
+        await this.releaseBucket(st, flow, run, target, await this.requiredWaitAll(flow, target.id), true);
+      }
+      await this.drain();
+    });
+  }
+
+  // ───────────── schedules ─────────────
+
+  /** Starts due scheduled runs. Called once a minute and at boot; tests call it with a fake clock. */
+  async tick(): Promise<void> {
+    if (!(await exists(this.ctx.config.root))) {
+      if (this.timer) clearInterval(this.timer);
+      return;
+    }
+    await this.exclusive(async () => {
+      const now = this.now();
+      for (const c of await this.ctx.vault.listFiles((f) => f.endsWith('.canvas'))) {
+        let flows: Flow[];
+        try {
+          flows = flowsOfCanvas(c, parseCanvas((await this.ctx.vault.readFile(c)).content));
+        } catch {
+          continue;
+        }
+        for (const flow of flows) {
+          const s = flow.config.schedule;
+          if (!s || !['hour', 'day', 'week'].includes(s.every)) continue;
+          const st = this.state(flow.canvas, flow.groupId);
+          const key = scheduleKey(s);
+          const last = st.schedule?.key === key && !s.paused ? st.schedule.lastCheck : undefined;
+          st.schedule = { key, lastCheck: now };
+          this.touch(st);
+          if (last === undefined) continue;
+          const due = prevDue(s, now);
+          if (due <= last) continue;
+          const cur = this.current(st);
+          const runId = cur?.id ?? '';
+          if (now - due > MISSED_GRACE_MS && nextDue(s, now) - now < NEAR_NEXT_MS) {
+            this.log(st, runId, 'skipped', `Zeitplan: verpasster Termin ${stamp(due)} ausgelassen – der nächste ist nah`);
+          } else if (cur && !cur.stopped && this.active(st, cur.id)) {
+            this.log(st, runId, 'skipped', `Zeitplan: Termin ${stamp(due)} ausgelassen – der vorige Lauf läuft noch`);
+          } else {
+            await this.startRun(st, flow, s.text ?? '', `Lauf gestartet nach Zeitplan (${stamp(due)})`).catch((err) => {
+              this.log(st, runId, 'failed', `Zeitplan: ${err instanceof Error ? err.message : String(err)}`);
+            });
+          }
+        }
+      }
+    });
+  }
+}

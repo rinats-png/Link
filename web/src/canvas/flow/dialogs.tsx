@@ -1,0 +1,282 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { CanvasGroupNode, CanvasNode, FlowConfig, FlowSchedule } from '@shared/types';
+import { displayName } from '../../lib/paths';
+import { formatShortcut } from '../../lib/commands';
+import { getCanvasStore } from '../api';
+import { flowMembers } from './state';
+
+/** Renders a dialog in its own root above everything; `close` unmounts it. */
+export function mountOverlay(render: (close: () => void) => ReactNode): void {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const close = () => {
+    root.unmount();
+    host.remove();
+  };
+  root.render(render(close));
+}
+
+/** Shared frame of the flow dialogs: Esc cancels, Mod+Enter saves. */
+export function Dialog({
+  title,
+  text,
+  wide,
+  onClose,
+  onSave,
+  saveLabel = 'Speichern',
+  children,
+}: {
+  title: string;
+  text?: string;
+  wide?: boolean;
+  onClose: () => void;
+  onSave: () => void;
+  saveLabel?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>('textarea, input, select, button.primary');
+    el?.focus();
+  }, []);
+  return (
+    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        ref={ref}
+        className={`dialog flow-dialog${wide ? ' wide' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') (e.stopPropagation(), onClose());
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (e.preventDefault(), onSave());
+        }}
+      >
+        <h2>{title}</h2>
+        {text ? <p>{text}</p> : null}
+        <div className="flow-dialog-body">{children}</div>
+        <div className="dialog-actions">
+          <span className="flow-dialog-hint">{formatShortcut('Mod+Enter')}</span>
+          <button className="btn ghost" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button className="btn primary" onClick={onSave}>
+            {saveLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function currentFlow(canvas: string, groupId: string): FlowConfig {
+  const g = getCanvasStore(canvas).state.index[groupId] as CanvasGroupNode | undefined;
+  return g?.flow ?? {};
+}
+
+/** Writes part of a flow's config into the canvas file (one undo step). */
+export function setFlow(canvas: string, groupId: string, patch: Partial<FlowConfig>): void {
+  const flow: FlowConfig = { ...currentFlow(canvas, groupId), ...patch };
+  for (const k of Object.keys(flow) as (keyof FlowConfig)[]) if (flow[k] === undefined) delete flow[k];
+  getCanvasStore(canvas).updateNode(groupId, { flow } as Partial<CanvasNode>);
+}
+
+// ───────────── Auftrag ─────────────
+
+export function openBrief(canvas: string, groupId: string): void {
+  mountOverlay((close) => <BriefDialog canvas={canvas} groupId={groupId} close={close} />);
+}
+
+function BriefDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
+  const [text, setText] = useState(currentFlow(canvas, groupId).brief ?? '');
+  return (
+    <Dialog
+      title="Auftrag des Flows"
+      text="Ziel und Grenzen für den ganzen Flow. Jeder Chat im Flow bekommt ihn mit allem, was ihn erreicht."
+      wide
+      onClose={close}
+      onSave={() => {
+        setFlow(canvas, groupId, { brief: text.trim() || undefined });
+        close();
+      }}
+    >
+      <textarea
+        className="input flow-brief"
+        aria-label="Auftrag"
+        placeholder="z. B. Für Eltern, einfache Worte, höchstens 300 Wörter."
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+    </Dialog>
+  );
+}
+
+// ───────────── Rollen ─────────────
+
+export function openRoles(canvas: string, groupId: string): void {
+  mountOverlay((close) => <RolesDialog canvas={canvas} groupId={groupId} close={close} />);
+}
+
+function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
+  const chats = flowMembers(canvas, groupId).filter((n): n is Extract<CanvasNode, { type: 'file' }> => n.type === 'file' && n.file.endsWith('.chat'));
+  const [jobs, setJobs] = useState<Record<string, string>>(() => ({ ...(currentFlow(canvas, groupId).jobs ?? {}) }));
+  return (
+    <Dialog
+      title="Rollen"
+      text="Was jeder Chat in diesem Flow tut. Die Rolle geht mit jeder Nachricht an diesen Chat mit."
+      wide
+      onClose={close}
+      onSave={() => {
+        const keep = new Set(chats.map((c) => c.id));
+        const clean = Object.fromEntries(Object.entries(jobs).filter(([id, t]) => t.trim() && (keep.has(id) || !chats.length)).map(([id, t]) => [id, t.trim()]));
+        setFlow(canvas, groupId, { jobs: Object.keys(clean).length ? clean : undefined });
+        close();
+      }}
+    >
+      {chats.length === 0 ? (
+        <p className="flow-dialog-empty">Im Rahmen liegt noch kein Chat.</p>
+      ) : (
+        <div className="flow-roles">
+          {chats.map((c) => (
+            <label key={c.id} className="flow-role">
+              <span className="flow-role-name">{displayName(c.file)}</span>
+              <textarea
+                className="input"
+                rows={2}
+                aria-label={`Rolle von ${displayName(c.file)}`}
+                placeholder="Was soll dieser Chat tun?"
+                value={jobs[c.id] ?? ''}
+                onChange={(e) => setJobs((j) => ({ ...j, [c.id]: e.target.value }))}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+// ───────────── Zeitplan ─────────────
+
+const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+type Every = 'off' | FlowSchedule['every'];
+
+export function scheduleLabel(s: FlowSchedule | undefined): string | null {
+  if (!s || s.paused) return null;
+  if (s.every === 'hour') return `stündlich um :${(s.at ?? '00').replace(/^.*:/, '').padStart(2, '0')}`;
+  if (s.every === 'day') return `täglich um ${s.at ?? '09:00'}`;
+  return `${WEEKDAYS[s.weekday ?? 1]}s um ${s.at ?? '09:00'}`;
+}
+
+export function openSchedule(canvas: string, groupId: string): void {
+  mountOverlay((close) => <ScheduleDialog canvas={canvas} groupId={groupId} close={close} />);
+}
+
+function ScheduleDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
+  const cur = currentFlow(canvas, groupId).schedule;
+  const [every, setEvery] = useState<Every>(cur ? cur.every : 'off');
+  const [time, setTime] = useState(cur?.every !== 'hour' && cur?.at ? cur.at : '09:00');
+  const [minute, setMinute] = useState(cur?.every === 'hour' ? Number((cur.at ?? '0').replace(/^.*:/, '')) || 0 : 0);
+  const [weekday, setWeekday] = useState(cur?.weekday ?? 1);
+  const [text, setText] = useState(cur?.text ?? '');
+  const save = () => {
+    if (every === 'off') setFlow(canvas, groupId, { schedule: undefined });
+    else {
+      const s: FlowSchedule = { every, text: text.trim() || undefined };
+      if (every === 'hour') s.at = `00:${String(Math.min(59, Math.max(0, minute))).padStart(2, '0')}`;
+      else s.at = time || '09:00';
+      if (every === 'week') s.weekday = weekday;
+      setFlow(canvas, groupId, { schedule: s });
+    }
+    close();
+  };
+  const OPTIONS: [Every, string][] = [
+    ['off', 'Aus'],
+    ['hour', 'Stündlich'],
+    ['day', 'Täglich'],
+    ['week', 'Wöchentlich'],
+  ];
+  return (
+    <Dialog title="Zeitplan" text="Der Flow startet von selbst, solange Tessera läuft." onClose={close} onSave={save}>
+      <div className="segmented flow-every" role="group" aria-label="Wie oft">
+        {OPTIONS.map(([v, l]) => (
+          <button key={v} aria-pressed={every === v} onClick={() => setEvery(v)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {every !== 'off' && (
+        <>
+          <div className="flow-when">
+            {every === 'week' && (
+              <select className="input" aria-label="Wochentag" value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                  <option key={d} value={d}>
+                    {WEEKDAYS[d]}
+                  </option>
+                ))}
+              </select>
+            )}
+            {every === 'hour' ? (
+              <label className="flow-inline">
+                <span>zur Minute</span>
+                <input className="input" type="number" min={0} max={59} aria-label="Minute" value={minute} onChange={(e) => setMinute(Number(e.target.value))} />
+              </label>
+            ) : (
+              <label className="flow-inline">
+                <span>um</span>
+                <input className="input" type="time" aria-label="Uhrzeit" value={time} onChange={(e) => setTime(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <div className="field">
+            <label htmlFor="flow-sched-text">Womit er startet</label>
+            <textarea
+              id="flow-sched-text"
+              className="input"
+              rows={3}
+              placeholder="Leer: jeder Start-Chat beginnt mit seiner Rolle."
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+// ───────────── Obergrenzen ─────────────
+
+export function openBudget(canvas: string, groupId: string): void {
+  mountOverlay((close) => <BudgetDialog canvas={canvas} groupId={groupId} close={close} />);
+}
+
+function BudgetDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
+  const cur = currentFlow(canvas, groupId).budget;
+  const [hops, setHops] = useState(cur?.maxHops ? String(cur.maxHops) : '');
+  const [cost, setCost] = useState(cur?.maxCostUsd ? String(cur.maxCostUsd) : '');
+  const save = () => {
+    const maxHops = Math.round(Number(hops));
+    const maxCostUsd = Number(cost.replace(',', '.'));
+    const budget = { maxHops: maxHops > 0 ? maxHops : undefined, maxCostUsd: maxCostUsd > 0 ? maxCostUsd : undefined };
+    setFlow(canvas, groupId, { budget: budget.maxHops || budget.maxCostUsd ? JSON.parse(JSON.stringify(budget)) : undefined });
+    close();
+  };
+  return (
+    <Dialog title="Obergrenzen" text="Wird eine Grenze erreicht, hält der Flow an und fragt dich." onClose={close} onSave={save}>
+      <div className="flow-budget">
+        <label className="field">
+          <span className="flow-label">Weitergaben je Lauf</span>
+          <input className="input" type="number" min={1} placeholder="24" value={hops} onChange={(e) => setHops(e.target.value)} />
+        </label>
+        <label className="field">
+          <span className="flow-label">Kosten je Lauf in $</span>
+          <input className="input" inputMode="decimal" placeholder="ohne Grenze" value={cost} onChange={(e) => setCost(e.target.value)} />
+        </label>
+      </div>
+    </Dialog>
+  );
+}

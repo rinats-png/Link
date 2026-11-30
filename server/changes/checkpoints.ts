@@ -334,13 +334,13 @@ export class Checkpoints {
   }
 
   /** Unified diff per file (same order as `raw` with renames). */
-  async patches(store: Store, a: string, b: string, paths: string[]): Promise<Map<string, string>> {
+  async patches(store: Store, a: string, b: string, paths?: string[], context = 3): Promise<Map<string, string>> {
     const out = new Map<string, string>();
-    if (!paths.length) return out;
+    if (paths && !paths.length) return out;
+    const spec = paths ? ['--', ...paths.map((p) => `:(literal)${p}`)] : [];
+    const u = `-U${context}`;
     const text = (
-      await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', '-U3', a, b, '--', ...paths.map((p) => `:(literal)${p}`)], {
-        maxBuffer: 512 * 1024 * 1024,
-      })
+      await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', u, a, b, ...spec], { maxBuffer: 512 * 1024 * 1024 })
     ).stdout.toString('utf8');
     const chunks = text.split(/^(?=diff --git )/m).filter((c) => c.startsWith('diff --git '));
     const raw = await this.raw(store, a, b, true, paths);
@@ -349,8 +349,8 @@ export class Checkpoints {
       return out;
     }
     // Order could not be matched (unusual names): one call per file.
-    for (const p of paths) {
-      const one = (await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', a, b, '--', `:(literal)${p}`])).stdout.toString('utf8');
+    for (const p of paths ?? raw.map((e) => e.path)) {
+      const one = (await this.g(store, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', u, a, b, '--', `:(literal)${p}`])).stdout.toString('utf8');
       if (one) out.set(p, one);
     }
     return out;

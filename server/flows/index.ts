@@ -1,18 +1,88 @@
 import express, { type Express } from 'express';
 import type { ServerContext } from '../context';
+import { HttpError, requireString } from '../errors';
+import { normalizeVaultPath } from '../vault/paths';
+import { FlowEngine } from './engine';
+import { createFromTemplate, listTemplates } from './templates';
+
+const engines = new WeakMap<ServerContext, FlowEngine>();
+
+/** The flow engine of a server (tests use it for the clock and to await recovery). */
+export const flowEngineOf = (ctx: ServerContext): FlowEngine | undefined => engines.get(ctx);
+
+function target(src: Record<string, unknown> | undefined): { canvas: string; groupId: string } {
+  const canvas = normalizeVaultPath(requireString(src?.canvas, 'canvas'));
+  if (!canvas.endsWith('.canvas')) throw new HttpError(400, '"canvas" muss eine .canvas-Datei sein');
+  return { canvas, groupId: requireString(src?.groupId, 'groupId') };
+}
 
 /**
- * EXTENSION POINT — replaced by the flow engine (Phase 2).
- *
- * Owns: POST /api/flows/start { canvas, groupId, text } → { runId }, POST /api/flows/stop { canvas, groupId }.
- * Listen to ctx.bus.on('chat.finished', …) to pass answers along edges; broadcast flow.hop / flow.state.
- *
- * This stub answers 501.
+ * Flow engine: passes chat answers along the arrows of flow frames (see docs/FLOWS.md).
+ * Routes: start, stop, pause, waiting, decide, log, state, templates, from-template.
  */
-export function registerFlows(app: Express, _ctx: ServerContext): void {
+export function registerFlows(app: Express, ctx: ServerContext): void {
+  const engine = new FlowEngine(ctx);
+  engines.set(ctx, engine);
   const r = express.Router();
-  r.all('/flows/*splat', (_req, res) => {
-    res.status(501).json({ error: 'Flows sind noch nicht eingebaut' });
+
+  r.post('/flows/start', async (req, res) => {
+    const { canvas, groupId } = target(req.body);
+    const text = typeof req.body?.text === 'string' ? req.body.text : '';
+    await engine.ready;
+    res.json(await engine.start(canvas, groupId, text, { restart: req.body?.restart === true }));
+  });
+
+  r.post('/flows/stop', async (req, res) => {
+    const { canvas, groupId } = target(req.body);
+    await engine.stop(canvas, groupId);
+    res.json({});
+  });
+
+  r.post('/flows/pause', async (req, res) => {
+    const { canvas, groupId } = target(req.body);
+    if (typeof req.body?.paused !== 'boolean') throw new HttpError(400, '"paused" fehlt');
+    await engine.pause(canvas, groupId, req.body.paused);
+    res.json({});
+  });
+
+  r.get('/flows/waiting', async (req, res) => {
+    const { canvas, groupId } = target(req.query as Record<string, unknown>);
+    res.json(await engine.waiting(canvas, groupId));
+  });
+
+  r.get('/flows/log', async (req, res) => {
+    const { canvas, groupId } = target(req.query as Record<string, unknown>);
+    res.json(await engine.logOf(canvas, groupId));
+  });
+
+  r.get('/flows/state', async (req, res) => {
+    const { canvas, groupId } = target(req.query as Record<string, unknown>);
+    res.json(await engine.status(canvas, groupId));
+  });
+
+  r.post('/flows/decide', async (req, res) => {
+    const { canvas, groupId } = target(req.body);
+    const itemId = requireString(req.body?.itemId, 'itemId');
+    const decision = req.body?.decision;
+    if (decision !== 'keep' && decision !== 'drop' && decision !== 'sendback') throw new HttpError(400, '"decision" muss keep, drop oder sendback sein');
+    const text = typeof req.body?.text === 'string' ? req.body.text : undefined;
+    await engine.ready;
+    await engine.decide(canvas, groupId, itemId, decision, text);
+    res.json({});
+  });
+
+  r.get('/flows/templates', (_req, res) => {
+    res.json(listTemplates(ctx.settings.get().routing));
+  });
+
+  r.post('/flows/from-template', async (req, res) => {
+    const canvas = requireString(req.body?.canvas, 'canvas');
+    const templateId = requireString(req.body?.templateId, 'templateId');
+    res.json(await createFromTemplate(ctx, canvas, templateId, Number(req.body?.x ?? 0), Number(req.body?.y ?? 0)));
+  });
+
+  r.all('/flows/*splat', () => {
+    throw new HttpError(404, 'Unbekannte Flow-Route');
   });
   app.use('/api', r);
 }

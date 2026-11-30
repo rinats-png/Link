@@ -462,7 +462,7 @@ export function groupOfEdge(doc: CanvasFile, edge: CanvasEdge): CanvasGroupNode 
 }
 
 export const EDGE_MODE_LABEL: Record<string, string> = {
-  'one-free': 'an einen freien',
+  'one-free': 'ein freier Chat',
   'wait-all': 'auf alle warten',
   'ask-first': 'erst fragen',
 };

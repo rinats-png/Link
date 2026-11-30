@@ -1,0 +1,427 @@
+/* Dock: Dateien, Terminal, Betrachter. Nur Tokens, siehe docs/DESIGN.md. */
+.dock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+  z-index: var(--z-dock);
+}
+.dock[hidden],
+.dock [hidden] {
+  display: none !important;
+}
+
+.dock-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.dock-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  transition: background var(--t-fast) var(--ease);
+}
+.dock-resize:hover::after,
+.dock[data-dragging='true'] .dock-resize::after,
+.dock-resize:focus-visible::after {
+  background: var(--accent-line);
+  width: 2px;
+}
+.dock-resize:focus-visible {
+  box-shadow: none;
+}
+.dock[data-dragging='true'] {
+  user-select: none;
+}
+
+.dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  height: var(--tabbar-h);
+  padding: 0 var(--s2);
+  flex: 0 0 auto;
+}
+.dock-tab {
+  width: 30px;
+}
+.dock-tab[aria-selected='true'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.dock-spacer {
+  flex: 1;
+}
+.dock-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.dock-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dock-note {
+  padding: var(--s2) var(--s3);
+  font-size: var(--fs-sm);
+}
+
+/* Dateien */
+.dock-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.dock-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s3) var(--s2);
+  min-height: 32px;
+}
+.dock-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-changes {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.dock-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 var(--s3) var(--s2);
+  padding: 0 var(--s2);
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.dock-search:focus-within {
+  box-shadow: var(--ring);
+}
+.dock-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+}
+.dock-search-input::placeholder {
+  color: var(--text-3);
+}
+.dock-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--s2) var(--s3);
+}
+.dock-working {
+  margin-bottom: var(--s2);
+  padding-bottom: var(--s2);
+}
+.dock-working .section-title {
+  padding: var(--s1) var(--s2);
+}
+.dock-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 26px;
+  padding-right: var(--s2);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.dock-row:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.dock-row[data-active='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.dock-row svg {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+.dock-twist {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  flex: 0 0 13px;
+}
+.dock-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-dir {
+  margin-left: var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.dock-git {
+  flex: 0 0 auto;
+  width: 14px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.dock-git[data-git='M'],
+.dock-gitdot[data-git='M'] {
+  color: var(--warn);
+}
+.dock-git[data-git='U'],
+.dock-git[data-git='A'],
+.dock-gitdot[data-git='U'],
+.dock-gitdot[data-git='A'] {
+  color: var(--ok);
+}
+.dock-git[data-git='D'],
+.dock-gitdot[data-git='D'] {
+  color: var(--danger);
+}
+.dock-git[data-git='R'],
+.dock-gitdot[data-git='R'] {
+  color: var(--tone-codex);
+}
+.dock-gitdot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+.dock-touched {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-2);
+}
+.dock-chats {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-xs);
+}
+.dock-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 110px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-chat:hover {
+  background: var(--line-strong);
+  color: var(--text);
+}
+.dock-row:hover .dock-chat {
+  background: var(--line-strong);
+}
+
+/* Reiter für Dateien und Terminals */
+.dock-viewer,
+.dock-terminal {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.dock-filetabs,
+.dock-termtabs {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0 var(--s2) var(--s1);
+  overflow-x: auto;
+  flex: 0 0 auto;
+  scrollbar-width: none;
+}
+.dock-filetab {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding-left: var(--s2);
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.dock-filetab[aria-selected='true'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.dock-filetab:hover {
+  color: var(--text);
+}
+.dock-filetab-name {
+  color: inherit;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dock-filetab .icon-btn {
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  opacity: 0.6;
+}
+.dock-filetab:hover .icon-btn,
+.dock-filetab[aria-selected='true'] .icon-btn {
+  opacity: 1;
+}
+
+/* Betrachter */
+.dock-fileinfo {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s3) var(--s1);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  flex: 0 0 auto;
+}
+.dock-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.dock-save[data-state='saving'],
+.dock-save[data-state='dirty'] {
+  color: var(--text-2);
+}
+.dock-save[data-state='error'] {
+  color: var(--danger);
+}
+.dock-changed {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 var(--s2) var(--s1);
+  padding: var(--s1) var(--s2) var(--s1) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  flex: 0 0 auto;
+}
+.dock-changed span {
+  flex: 1;
+}
+.dock-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  margin: 0 var(--s2);
+}
+.dock-editor .cm-editor {
+  height: 100%;
+}
+
+/* Terminal */
+.dock-terms {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.dock-term {
+  position: absolute;
+  inset: 0;
+  padding: var(--s1) var(--s2) var(--s2) var(--s3);
+  overflow: hidden;
+}
+.dock-term .xterm {
+  height: 100%;
+}
+.dock-term .xterm-viewport {
+  background: transparent !important;
+}
+
+/* Datei-Suche (Befehl) */
+.dock-picker-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding-top: 14vh;
+  background: var(--overlay);
+}
+.dock-picker {
+  width: min(520px, calc(100vw - 32px));
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+.dock-picker-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--s4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  outline: none;
+}
+.dock-picker-input::placeholder {
+  color: var(--text-3);
+}
+.dock-picker-list {
+  max-height: 320px;
+  overflow: auto;
+  padding: 0 var(--s2) var(--s2);
+}
+.dock-picker-item[aria-selected='true'] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.dock-picker-item .dock-dir {
+  margin-left: auto;
+}

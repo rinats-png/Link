@@ -25,7 +25,7 @@ try {
   const waitingChat = (await api('POST', '/api/vault/create', { folder: '', kind: 'chat', name: 'Wartender Chat' })).json.path;
   const workingChat = (await api('POST', '/api/vault/create', { folder: '', kind: 'chat', name: 'Arbeitender Chat' })).json.path;
   const now = Date.now();
-  const activity = [
+  let activity = [
     { path: waitingChat, name: 'Wartender Chat', provider: 'demo', status: 'waiting', since: now - 120_000, request: { id: 'r1', kind: 'permission', tool: 'Bash', summary: 'npm test ausführen', at: now - 120_000 } },
     { path: workingChat, name: 'Arbeitender Chat', provider: 'demo', status: 'working', since: now - 60_000, line: 'Liest src/index.ts' },
   ];
@@ -34,9 +34,31 @@ try {
   page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  await ctx.addInitScript(() => {
+    // Simulated browser notifications while the window "is in the background".
+    window.__notes = [];
+    window.Notification = class {
+      static permission = 'granted';
+      static requestPermission() {
+        return Promise.resolve('granted');
+      }
+      constructor(title, options) {
+        window.__notes.push({ title, options });
+      }
+      close() {}
+    };
+    document.hasFocus = () => false;
+    // Records what the sidebar rows put on a drag.
+    window.__drag = null;
+    document.addEventListener('dragstart', (e) => {
+      window.__drag = { types: [...e.dataTransfer.types], effect: e.dataTransfer.effectAllowed, path: e.dataTransfer.getData('application/x-tessera-path'), paths: e.dataTransfer.getData('application/x-tessera-paths') };
+    });
+  });
+  let wsRoute;
   await page.route('**/api/activity', (route) => route.fulfill({ json: activity }));
   // The real server may push its own activity; keep the simulated list authoritative.
   await page.routeWebSocket(/\/ws$/, (ws) => {
+    wsRoute = ws;
     const server = ws.connectToServer();
     server.onMessage((message) => {
       if (typeof message === 'string' && message.includes('"type":"activity"')) return;
@@ -132,6 +154,10 @@ try {
   await eventually(() => exists('Ziel/Umbenannt.md'), 5000, 'moved by drag and drop');
   assert.equal(await exists('Umbenannt.md'), false);
   await page.locator('.toast', { hasText: 'verschoben' }).getByRole('button', { name: 'Rückgängig' }).waitFor();
+
+  assert.deepEqual(await page.evaluate(() => window.__drag.types.includes('application/x-tessera-path')), true, 'drag carries the path type');
+  assert.equal(await page.evaluate(() => window.__drag.effect), 'copyMove');
+  assert.equal(await page.evaluate(() => window.__drag.path), 'Umbenannt.md');
 
   // Reorder inside the folder: put the second note before the first.
   await api('POST', '/api/vault/create', { folder: 'Ziel', kind: 'note', name: 'Zweite' });
@@ -283,7 +309,7 @@ try {
   await eventually(async () => Math.abs((await widthOf('.pane[data-pane="main"]')) - (await widthOf('.pane[data-pane="split"]'))) < 4, 3000, 'divider balanced');
 
   // Move a tab to the other side from its menu, close others, history.
-  const tab = page.locator('.pane[data-pane="main"]').getByRole('tab').first();
+  const tab = page.locator('.pane[data-pane="main"]').getByRole('tab').last();
   await tab.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Nach rechts verschieben' }).click();
   await eventually(async () => (await splitPane.getByRole('tab').count()) >= 2, 3000, 'tab moved right');
@@ -294,6 +320,46 @@ try {
   const tabCount = () => page.getByRole('tab').count();
   while ((await tabCount()) > 0) await page.keyboard.press('Control+w');
   await page.locator('.start-view').waitFor();
+
+  // Server-side rename (an agent, a script): the tab follows.
+  await row('Ziel/Zweite.md').click();
+  await page.getByRole('tab', { name: /Zweite/ }).waitFor();
+  await api('POST', '/api/vault/move', { from: 'Ziel/Zweite.md', to: 'Ziel/Dritte.md' });
+  await page.getByRole('tab', { name: /Dritte/ }).waitFor();
+
+  // Several rows picked with Ctrl move together and carry both paths.
+  await api('POST', '/api/vault/create', { folder: '', kind: 'folder', name: 'Sammlung' });
+  await row('Sammlung').waitFor();
+  await row('Ziel/Dritte.md').click();
+  await row('Ziel/Umbenannt.md').click({ modifiers: ['Control'] });
+  await row('Ziel/Dritte.md').dragTo(row('Sammlung'));
+  await eventually(async () => (await exists('Sammlung/Dritte.md')) && (await exists('Sammlung/Umbenannt.md')), 5000, 'both selected rows moved');
+  assert.equal(JSON.parse(await page.evaluate(() => window.__drag.paths)).length, 2);
+
+  // A tab dropped on the right half of the workspace splits the view; Ctrl+\ toggles it.
+  const ws = await page.locator('.workspace').boundingBox();
+  await page.locator('.pane[data-pane="main"] [role="tab"]').first().dragTo(page.locator('.workspace'), { targetPosition: { x: ws.width * 0.8, y: 400 } });
+  await splitPane.waitFor();
+  await page.keyboard.press('Control+\\');
+  await splitPane.waitFor({ state: 'detached' });
+
+  // A canvas tab shows the status of the chats on it.
+  await api('PUT', '/api/vault/file', {
+    path: 'Karte.canvas',
+    content: JSON.stringify({ nodes: [{ id: 'n1', type: 'file', file: waitingChat, x: 0, y: 0, width: 300, height: 200 }], edges: [] }),
+  });
+  await row('Karte.canvas').click();
+  await page.getByRole('tab', { name: /Karte/ }).locator('.dot[data-status="waiting"]').waitFor();
+
+  // Browser notifications: a chat that finishes while the window is in the background.
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await settings.getByRole('button', { name: 'Benachrichtigungen' }).click();
+  await settings.getByRole('switch').click();
+  await eventually(async () => (await settings.getByRole('switch').getAttribute('aria-checked')) === 'true', 3000, 'notifications on');
+  await page.keyboard.press('Escape');
+  activity = [activity[0], { ...activity[1], status: 'done', since: Date.now(), line: 'Alles erledigt' }];
+  wsRoute.close(); // the client reconnects and reloads the activity
+  await eventually(async () => (await page.evaluate(() => window.__notes)).some((n) => /Arbeitender Chat ist fertig/.test(n.title)), 10000, 'notification for the finished chat');
 
   // ?open= window
   const popup = await ctx.newPage();

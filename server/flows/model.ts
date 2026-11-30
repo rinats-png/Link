@@ -26,6 +26,8 @@ export interface Flow {
   members: Map<string, Member>;
   /** Edges that leave a member and end at a member. */
   edges: CanvasEdge[];
+  /** x position per member node. */
+  x: Map<string, number>;
 }
 
 export const edgeMode = (e: CanvasEdge): EdgeMode => e.mode ?? 'always';
@@ -65,7 +67,8 @@ export function flowFromCanvas(canvasPath: string, canvas: CanvasFile, groupId: 
     if (target && target.type !== 'group') members.set(target.id, memberOf(target, false));
   }
   const edges = canvas.edges.filter((e) => members.has(e.fromNode) && members.has(e.toNode));
-  return { canvas: canvasPath, groupId, label: group.label?.trim() || 'Flow', config: group.flow, members, edges };
+  const x = new Map([...members.keys()].map((id) => [id, byId.get(id)!.x]));
+  return { canvas: canvasPath, groupId, label: group.label?.trim() || 'Flow', config: group.flow, members, edges, x };
 }
 
 /** All flow frames of a canvas. */
@@ -79,10 +82,20 @@ export function flowsOfCanvas(canvasPath: string, canvas: CanvasFile): Flow[] {
   return out;
 }
 
-/** Member chats without an incoming edge from another member. */
+/**
+ * Member chats without an incoming edge from another member. When every chat has one (a loop such as
+ * Bauer ⇄ Tester), conditional edges (`when`) do not count; failing that, the leftmost chat starts.
+ */
 export function startNodes(flow: Flow): Member[] {
-  const fed = new Set(flow.edges.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));
-  return [...flow.members.values()].filter((m) => m.kind === 'chat' && m.inside && !fed.has(m.id));
+  const chats = [...flow.members.values()].filter((m) => m.kind === 'chat' && m.inside);
+  const free = (edges: CanvasEdge[]) => {
+    const fed = new Set(edges.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));
+    return chats.filter((m) => !fed.has(m.id));
+  };
+  let starts = free(flow.edges);
+  if (!starts.length) starts = free(flow.edges.filter((e) => !e.when?.trim()));
+  if (!starts.length && chats.length) starts = [chats.reduce((a, b) => (flow.x.get(b.id)! < flow.x.get(a.id)! ? b : a))];
+  return starts;
 }
 
 export const outgoing = (flow: Flow, nodeId: string) => flow.edges.filter((e) => e.fromNode === nodeId);

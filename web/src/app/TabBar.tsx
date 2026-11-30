@@ -89,7 +89,7 @@ const TabItem = memo(function TabItem({ tab, paneId, pane, index, showDir, renam
       aria-selected={isActive}
       tabIndex={isActive ? 0 : -1}
       title={tab.path}
-      data-path={tab.path}
+      data-tab-path={tab.path}
       draggable={!renaming}
       onDragStart={(e) => {
         e.dataTransfer.setData(TAB_TYPE, tab.id);

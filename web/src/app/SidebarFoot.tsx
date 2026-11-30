@@ -10,7 +10,7 @@ import { useShellActivity, waitingLine } from './inbox';
 import { formatAge, openPalette, openSettings, useNow, useShell } from './shell';
 import { PATH_TYPE } from './SidebarTree';
 
-const MORE_STEP = 6;
+const MORE_STEP = 5;
 const MORE_MAX = 20;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);

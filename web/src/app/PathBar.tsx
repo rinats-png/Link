@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react';
 import { activeTab, useTabs, type Pane, type PaneId } from '../store/tabs';
 import { useVault } from '../store/vault';
-import { basename, displayName } from '../lib/paths';
+import { displayName } from '../lib/paths';
 import { revealInSidebar } from './shell';
 
 /** Slim line under the tab bar: where the open file lives (clickable), plus back/forward through the history. */
@@ -16,8 +16,10 @@ export function PathBar({ paneId, pane }: { paneId: PaneId; pane: Pane }) {
   if (tab) {
     const parts = tab.path.split('/');
     parts.slice(0, -1).forEach((_, i) => crumbs.push({ label: parts[i]!, path: parts.slice(0, i + 1).join('/') }));
-    crumbs.push({ label: entryName ?? displayName(tab.path) ?? basename(tab.path), path: tab.path });
+    crumbs.push({ label: entryName ?? displayName(tab.path), path: tab.path });
   }
+
+  if (!tab && nav.list.length < 2) return null;
 
   return (
     <nav className="pathbar" aria-label="Pfad">
