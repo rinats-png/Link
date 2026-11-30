@@ -21,6 +21,10 @@ interface TabsState {
   split: Pane | null;
   /** Pane that receives `open()` by default. */
   focused: PaneId;
+  /** Most recently opened paths, newest first (command palette). */
+  recent: string[];
+  /** Back/forward history of the active tab (not persisted). */
+  nav: { list: string[]; index: number };
 
   /** Opens `path` (or activates its existing tab) in `pane` (default: focused pane). */
   open(path: string, pane?: PaneId): void;
@@ -36,6 +40,16 @@ interface TabsState {
   renamePath(from: string, to: string): void;
   /** Closes tabs of a deleted path (and everything below it). */
   removePath(path: string): void;
+  closeOthers(id: string): void;
+  /** Closes the tabs to the right of `id` within its pane. */
+  closeRight(id: string): void;
+  /** Main ⇄ split column. */
+  moveToOtherPane(id: string): void;
+  closeActive(): void;
+  /** Next (1) or previous (-1) tab of the focused pane, wrapping around. */
+  cycle(dir: 1 | -1): void;
+  back(): void;
+  forward(): void;
 }
 
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -55,12 +69,31 @@ function withoutTab(pane: Pane, id: string): Pane {
   return { tabs, activeId };
 }
 
+/**
+ * `?open=<path>` (set by "In neuem Browser-Tab öffnen") starts an independent window:
+ * its tabs live in sessionStorage so they neither read nor overwrite the other window's tabs.
+ */
+const openParam = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('open') : null;
+const isolated = (() => {
+  try {
+    if (openParam) sessionStorage.setItem('tessera.isolated', '1');
+    return sessionStorage.getItem('tessera.isolated') === '1';
+  } catch {
+    return false;
+  }
+})();
+
+const RECENT_MAX = 24;
+const pushRecent = (list: string[], path: string) => [path, ...list.filter((p) => p !== path)].slice(0, RECENT_MAX);
+
 export const useTabs = create<TabsState>()(
   persist(
     (set, get) => ({
       main: emptyPane(),
       split: null,
       focused: 'main',
+      recent: [],
+      nav: { list: [], index: -1 },
 
       open(path, paneId) {
         const s = get();
@@ -76,7 +109,7 @@ export const useTabs = create<TabsState>()(
               tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
               return { tabs, activeId: tab.id };
             })();
-        set({ [target]: next, focused: target } as Partial<TabsState>);
+        set({ [target]: next, focused: target, recent: pushRecent(s.recent, path) } as Partial<TabsState>);
       },
 
       close(id) {
@@ -139,7 +172,61 @@ export const useTabs = create<TabsState>()(
         set({ main: { ...s.main, tabs: [...s.main.tabs, ...moved] }, split: null, focused: 'main' });
       },
 
+      closeOthers(id) {
+        const s = get();
+        const p = paneOf(s, id);
+        if (!p) return;
+        const pane = p === 'main' ? s.main : s.split!;
+        const keep = pane.tabs.filter((t) => t.id === id);
+        set({ [p]: { tabs: keep, activeId: id }, focused: p } as Partial<TabsState>);
+      },
+
+      closeRight(id) {
+        const s = get();
+        const p = paneOf(s, id);
+        if (!p) return;
+        const pane = p === 'main' ? s.main : s.split!;
+        const i = pane.tabs.findIndex((t) => t.id === id);
+        const tabs = pane.tabs.slice(0, i + 1);
+        const activeId = tabs.some((t) => t.id === pane.activeId) ? pane.activeId : id;
+        set({ [p]: { tabs, activeId } } as Partial<TabsState>);
+      },
+
+      moveToOtherPane(id) {
+        const s = get();
+        const p = paneOf(s, id);
+        if (p === 'main') get().moveTab(id, Number.MAX_SAFE_INTEGER, 'split');
+        else if (p === 'split') get().moveTab(id, Number.MAX_SAFE_INTEGER, 'main');
+      },
+
+      closeActive() {
+        const s = get();
+        const pane = s.focused === 'split' && s.split ? s.split : s.main;
+        if (pane.activeId) get().close(pane.activeId);
+      },
+
+      cycle(dir) {
+        const s = get();
+        const id: PaneId = s.focused === 'split' && s.split ? 'split' : 'main';
+        const pane = id === 'split' ? s.split! : s.main;
+        if (pane.tabs.length < 2) return;
+        const i = pane.tabs.findIndex((t) => t.id === pane.activeId);
+        get().activate(pane.tabs[(i + dir + pane.tabs.length) % pane.tabs.length]!.id);
+      },
+
+      back() {
+        const { list, index } = get().nav;
+        if (index > 0) goTo(index - 1, list);
+      },
+
+      forward() {
+        const { list, index } = get().nav;
+        if (index < list.length - 1) goTo(index + 1, list);
+      },
+
       renamePath(from, to) {
+        const mapAll = (list: string[]) => list.map((p) => remapPath(p, from, to) ?? p);
+        set((s) => ({ recent: mapAll(s.recent), nav: { ...s.nav, list: mapAll(s.nav.list) } }));
         const fix = (pane: Pane): Pane => ({
           ...pane,
           tabs: pane.tabs.map((t) => {
@@ -155,13 +242,23 @@ export const useTabs = create<TabsState>()(
         const s = get();
         const drop = (pane: Pane) => pane.tabs.filter((t) => isSameOrBelow(t.path, path)).reduce(withoutTab2, pane);
         const split = s.split ? drop(s.split) : null;
-        set({ main: drop(s.main), split: split && split.tabs.length ? split : null, focused: split?.tabs.length ? s.focused : 'main' });
+        // Gone files leave the history, so back/forward never lands on a dead path.
+        const keep = (p: string) => !isSameOrBelow(p, path);
+        const list = s.nav.list.filter(keep);
+        const index = Math.max(-1, Math.min(list.length - 1, s.nav.index - (s.nav.list.length - list.length)));
+        set({
+          main: drop(s.main),
+          split: split && split.tabs.length ? split : null,
+          focused: split?.tabs.length ? s.focused : 'main',
+          recent: s.recent.filter(keep),
+          nav: { list, index },
+        });
       },
     }),
     {
       name: 'tessera.tabs',
-      storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ main: s.main, split: s.split, focused: s.focused }),
+      storage: createJSONStorage(() => (isolated ? sessionStorage : localStorage)),
+      partialize: (s) => ({ main: s.main, split: s.split, focused: s.focused, recent: s.recent }),
     },
   ),
 );
@@ -184,3 +281,49 @@ onVaultEvent((e) => {
   if (e.type === 'moved') useTabs.getState().renamePath(e.from, e.to);
   else useTabs.getState().removePath(e.path);
 });
+
+
+// ───────────── back / forward history ─────────────
+
+let navigating = false;
+
+function pathOfFocused(s: TabsState): string | null {
+  return activeTab(s.focused === 'split' && s.split ? s.split : s.main)?.path ?? null;
+}
+
+function goTo(index: number, list: string[]): void {
+  const path = list[index];
+  if (path === undefined) return;
+  navigating = true;
+  try {
+    const s = useTabs.getState();
+    const existing = [s.main, s.split].flatMap((p, i) => (p?.tabs.find((t) => t.path === path) ? [i === 0 ? 'main' : 'split'] : []));
+    if (existing.length) {
+      const pane = existing[0] as PaneId;
+      useTabs.getState().activate((pane === 'main' ? s.main : s.split!).tabs.find((t) => t.path === path)!.id);
+    } else s.open(path);
+    useTabs.setState({ nav: { list, index } });
+  } finally {
+    navigating = false;
+  }
+}
+
+useTabs.subscribe((s, prev) => {
+  if (navigating) return;
+  const path = pathOfFocused(s);
+  if (!path || path === pathOfFocused(prev)) return;
+  const { list, index } = s.nav;
+  if (list[index] === path) return;
+  const next = [...list.slice(0, index + 1), path].slice(-100);
+  useTabs.setState({ nav: { list: next, index: next.length - 1 } });
+});
+
+// First path of the history for an already restored session.
+{
+  const s = useTabs.getState();
+  const p = pathOfFocused(s);
+  if (p) useTabs.setState({ nav: { list: [p], index: 0 } });
+}
+
+// `?open=<path>`: show exactly that file in this window.
+if (openParam) useTabs.getState().open(openParam, 'main');

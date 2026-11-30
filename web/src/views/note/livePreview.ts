@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import { StateField, type EditorState, type Range } from '@codemirror/state';
+import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 
 /**
@@ -124,6 +124,16 @@ class TableWidget extends WidgetType {
   }
 }
 
+/** Markup stays hidden everywhere while the editor has no focus (like a read-only page). */
+const focusEffect = StateEffect.define<boolean>();
+const focused = StateField.define<boolean>({
+  create: () => false,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(focusEffect)) return e.value;
+    return value;
+  },
+});
+
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 const hidden = Decoration.replace({});
 const dim = Decoration.mark({ class: 'cm-syntax' });
@@ -133,7 +143,9 @@ function build(state: EditorState): DecorationSet {
   const out: Range<Decoration>[] = [];
   const doc = state.doc;
   const sel = state.selection.ranges;
+  const hasFocus = state.field(focused);
   const touches = (from: number, to: number) => {
+    if (!hasFocus) return false;
     const a = doc.lineAt(from).from;
     const b = doc.lineAt(to).to;
     return sel.some((r) => r.from <= b && r.to >= a);
@@ -200,6 +212,8 @@ function build(state: EditorState): DecorationSet {
         const isTask = n.node.nextSibling?.name === 'Task';
         const bulletMark = /^[-*+]$/.test(doc.sliceString(from, to));
         const end = spaceAfter(to);
+        const ls = doc.lineAt(from).from;
+        if (from > ls && !doc.sliceString(ls, from).trim()) out.push(Decoration.mark({ class: 'cm-indent' }).range(ls, from));
         if (isTask) out.push(hidden.range(from, end));
         else if (bulletMark && !touches(from, to)) out.push(bullet.range(from, end));
         else out.push(Decoration.mark({ class: 'cm-lmark' + (bulletMark ? '' : ' cm-lnum') }).range(from, end));
@@ -270,14 +284,22 @@ function build(state: EditorState): DecorationSet {
   return Decoration.set(out, true);
 }
 
-export const livePreview = StateField.define<DecorationSet>({
+const decorations = StateField.define<DecorationSet>({
   create: (state) => build(state),
   update(value, tr) {
-    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state);
+    if (
+      tr.docChanged ||
+      tr.selection ||
+      tr.effects.some((e) => e.is(focusEffect)) ||
+      syntaxTree(tr.state) !== syntaxTree(tr.startState)
+    )
+      return build(tr.state);
     return value;
   },
   provide: (f) => EditorView.decorations.from(f),
 });
+
+export const livePreview = [focused, decorations, EditorView.focusChangeEffect.of((_s, f) => focusEffect.of(f))];
 
 /** Ctrl/Cmd+click on a link opens it in a new tab. */
 export const linkClicks = EditorView.domEventHandlers({

@@ -61,7 +61,9 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
         server.once('error', reject);
         server.listen(config.port, config.host, () => {
           const addr = server.address();
-          resolve(typeof addr === 'object' && addr ? addr.port : config.port);
+          // Agents get the real address in TESSERA_URL (port 0 in tests).
+          if (typeof addr === 'object' && addr) config.port = addr.port;
+          resolve(config.port);
         });
       }),
     close: async () => {

@@ -21,7 +21,8 @@ const short = (s: string, n = 48) => truncate(s.replace(/\s+/g, ' ').trim(), n);
 /** First words of a shell command, without `cd …&&` prefixes and env assignments. */
 export function commandHead(cmd: string): string {
   let c = cmd.trim();
-  c = c.replace(/^(bash|sh|zsh)\s+-l?c\s+/, '').replace(/^['"]|['"]$/g, '');
+  const wrapped = /^(?:bash|sh|zsh)\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(c);
+  if (wrapped) c = wrapped[2];
   const parts = c.split(/\s*(?:&&|;|\|\|)\s*/).filter(Boolean);
   const main = parts.find((p) => !/^cd\s/.test(p)) ?? parts[0] ?? c;
   return short(main.replace(/^(\w+=\S+\s+)+/, ''), 40);

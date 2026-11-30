@@ -1,0 +1,845 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { nanoid } from 'nanoid';
+import {
+  DEFAULT_SETTINGS,
+  type ActivityItem,
+  type AgentAnswer,
+  type AgentRequest,
+  type Attachment,
+  type CanvasFile,
+  type ChatFile,
+  type ChatMessage,
+  type ChatStep,
+  type RunStatus,
+  type SendResult,
+  type TurnUsage,
+} from '@shared/types';
+import { placeNode, PLACE_GAP } from '../cards';
+import type { ChatService, SendOptions, ServerContext, TurnHooks, TurnInfo } from '../context';
+import { HttpError } from '../errors';
+import { readJson, writeJson } from '../vault/fsutil';
+import { dirnameOf, displayName, isSameOrBelow, joinVault, normalizeVaultPath } from '../vault/paths';
+import { remapPath } from '../vault/refs';
+import { sanitizeName, uniqueName } from '../vault/vault';
+import { assistantPrompt } from './assistant-prompt';
+import { truncate } from './labels';
+import { ClaudeProvider } from './providers/claude';
+import { CodexProvider } from './providers/codex';
+import { DemoProvider } from './providers/demo';
+import type { AskRequest, Provider, TurnInput, TurnSink } from './providers/types';
+import { routeModel } from './routing';
+
+const FLUSH_MS = 1000;
+const RECENT_MAX = 20;
+const HISTORY_MAX = 24;
+const STOP_GRACE_MS = 5000;
+export const SLOT_WAIT_LABEL = 'wartet auf einen freien Platz';
+export const RESTART_ERROR = 'Beim Neustart unterbrochen';
+
+interface PendingAsk {
+  request: AgentRequest;
+  resolve(a: AgentAnswer): void;
+}
+
+interface Run {
+  path: string;
+  messageId: string;
+  text: string;
+  opts: SendOptions;
+  workdir: string;
+  provider: string;
+  model?: string;
+  routed?: string;
+  stopped: boolean;
+  deleted: boolean;
+  finished: boolean;
+  hasSlot: boolean;
+  wake?: () => void;
+  handle?: { stop(): void };
+  /** Ends the provider wait (used when a stopped provider does not finish on its own). */
+  forceEnd?: () => void;
+  asks: Map<string, PendingAsk>;
+  flushTimer?: NodeJS.Timeout;
+}
+
+type RecentItem = ActivityItem;
+
+const isOpen = (s?: RunStatus) => s === 'working' || s === 'waiting';
+const clone = <T>(v: T): T => structuredClone(v);
+
+/** Compact transcript for a provider that cannot resume the old session (provider switch, branch). */
+export function historyContext(messages: ChatMessage[]): string {
+  const last = messages.slice(-HISTORY_MAX);
+  const lines = last.map((m) => {
+    const who = m.role === 'user' ? 'Nutzer' : 'Agent';
+    const body = m.text.trim() || (m.steps?.length ? `(${m.steps.slice(0, 6).map((s) => s.label).join(', ')})` : '(keine Antwort)');
+    return `${who}: ${truncate(body, 1500)}`;
+  });
+  const scope = messages.length > HISTORY_MAX ? `die neuesten ${HISTORY_MAX} von ${messages.length} Nachrichten` : 'alle Nachrichten';
+  return `Bisheriger Verlauf dieses Chats (${scope}; die frühere Sitzung kann hier nicht fortgesetzt werden):\n\n${lines.join('\n\n')}`;
+}
+
+function composePrompt(text: string, hidden: string[], attachments: { name: string; abs: string; kind: string }[]): string {
+  const parts: string[] = [];
+  if (hidden.length) parts.push(`<kontext>\n${hidden.join('\n\n')}\n</kontext>`);
+  if (attachments.length) parts.push('Anhänge:\n' + attachments.map((a) => `- ${a.name} (${a.kind}): ${a.abs}`).join('\n'));
+  parts.push(text);
+  return parts.join('\n\n');
+}
+
+function lineFor(m: ChatMessage | undefined): string | undefined {
+  if (!m) return undefined;
+  if (isOpen(m.status)) {
+    const open = [...(m.steps ?? [])].reverse().find((s) => !s.endedAt);
+    if (open) return open.label;
+    const tail = m.text.trim().split('\n').pop();
+    if (tail) return truncate(tail, 140);
+    return m.steps?.at(-1)?.label;
+  }
+  if (m.status === 'error' && m.error) return truncate(m.error.split('\n')[0], 140);
+  const first = m.text.trim().split('\n').find((l) => l.trim());
+  return first ? truncate(first.trim(), 140) : m.error ? truncate(m.error, 140) : undefined;
+}
+
+/**
+ * The agent runtime: the only writer of `.chat` files. One run per chat at a time; further
+ * messages wait in `chat.queue`. While a run streams, the in-memory chat is the source of truth
+ * and is written at most once per FLUSH_MS and at the end of the turn.
+ */
+export class ChatRuntime implements ChatService {
+  readonly providers = new Map<string, Provider>();
+  private live = new Map<string, ChatFile>();
+  private runs = new Map<string, Run>();
+  private locks = new Map<string, Promise<unknown>>();
+  private queueOpts = new Map<string, SendOptions>();
+  private hooks: TurnHooks[] = [];
+  private active = 0;
+  private waiters: Run[] = [];
+  private recent: RecentItem[] = [];
+  private recentLoaded?: Promise<void>;
+  private activityTimer?: NodeJS.Timeout;
+  private recentFile: string;
+
+  constructor(private ctx: ServerContext) {
+    this.recentFile = path.join(ctx.config.appDir, 'activity.json');
+    for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir }), new CodexProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
+      this.providers.set(p.id, p);
+    }
+    ctx.bus.on('vault.moved', ({ from, to }) => this.onMoved(from, to));
+    ctx.bus.on('vault.deleted', ({ path: p }) => this.onDeleted(p));
+    ctx.bus.on('settings.changed', () => this.wakeWaiters());
+  }
+
+  registerProvider(p: Provider): void {
+    this.providers.set(p.id, p);
+  }
+
+  onTurn(hooks: TurnHooks): void {
+    this.hooks.push(hooks);
+  }
+
+  isBusy(p: string): boolean {
+    return this.runs.has(this.norm(p));
+  }
+
+  // ───────────── files ─────────────
+
+  private norm(p: string): string {
+    const rel = normalizeVaultPath(p);
+    if (!rel.endsWith('.chat')) throw new HttpError(400, 'Keine .chat-Datei');
+    return rel;
+  }
+
+  private lock<T>(p: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(p) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    this.locks.set(p, next);
+    next.then(
+      () => this.locks.get(p) === next && this.locks.delete(p),
+      () => this.locks.get(p) === next && this.locks.delete(p),
+    );
+    return next;
+  }
+
+  private async readDisk(p: string): Promise<ChatFile> {
+    const { content } = await this.ctx.vault.readFile(p);
+    let chat: ChatFile;
+    try {
+      chat = JSON.parse(content) as ChatFile;
+    } catch {
+      throw new HttpError(422, 'Chat-Datei ist kein gültiges JSON');
+    }
+    if (!chat || typeof chat !== 'object' || !Array.isArray(chat.messages)) throw new HttpError(422, 'Chat-Datei ist beschädigt');
+    return chat;
+  }
+
+  private async writeDisk(p: string, chat: ChatFile): Promise<void> {
+    await this.ctx.vault.writeFile(p, JSON.stringify(chat, null, 2) + '\n');
+  }
+
+  /** Reads from disk and repairs turns that were cut off by a restart. Call inside the lock. */
+  private async readRepaired(p: string): Promise<ChatFile> {
+    const chat = await this.readDisk(p);
+    const current = this.runs.get(p)?.messageId;
+    const stale = chat.messages.filter((m) => m.role === 'assistant' && isOpen(m.status) && m.id !== current);
+    if (stale.length) {
+      const now = Date.now();
+      for (const m of stale) {
+        m.status = 'stopped';
+        m.error = RESTART_ERROR;
+        m.endedAt ??= now;
+        for (const s of m.steps ?? []) s.endedAt ??= now;
+      }
+      if (!current) chat.pending = [];
+      chat.updatedAt = now;
+      await this.writeDisk(p, chat);
+    }
+    return chat;
+  }
+
+  async read(path: string): Promise<ChatFile> {
+    const p = this.norm(path);
+    const live = this.live.get(p);
+    if (live) return clone(live);
+    return this.lock(p, () => this.readRepaired(p));
+  }
+
+  async update(path: string, mutate: (chat: ChatFile) => void | ChatFile): Promise<ChatFile> {
+    const p = this.norm(path);
+    return this.lock(p, async () => {
+      const cur = this.live.get(p) ?? (await this.readRepaired(p));
+      const next = mutate(cur) ?? cur;
+      next.updatedAt = Date.now();
+      if (this.runs.has(p) && !this.runs.get(p)!.finished) this.live.set(p, next);
+      if (!this.runs.get(p)?.deleted) await this.writeDisk(p, next);
+      const out = clone(next);
+      this.ctx.hub.broadcast({ type: 'chat.updated', path: p, chat: out });
+      return out;
+    });
+  }
+
+  async workdirFor(path: string): Promise<string> {
+    const p = this.norm(path);
+    const chat = await this.read(p).catch(() => null);
+    return this.workdirOf(p, chat);
+  }
+
+  private async workdirOf(p: string, chat: ChatFile | null): Promise<string> {
+    const wt = chat?.worktree?.path;
+    if (wt && (await fs.stat(wt).catch(() => null))?.isDirectory()) return wt;
+    return this.ctx.projects.workdirFor(p);
+  }
+
+  // ───────────── sending ─────────────
+
+  async send(path: string, text: string, opts: SendOptions = {}): Promise<SendResult> {
+    const p = this.norm(path);
+    const body = typeof text === 'string' ? text.trim() : '';
+    if (!body && !opts.attachments?.length) throw new HttpError(400, 'Nachricht ist leer');
+
+    if (this.runs.has(p)) {
+      const id = nanoid(10);
+      await this.update(p, (c) => {
+        (c.queue ??= []).push({ id, text: body, at: Date.now() });
+      });
+      if (Object.keys(opts).length) this.queueOpts.set(id, opts);
+      this.activitySoon();
+      return { queued: true, id };
+    }
+
+    // Claim the chat synchronously so a concurrent send queues instead of starting a second run.
+    const run: Run = {
+      path: p,
+      messageId: nanoid(10),
+      text: body,
+      opts,
+      workdir: '',
+      provider: '',
+      stopped: false,
+      deleted: false,
+      finished: false,
+      hasSlot: false,
+      asks: new Map(),
+    };
+    this.runs.set(p, run);
+    try {
+      const user: ChatMessage = { id: nanoid(10), role: 'user', text: body };
+      if (opts.attachments?.length) user.attachments = opts.attachments;
+      if (opts.via) user.via = opts.via;
+      const assistant: ChatMessage = { id: run.messageId, role: 'assistant', text: '', steps: [], status: 'working', startedAt: Date.now() };
+      await this.update(p, (c) => {
+        if (opts.fresh) {
+          c.clearedAt = c.messages.length;
+          delete c.sessionId;
+        }
+        c.messages.push(user, assistant);
+        c.pending = [];
+      });
+    } catch (err) {
+      this.runs.delete(p);
+      this.live.delete(p);
+      throw err;
+    }
+    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status: 'working', messageId: run.messageId });
+    this.activitySoon();
+    void this.execute(run);
+    return { messageId: run.messageId };
+  }
+
+  private msg(run: Run): ChatMessage | undefined {
+    const chat = this.live.get(run.path);
+    if (!chat) return undefined;
+    for (let i = chat.messages.length - 1; i >= 0; i--) if (chat.messages[i].id === run.messageId) return chat.messages[i];
+    return undefined;
+  }
+
+  private dirty(run: Run): void {
+    if (run.flushTimer || run.finished) return;
+    run.flushTimer = setTimeout(() => {
+      run.flushTimer = undefined;
+      const chat = this.live.get(run.path);
+      if (!chat || run.finished || run.deleted) return;
+      const p = run.path;
+      this.lock(p, () => this.writeDisk(p, chat)).catch((err) => console.error('[agents] flush failed:', err));
+    }, FLUSH_MS);
+  }
+
+  private addStep(run: Run, step: ChatStep): void {
+    const m = this.msg(run);
+    if (!m || run.finished) return;
+    (m.steps ??= []).push(step);
+    this.ctx.hub.broadcast({ type: 'chat.step', path: run.path, messageId: run.messageId, step });
+    this.dirty(run);
+    this.activitySoon();
+  }
+
+  private updateStep(run: Run, step: ChatStep): void {
+    const m = this.msg(run);
+    if (!m || run.finished) return;
+    const steps = (m.steps ??= []);
+    const i = steps.findIndex((s) => s.id === step.id);
+    if (i >= 0) steps[i] = step;
+    else steps.push(step);
+    this.ctx.hub.broadcast({ type: 'chat.step.update', path: run.path, messageId: run.messageId, step });
+    this.dirty(run);
+    this.activitySoon();
+  }
+
+  private async execute(run: Run): Promise<void> {
+    let error: string | undefined;
+    let usage: TurnUsage | undefined;
+    try {
+      await this.acquireSlot(run);
+      if (run.stopped) return await this.finalize(run, undefined, undefined);
+      const chat = this.live.get(run.path);
+      if (!chat) throw new Error('Chat nicht geladen');
+      run.workdir = await this.workdirOf(run.path, chat);
+      run.provider = chat.provider;
+      this.ctx.bus.emit('chat.started', { path: run.path, messageId: run.messageId, workdir: run.workdir });
+
+      const provider = this.providers.get(chat.provider);
+      if (!provider) throw new Error(`Unbekannte KI „${chat.provider}“`);
+      const info = await provider.info();
+      if (!info.available) throw new Error(info.hint ?? `${info.name} ist auf diesem Rechner nicht verfügbar`);
+
+      let model = run.opts.model ?? chat.model;
+      if (!model || model === 'default') model = undefined;
+      if (model === 'auto') {
+        const settings = this.ctx.settings.get();
+        const r = routeModel(run.text, settings.routing ?? DEFAULT_SETTINGS.routing, { attachments: run.opts.attachments });
+        model = r.model;
+        run.routed = r.model;
+        const now = Date.now();
+        this.addStep(run, { id: nanoid(10), kind: 'other', label: `Modell: ${r.model} · automatisch gewählt`, detail: r.reasons.join(' · ') || 'normale Aufgabe', ok: true, at: now, endedAt: now });
+      }
+      run.model = model;
+
+      const { prompt, systemAppend, addDirs, attachments } = this.buildPrompt(run, chat, provider);
+      const info0 = this.turnInfo(run, chat);
+      for (const h of this.hooks) {
+        if (!h.before) continue;
+        try {
+          await h.before(info0);
+        } catch (err) {
+          console.error('[agents] onTurn.before failed:', err);
+        }
+      }
+      if (run.stopped) return await this.finalize(run, undefined, undefined);
+
+      const { config } = this.ctx;
+      const host = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host;
+      const input: TurnInput = {
+        cwd: run.workdir,
+        prompt,
+        text: run.text,
+        sessionId: chat.sessionId,
+        model,
+        effort: chat.effort,
+        permission: chat.permission ?? 'edits',
+        systemAppend,
+        addDirs,
+        attachments,
+        chatPath: run.path,
+        env: {
+          TESSERA_URL: `http://${host}:${config.port}`,
+          TESSERA_CHAT: run.path,
+          TESSERA_VAULT: config.root,
+          TESSERA_CTL: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
+        },
+      };
+      await fs.mkdir(run.workdir, { recursive: true }).catch(() => {});
+
+      error = await new Promise<string | undefined>((resolve) => {
+        let ended = false;
+        const end = (e?: string) => {
+          if (ended) return;
+          ended = true;
+          resolve(e);
+        };
+        run.forceEnd = () => end();
+        const sink: TurnSink = {
+          text: (d) => {
+            const m = this.msg(run);
+            if (!m || ended || !d) return;
+            m.text += d;
+            this.ctx.hub.broadcast({ type: 'chat.delta', path: run.path, messageId: run.messageId, text: d });
+            this.dirty(run);
+          },
+          step: (s) => !ended && this.addStep(run, s),
+          stepUpdate: (s) => !ended && this.updateStep(run, s),
+          session: (id) => {
+            const c = this.live.get(run.path);
+            if (c && c.sessionId !== id) {
+              c.sessionId = id;
+              this.dirty(run);
+            }
+          },
+          usage: (u) => {
+            usage = { ...u, model: u.model ?? run.routed ?? run.model };
+          },
+          ask: (req) => this.ask(run, req),
+          done: () => end(),
+          error: (msg) => end(msg || 'Unbekannter Fehler'),
+        };
+        try {
+          run.handle = provider.run(input, sink);
+        } catch (err) {
+          end(err instanceof Error ? err.message : String(err));
+        }
+        if (run.stopped) this.stopRun(run);
+      });
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    await this.finalize(run, error, usage);
+  }
+
+  private buildPrompt(run: Run, chat: ChatFile, provider: Provider) {
+    const { config, projects } = this.ctx;
+    const conv = chat.messages.slice(chat.clearedAt ?? 0).filter((m) => m.id !== run.messageId);
+    conv.pop(); // the user message of this turn
+    const hidden: string[] = [];
+    if (!chat.sessionId && conv.length) hidden.push(historyContext(conv));
+    if (run.opts.hiddenContext) hidden.push(run.opts.hiddenContext);
+
+    const assistantMode = chat.assistant === true || !projects.projectFor(run.path);
+    const sys: string[] = [];
+    if (assistantMode) {
+      sys.push(
+        assistantPrompt({
+          vaultRoot: config.root,
+          chatPath: run.path,
+          ctlPath: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
+          url: `http://127.0.0.1:${config.port}`,
+        }),
+      );
+    }
+    const role = chat.instructions?.trim() ? `## Rolle dieses Chats (Dauer-Anweisungen, gelten immer)\n${chat.instructions.trim()}` : '';
+
+    const addDirs = new Set<string>();
+    if (assistantMode && path.resolve(run.workdir) !== path.resolve(config.root)) addDirs.add(config.root);
+    const attachments = (run.opts.attachments ?? []).map((a) => {
+      const abs = a.vault ? path.join(config.root, ...normalizeVaultPath(a.path).split('/')) : path.resolve(a.path);
+      const dir = a.kind === 'folder' ? abs : path.dirname(abs);
+      const rel = path.relative(run.workdir, dir);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) addDirs.add(dir);
+      return { ...a, abs };
+    });
+
+    let systemAppend: string | undefined;
+    if (provider.systemPrompt) {
+      systemAppend = [...sys, role].filter(Boolean).join('\n\n') || undefined;
+    } else {
+      if (!chat.sessionId) hidden.unshift(...sys);
+      if (role) hidden.push(role);
+    }
+    const prompt = composePrompt(run.text, hidden, attachments);
+    return {
+      prompt,
+      systemAppend,
+      addDirs: [...addDirs],
+      attachments: attachments.map(({ abs, ...a }) => ({ ...a, path: abs, vault: false })) as Attachment[],
+    };
+  }
+
+  private turnInfo(run: Run, chat: ChatFile): TurnInfo {
+    return { path: run.path, messageId: run.messageId, workdir: run.workdir, provider: run.provider, model: run.model, prompt: run.text, chat: clone(chat) };
+  }
+
+  private async ask(run: Run, req: AskRequest): Promise<AgentAnswer> {
+    const denial: AgentAnswer = req.kind === 'permission' ? { kind: 'permission', decision: 'deny', note: 'Zug wurde gestoppt' } : { kind: 'question', answers: [] };
+    if (run.stopped || run.finished) return denial;
+    const request: AgentRequest = { ...req, id: nanoid(10), at: Date.now() } as AgentRequest;
+    const answer = new Promise<AgentAnswer>((resolve) => run.asks.set(request.id, { request, resolve }));
+    await this.update(run.path, (c) => {
+      (c.pending ??= []).push(request);
+      const m = c.messages.find((x) => x.id === run.messageId);
+      if (m) m.status = 'waiting';
+    });
+    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status: 'waiting', messageId: run.messageId });
+    this.activitySoon();
+    return answer;
+  }
+
+  async answer(path: string, requestId: string, answer: AgentAnswer): Promise<void> {
+    const p = this.norm(path);
+    const run = this.runs.get(p);
+    const pending = run?.asks.get(requestId);
+    if (!run || !pending) throw new HttpError(404, 'Keine offene Rückfrage mit dieser Kennung');
+    if (!answer || typeof answer !== 'object' || answer.kind !== pending.request.kind) throw new HttpError(400, 'Antwort passt nicht zur Rückfrage');
+    if (answer.kind === 'permission' && !['allow', 'always', 'deny'].includes(answer.decision)) throw new HttpError(400, 'Ungültige Entscheidung');
+    if (answer.kind === 'question' && !Array.isArray(answer.answers)) throw new HttpError(400, '"answers" fehlt');
+    run.asks.delete(requestId);
+    await this.update(p, (c) => {
+      c.pending = (c.pending ?? []).filter((r) => r.id !== requestId);
+      const m = c.messages.find((x) => x.id === run.messageId);
+      if (m && m.status === 'waiting' && run.asks.size === 0) m.status = 'working';
+    });
+    if (run.asks.size === 0) this.ctx.hub.broadcast({ type: 'chat.status', path: p, status: 'working', messageId: run.messageId });
+    this.activitySoon();
+    pending.resolve(answer);
+  }
+
+  async stop(path: string): Promise<void> {
+    const p = this.norm(path);
+    const run = this.runs.get(p);
+    if (run) return this.stopRun(run);
+    if (!(await fs.stat(await this.ctx.vault.abs(p)).catch(() => null))) throw new HttpError(404, 'Chat nicht gefunden');
+  }
+
+  private stopRun(run: Run): void {
+    run.stopped = true;
+    for (const [id, a] of run.asks) {
+      run.asks.delete(id);
+      a.resolve(a.request.kind === 'permission' ? { kind: 'permission', decision: 'deny', note: 'Zug wurde gestoppt' } : { kind: 'question', answers: [] });
+    }
+    if (run.wake) {
+      this.waiters = this.waiters.filter((w) => w !== run);
+      run.wake();
+    }
+    if (run.handle) {
+      try {
+        run.handle.stop();
+      } catch (err) {
+        console.error('[agents] stop failed:', err);
+      }
+      setTimeout(() => run.forceEnd?.(), STOP_GRACE_MS).unref();
+    }
+  }
+
+  // ───────────── concurrency ─────────────
+
+  private async acquireSlot(run: Run): Promise<void> {
+    let waitStep: ChatStep | undefined;
+    for (;;) {
+      const max = this.ctx.settings.get().maxConcurrentAgents ?? 0;
+      if (run.stopped) break;
+      if (!max || this.active < max) {
+        this.active++;
+        run.hasSlot = true;
+        break;
+      }
+      if (!waitStep) {
+        waitStep = { id: nanoid(10), kind: 'other', label: SLOT_WAIT_LABEL, at: Date.now() };
+        this.addStep(run, waitStep);
+      }
+      await new Promise<void>((resolve) => {
+        run.wake = resolve;
+        this.waiters.push(run);
+      });
+      run.wake = undefined;
+    }
+    if (waitStep) this.updateStep(run, { ...waitStep, ok: !run.stopped, endedAt: Date.now() });
+  }
+
+  private releaseSlot(run: Run): void {
+    if (!run.hasSlot) return;
+    run.hasSlot = false;
+    this.active = Math.max(0, this.active - 1);
+    this.waiters.shift()?.wake?.();
+  }
+
+  private wakeWaiters(): void {
+    const all = this.waiters;
+    this.waiters = [];
+    for (const w of all) w.wake?.();
+  }
+
+  // ───────────── end of turn ─────────────
+
+  private async finalize(run: Run, error: string | undefined, usage: TurnUsage | undefined): Promise<void> {
+    if (run.flushTimer) clearTimeout(run.flushTimer);
+    run.flushTimer = undefined;
+    this.releaseSlot(run);
+    const status: RunStatus = run.stopped ? 'stopped' : error ? 'error' : 'done';
+    const m = this.msg(run);
+    const text = m?.text ?? '';
+    const chat = this.live.get(run.path);
+
+    let extra: Partial<ChatMessage> = {};
+    if (chat && run.workdir) {
+      const info = { ...this.turnInfo(run, chat), status, text };
+      for (const h of this.hooks) {
+        if (!h.after) continue;
+        try {
+          const r = await h.after(info);
+          if (r && typeof r === 'object') extra = { ...extra, ...r };
+        } catch (err) {
+          console.error('[agents] onTurn.after failed:', err);
+        }
+      }
+    }
+
+    let final: ChatFile | undefined;
+    if (!run.deleted) {
+      try {
+        final = await this.update(run.path, (c) => {
+          const msg = c.messages.find((x) => x.id === run.messageId);
+          if (msg) {
+            const now = Date.now();
+            Object.assign(msg, extra);
+            msg.status = status;
+            msg.endedAt = now;
+            if (error && !run.stopped) msg.error = error;
+            if (usage) msg.usage = usage;
+            for (const s of msg.steps ?? []) s.endedAt ??= now;
+          }
+          c.pending = [];
+        });
+      } catch (err) {
+        console.error('[agents] final write failed:', err);
+      }
+    }
+    run.finished = true;
+    this.live.delete(run.path);
+    this.runs.delete(run.path);
+
+    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status, messageId: run.messageId, ...(error && !run.stopped ? { error } : {}) });
+    this.ctx.bus.emit('chat.finished', { path: run.path, messageId: run.messageId, status, text, workdir: run.workdir, ...(usage ? { usage } : {}) });
+
+    if (final && !run.deleted) {
+      const fm = final.messages.find((x) => x.id === run.messageId);
+      await this.remember({
+        path: run.path,
+        name: displayName(run.path, false),
+        provider: final.provider,
+        status,
+        since: fm?.endedAt ?? Date.now(),
+        line: lineFor(fm),
+      });
+    }
+    this.activitySoon();
+
+    // Queued messages go out one after another — but not after a stop.
+    if (final && status !== 'stopped' && final.queue?.length && !this.runs.has(run.path)) {
+      const next = final.queue[0];
+      try {
+        await this.update(run.path, (c) => {
+          c.queue = (c.queue ?? []).filter((q) => q.id !== next.id);
+        });
+        const opts = this.queueOpts.get(next.id) ?? {};
+        this.queueOpts.delete(next.id);
+        await this.send(run.path, next.text, opts);
+      } catch (err) {
+        console.error('[agents] sending queued message failed:', err);
+      }
+    }
+  }
+
+  // ───────────── more chat actions ─────────────
+
+  async clear(path: string): Promise<ChatFile> {
+    const p = this.norm(path);
+    if (this.runs.has(p)) throw new HttpError(409, 'Der Chat arbeitet gerade');
+    return this.update(p, (c) => {
+      c.clearedAt = c.messages.length;
+      delete c.sessionId;
+      c.pending = [];
+    });
+  }
+
+  async removeQueued(path: string, id: string): Promise<void> {
+    this.queueOpts.delete(id);
+    await this.update(path, (c) => {
+      c.queue = (c.queue ?? []).filter((q) => q.id !== id);
+    });
+    this.activitySoon();
+  }
+
+  /** New chat "<Name> · Zweig" next to the original with the messages up to and including `messageId`. */
+  async branch(path: string, messageId: string): Promise<{ path: string }> {
+    const p = this.norm(path);
+    const chat = await this.read(p);
+    const idx = chat.messages.findIndex((m) => m.id === messageId);
+    if (idx < 0) throw new HttpError(404, 'Nachricht nicht gefunden');
+    const folder = dirnameOf(p);
+    const name = await uniqueName(await this.ctx.vault.abs(folder), sanitizeName(`${displayName(p, false)} · Zweig`), '.chat');
+    const target = joinVault(folder, name);
+    const now = Date.now();
+    const messages = clone(chat.messages.slice(0, idx + 1)).map((m) => {
+      if (isOpen(m.status)) m.status = 'stopped';
+      return m;
+    });
+    const next: ChatFile = { version: 1, id: nanoid(12), provider: chat.provider, permission: chat.permission, messages, createdAt: now, updatedAt: now };
+    for (const k of ['model', 'assistant', 'icon', 'instructions', 'effort'] as const) if (chat[k] !== undefined) (next as any)[k] = chat[k];
+    if (chat.clearedAt !== undefined && chat.clearedAt <= idx) next.clearedAt = chat.clearedAt;
+    await this.writeDisk(target, next);
+    return { path: target };
+  }
+
+  // ───────────── activity ─────────────
+
+  private loadRecent(): Promise<void> {
+    this.recentLoaded ??= (async () => {
+      const stored = await readJson<RecentItem[] | null>(this.recentFile, null);
+      if (Array.isArray(stored)) {
+        this.recent = stored.filter((r) => r && typeof r.path === 'string');
+        return;
+      }
+      // No index yet: rebuild it once from the chat files.
+      const files = await this.ctx.vault.listFiles((f) => f.endsWith('.chat'));
+      const items: RecentItem[] = [];
+      for (const f of files) {
+        const chat = await this.readDisk(f).catch(() => null);
+        const m = chat && [...chat.messages].reverse().find((x) => x.role === 'assistant' && x.endedAt);
+        if (!chat || !m) continue;
+        items.push({ path: f, name: displayName(f, false), provider: chat.provider, status: m.status ?? 'done', since: m.endedAt!, line: lineFor(m) });
+      }
+      this.recent = items.sort((a, b) => b.since - a.since).slice(0, RECENT_MAX);
+      await writeJson(this.recentFile, this.recent).catch(() => {});
+    })();
+    return this.recentLoaded;
+  }
+
+  private async remember(item: RecentItem): Promise<void> {
+    await this.loadRecent();
+    this.recent = [item, ...this.recent.filter((r) => r.path !== item.path)].slice(0, RECENT_MAX);
+    await writeJson(this.recentFile, this.recent).catch((err) => console.error('[agents] activity index:', err));
+  }
+
+  async activity(): Promise<ActivityItem[]> {
+    await this.loadRecent();
+    const items: ActivityItem[] = [];
+    for (const run of this.runs.values()) {
+      const chat = this.live.get(run.path);
+      const m = this.msg(run);
+      if (!chat || !m) continue;
+      const item: ActivityItem = {
+        path: run.path,
+        name: displayName(run.path, false),
+        provider: chat.provider,
+        status: m.status ?? 'working',
+        since: m.startedAt ?? Date.now(),
+        line: lineFor(m),
+      };
+      if (m.status === 'waiting' && chat.pending?.length) item.request = chat.pending[0];
+      items.push(item);
+    }
+    items.sort((a, b) => b.since - a.since);
+    for (const r of this.recent) if (!this.runs.has(r.path)) items.push(r);
+    return items;
+  }
+
+  private activitySoon(): void {
+    if (this.activityTimer) return;
+    this.activityTimer = setTimeout(() => {
+      this.activityTimer = undefined;
+      this.activity()
+        .then((items) => this.ctx.hub.broadcast({ type: 'activity', items }))
+        .catch((err) => console.error('[agents] activity failed:', err));
+    }, 150);
+    this.activityTimer.unref?.();
+  }
+
+  // ───────────── vault events ─────────────
+
+  private onMoved(from: string, to: string): void {
+    const remapKeys = <V>(map: Map<string, V>) => {
+      for (const [k, v] of [...map]) {
+        const n = remapPath(k, from, to);
+        if (n !== null && n !== k) {
+          map.delete(k);
+          map.set(n, v);
+        }
+      }
+    };
+    remapKeys(this.runs);
+    remapKeys(this.live);
+    for (const [k, run] of this.runs) run.path = k;
+    let changed = false;
+    this.recent = this.recent.map((r) => {
+      const n = remapPath(r.path, from, to);
+      if (n === null || n === r.path) return r;
+      changed = true;
+      return { ...r, path: n, name: displayName(n, false) };
+    });
+    if (changed) void writeJson(this.recentFile, this.recent).catch(() => {});
+    this.activitySoon();
+  }
+
+  private onDeleted(p: string): void {
+    for (const run of this.runs.values()) {
+      if (!isSameOrBelow(run.path, p)) continue;
+      run.deleted = true;
+      this.stopRun(run);
+    }
+    const before = this.recent.length;
+    this.recent = this.recent.filter((r) => !isSameOrBelow(r.path, p));
+    if (this.recent.length !== before) void writeJson(this.recentFile, this.recent).catch(() => {});
+    this.activitySoon();
+  }
+
+  // ───────────── demo card helper ─────────────
+
+  /** Writes `<name>.html` next to the chat and places it right of the chat on every canvas that shows it. */
+  private async placeCard(chatPath: string, name: string, html: string): Promise<{ path: string; canvases: string[] }> {
+    const { vault } = this.ctx;
+    const folder = dirnameOf(chatPath);
+    const file = joinVault(folder, await uniqueName(await vault.abs(folder), sanitizeName(name), '.html'));
+    await vault.writeFile(file, html);
+    const canvases: string[] = [];
+    for (const c of await vault.listFiles((f) => f.endsWith('.canvas'))) {
+      try {
+        const canvas = JSON.parse((await vault.readFile(c)).content) as CanvasFile;
+        const node = canvas.nodes?.find((n) => n.type === 'file' && n.file === chatPath);
+        if (!node) continue;
+        // Right of the chat; further down while that spot is taken.
+        const [w, h] = [480, 380];
+        const x = node.x + node.width + PLACE_GAP;
+        let y = node.y;
+        for (let i = 0; i < 50; i++) {
+          const hit = canvas.nodes.find((n) => n.type !== 'group' && x < n.x + n.width && x + w > n.x && y < n.y + n.height && y + h > n.y);
+          if (!hit) break;
+          y = hit.y + hit.height + PLACE_GAP;
+        }
+        placeNode(canvas, file, { x, y, width: w, height: h });
+        await vault.writeFile(c, JSON.stringify(canvas, null, 2) + '\n');
+        canvases.push(c);
+      } catch (err) {
+        console.error('[agents] placing card failed:', err);
+      }
+    }
+    return { path: file, canvases };
+  }
+}

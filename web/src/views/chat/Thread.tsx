@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -171,7 +171,7 @@ function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
   );
 }
 
-function UserMessage({ m }: { m: ChatMessage }) {
+const UserMessage = memo(function UserMessage({ m }: { m: ChatMessage }) {
   const parts = useMemo(() => splitUserText(m.text), [m.text]);
   const files = [...new Set([...(m.attachments ?? []).map((a) => a.path), ...parts.files])];
   return (
@@ -203,7 +203,7 @@ function UserMessage({ m }: { m: ChatMessage }) {
       </div>
     </div>
   );
-}
+});
 
 function Changes({ path, m }: { path: string; m: ChatMessage }) {
   const ch = m.changes;
@@ -306,7 +306,7 @@ function Footer({ path, m, startId, onJump }: { path: string; m: ChatMessage; st
   );
 }
 
-function AssistantMessage({
+const AssistantMessage = memo(function AssistantMessage({
   path,
   m,
   status,
@@ -343,7 +343,7 @@ function AssistantMessage({
       {finished ? <Footer path={path} m={m} startId={prevUser?.id} onJump={onJump} /> : null}
     </div>
   );
-}
+});
 
 /** The scrolling conversation: pinned to the bottom while you are there, "↓ Neueste" when you scrolled up. */
 export function Thread({ path, chat, status, note }: { path: string; chat: ChatFile; status: RunStatus; note?: string[] }) {
@@ -393,8 +393,10 @@ export function Thread({ path, chat, status, note }: { path: string; chat: ChatF
     return () => ro.disconnect();
   }, []);
 
-  const jump = (id: string) =>
-    colRef.current?.querySelector(`[data-mid="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const jump = useCallback(
+    (id: string) => colRef.current?.querySelector(`[data-mid="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+    [],
+  );
 
   const showSwitched = switched && switched.messageCount === messages.length;
 

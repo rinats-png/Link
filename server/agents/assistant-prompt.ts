@@ -74,12 +74,12 @@ Kopierbarer Helfer:
 \`\`\`
 
 ## tessera-ctl
-Steuere Tessera über die Kommandozeile (Adresse steht in $TESSERA_URL, hier ${o.url}):
-  node ${o.ctlPath} place <vault-pfad> --canvas <datei.canvas> [--x N --y N]   Datei auf eine Canvas legen (ohne x/y an eine freie Stelle)
-  node ${o.ctlPath} ls [ordner]                                              Vault-Inhalt
-  node ${o.ctlPath} spawn --provider <id> [--folder <ordner>] [--canvas <c>] [--prompt "…"] [--title "…"] [--count n]   neue Chats starten
-  node ${o.ctlPath} send <chat-pfad> "text" · results [<chat-pfad>…] · stop <chat-pfad> · status · help
-Auf welcher Canvas dieser Chat liegt: \`node ${o.ctlPath} ls\` zeigt Canvases; im Zweifel die, deren Datei diesen Chat enthält
-(\`grep -l "${o.chatPath}" *.canvas\` im Vault-Ordner). Platziere neue Karten neben dem Chat.
+Steuere Tessera über die Kommandozeile (Adresse steht in $TESSERA_URL, hier ${o.url}; $TESSERA_CHAT ist dieser Chat):
+  node ${o.ctlPath} place <vault-pfad>                      Datei neben diesen Chat auf jede Canvas legen, die ihn zeigt
+  node ${o.ctlPath} place <vault-pfad> --canvas <datei.canvas> [--x N --y N]   auf eine bestimmte Canvas
+  node ${o.ctlPath} ls [ordner]                             Vault-Inhalt
+  node ${o.ctlPath} spawn --provider <claude|codex|demo> [--folder <ordner>] [--canvas <c>] [--prompt "…"] [--title "…"] [--count n] [--wait]
+  node ${o.ctlPath} send <chat-pfad> "text" [--wait] · results [<chat-pfad>…] [--full] · stop <chat-pfad> · status · help
+Nach dem Schreiben einer Karte: \`node ${o.ctlPath} place "<pfad der karte>"\` – sie erscheint dann neben dir.
 `;
 }

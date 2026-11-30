@@ -64,7 +64,12 @@ export function NoteView({ path, mode, active }: ViewProps) {
   const typed = useRef(false);
   const written = useRef<string[]>([]);
   const [counts, setCounts] = useState<Counts>({ words: 0, chars: 0, selWords: 0, selChars: 0 });
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [conflict, setConflictState] = useState<string | null>(null);
+  const conflictRef = useRef<string | null>(null);
+  const setConflict = (disk: string | null) => {
+    conflictRef.current = disk;
+    setConflictState(disk);
+  };
   const [wide, setWide] = useState(true);
   const setTextRef = useRef(setText);
   setTextRef.current = setText;
@@ -106,8 +111,11 @@ export function NoteView({ path, mode, active }: ViewProps) {
             if (u.docChanged && !u.transactions.some((t) => t.annotation(external))) {
               const text = u.state.doc.toString();
               typed.current = true;
-              remember(text);
-              setTextRef.current(text);
+              // While the user decides about an outside change, typing stays in the editor only.
+              if (conflictRef.current === null) {
+                remember(text);
+                setTextRef.current(text);
+              }
             }
             if (u.docChanged || u.selectionSet) updateCounts(u.state);
           }),
@@ -149,8 +157,12 @@ export function NoteView({ path, mode, active }: ViewProps) {
         return;
       }
       if (written.current.includes(disk)) return;
-      if (typed.current && useVault.getState().files[path]?.dirty) setConflict(disk);
-      else {
+      if (typed.current && useVault.getState().files[path]?.dirty) {
+        // Re-aim the pending save at the outside text so it cannot overwrite it before the user has chosen.
+        useVault.getState().saveFileDebounced(path, disk);
+        remember(disk);
+        setConflict(disk);
+      } else {
         applyExternal(view, disk);
         typed.current = false;
         setConflict(null);
@@ -159,7 +171,7 @@ export function NoteView({ path, mode, active }: ViewProps) {
     const off = subscribe((e) => {
       if (e.type !== 'vault.changed' || !e.paths.includes(path)) return;
       clearTimeout(timer);
-      timer = setTimeout(() => void check(), 250);
+      timer = setTimeout(() => void check(), 0);
     });
     return () => {
       off();
@@ -175,6 +187,20 @@ export function NoteView({ path, mode, active }: ViewProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [mode]);
+
+  // Links show a pointer only while Ctrl/Cmd is held (that is what opens them).
+  useEffect(() => {
+    const set = (e: KeyboardEvent) => root.current?.classList.toggle('mod-down', e.ctrlKey || e.metaKey);
+    const off = () => root.current?.classList.remove('mod-down');
+    window.addEventListener('keydown', set);
+    window.addEventListener('keyup', set);
+    window.addEventListener('blur', off);
+    return () => {
+      window.removeEventListener('keydown', set);
+      window.removeEventListener('keyup', set);
+      window.removeEventListener('blur', off);
+    };
+  }, []);
 
   // A selected canvas note scrolls itself instead of panning/zooming the canvas.
   useEffect(() => {
