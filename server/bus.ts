@@ -11,10 +11,16 @@ export interface BusEvents {
   /** A file or folder went to the trash. */
   'vault.deleted': { path: string; trashId: string };
   'vault.restored': { path: string; trashId: string };
-  /** An agent turn ended. Emitted by server/agents, consumed by server/flows. */
-  'chat.finished': { path: string; messageId: string; status: RunStatus; text: string; workdir: string; usage?: TurnUsage };
+  /**
+   * An agent turn ended. Emitted by server/agents, consumed by server/flows.
+   * `tag` = SendOptions.tag of the message, `queueId` = its queue id if it waited in chat.queue,
+   * `error` = the error message of a failed turn (status 'error', or a stop caused by a shutdown).
+   */
+  'chat.finished': { path: string; messageId: string; status: RunStatus; text: string; workdir: string; usage?: TurnUsage; tag?: string; queueId?: string; error?: string };
   /** An agent turn got its slot and the provider is about to start (messageId = the assistant message). */
-  'chat.started': { path: string; messageId: string; workdir: string };
+  'chat.started': { path: string; messageId: string; workdir: string; tag?: string; queueId?: string };
+  /** Files changed on disk (debounced bundle from the vault watcher, the same paths as the WS event). */
+  'vault.changed': { paths: string[] };
   'settings.changed': Settings;
 }
 

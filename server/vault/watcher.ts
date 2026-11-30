@@ -1,15 +1,16 @@
 import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
+import type { Bus } from '../bus';
 import type { Hub } from '../hub';
 import { isHiddenName } from './paths';
 
 export const WATCH_DEBOUNCE_MS = 120;
 
 /**
- * Watches the vault and broadcasts debounced, bundled `vault.changed` events.
- * Hidden entries (`.tessera`, `.git`, dotfiles, node_modules) are ignored.
+ * Watches the vault and broadcasts debounced, bundled `vault.changed` events (to the browsers and,
+ * if given, on the internal bus). Hidden entries (`.tessera`, `.git`, dotfiles, node_modules) are ignored.
  */
-export function watchVault(root: string, hub: Pick<Hub, 'broadcast'>): FSWatcher {
+export function watchVault(root: string, hub: Pick<Hub, 'broadcast'>, bus?: Pick<Bus, 'emit'>): FSWatcher {
   const pending = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
 
@@ -19,6 +20,7 @@ export function watchVault(root: string, hub: Pick<Hub, 'broadcast'>): FSWatcher
     const paths = [...pending];
     pending.clear();
     hub.broadcast({ type: 'vault.changed', paths });
+    bus?.emit('vault.changed', { paths });
   };
 
   const watcher = watch(root, {
