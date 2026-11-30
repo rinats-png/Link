@@ -5,13 +5,16 @@
  */
 const ZOOM_PER_DELTA = 0.0022; // the engine's factor: zoom = exp(-deltaY * 0.0022)
 
-export function attachCanvasTouch(root: HTMLElement): () => void {
+export function attachCanvasTouch(host: HTMLElement): () => void {
+  // The listeners sit on the host, which exists before the canvas view mounts inside it: a touch that arrives
+  // right after the canvas appears is already handled. The canvas is looked up when a gesture needs it.
+  const inCanvas = (t: EventTarget | null) => !!(t as Element | null)?.closest?.('.canvas-view');
   const onBackground = (t: EventTarget | null) => {
     const el = t as Element | null;
-    return !!el && !el.closest('.canvas-node, .canvas-hud, .canvas-search, .canvas-toolbar, .canvas-edge-label');
+    return inCanvas(t) && !el!.closest('.canvas-node, .canvas-hud, .canvas-search, .canvas-toolbar, .canvas-edge-label');
   };
   const wheel = (init: WheelEventInit & { clientX: number; clientY: number }) =>
-    root.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaMode: 0, ...init }));
+    host.querySelector('.canvas-view')?.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaMode: 0, ...init }));
 
   let last: { x: number; y: number; d: number } | null = null;
   const center = (e: TouchEvent) => {
@@ -26,7 +29,7 @@ export function attachCanvasTouch(root: HTMLElement): () => void {
     if (e.pointerType === 'touch' && onBackground(e.target)) e.stopPropagation();
   };
   const onStart = (e: TouchEvent) => {
-    if (e.touches.length === 0 || (e.touches.length === 1 && !onBackground(e.target))) return void (last = null);
+    if (e.touches.length === 0 || !inCanvas(e.target) || (e.touches.length === 1 && !onBackground(e.target))) return void (last = null);
     last = center(e);
   };
   const onMove = (e: TouchEvent) => {
@@ -43,16 +46,16 @@ export function attachCanvasTouch(root: HTMLElement): () => void {
     last = e.touches.length ? center(e) : null;
   };
 
-  root.addEventListener('pointerdown', onPointerDown, true);
-  root.addEventListener('touchstart', onStart, { passive: true });
-  root.addEventListener('touchmove', onMove, { passive: false });
-  root.addEventListener('touchend', onEnd);
-  root.addEventListener('touchcancel', onEnd);
+  host.addEventListener('pointerdown', onPointerDown, true);
+  host.addEventListener('touchstart', onStart, { passive: true });
+  host.addEventListener('touchmove', onMove, { passive: false });
+  host.addEventListener('touchend', onEnd);
+  host.addEventListener('touchcancel', onEnd);
   return () => {
-    root.removeEventListener('pointerdown', onPointerDown, true);
-    root.removeEventListener('touchstart', onStart);
-    root.removeEventListener('touchmove', onMove);
-    root.removeEventListener('touchend', onEnd);
-    root.removeEventListener('touchcancel', onEnd);
+    host.removeEventListener('pointerdown', onPointerDown, true);
+    host.removeEventListener('touchstart', onStart);
+    host.removeEventListener('touchmove', onMove);
+    host.removeEventListener('touchend', onEnd);
+    host.removeEventListener('touchcancel', onEnd);
   };
 }

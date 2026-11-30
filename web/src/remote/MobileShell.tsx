@@ -92,19 +92,9 @@ function OpenFile({ id, path, pushed }: { id: string; path: string; pushed: Reac
   // The canvas engine has no touch gestures of its own; give it pan (one finger) and pinch (two) from outside.
   const viewRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (kind !== 'canvas') return;
-    let detach: (() => void) | undefined;
-    const attach = () => {
-      const root = viewRef.current?.querySelector<HTMLElement>('.canvas-view');
-      if (root && !detach) detach = attachCanvasTouch(root);
-      return !!root;
-    };
-    // The canvas view mounts a moment after this one.
-    const poll = setInterval(() => attach() && clearInterval(poll), 100);
-    return () => {
-      clearInterval(poll);
-      detach?.();
-    };
+    const host = viewRef.current;
+    if (kind !== 'canvas' || !host) return;
+    return attachCanvasTouch(host);
   }, [kind, path]);
 
   const back = () => {
