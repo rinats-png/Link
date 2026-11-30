@@ -217,6 +217,18 @@ export interface ProviderInfo {
   hint?: string;
   models: ProviderModel[];
   defaultModel?: string;
+  /** Aufwandsstufen, die diese KI kennt (fehlt/leer: keine). Unbekannte Stufen werden auf die nächste bekannte abgebildet. */
+  efforts?: EffortLevel[];
+}
+
+export type EffortLevel = NonNullable<ChatFile['effort']>;
+
+/** Besetzung einer Rolle: welche KI mit welchem Modell, Aufwand und welchen Rechten. */
+export interface RoleSetup {
+  provider?: ProviderId;
+  model?: string;
+  effort?: EffortLevel;
+  permission?: PermissionMode;
 }
 
 /** Ein Chat, der gerade arbeitet oder kürzlich fertig wurde (Seitenleiste "Weiter"). */
@@ -492,10 +504,10 @@ export type CardResponse =
 //   GET    /api/flows/card-routes?path=    → { canvas, groupId, nodeId, flow }[]   (Flows, in denen diese Karte ausgehende Pfeile hat)
 //   POST   /api/flows/emit                 { canvas, groupId, nodeId, text } → { runId }   (Text „von einem Knoten“ einspeisen; nur nach Klick des Nutzers)
 //   GET    /api/flows/templates            → FlowTemplate[]
-//   POST   /api/flows/from-template        { canvas, templateId, x, y } → { groupId }
+//   POST   /api/flows/from-template        { canvas, templateId, x, y, roles?: Record<Rollen-key, RoleSetup> } → { groupId, roles: RoleOutcome[] }
 //   GET    /api/flows/log?canvas=&groupId= → FlowLogEntry[]                        (neueste zuerst, höchstens 200)
 //   GET    /api/flows/waiting?canvas=&groupId= → FlowWaitingItem[]
-//   POST   /api/flows/decide               { canvas, groupId, itemId, decision: 'keep' | 'drop' | 'sendback', text? } → {}
+//   POST   /api/flows/decide               { canvas, groupId, itemId, decision: 'keep' | 'drop' | 'sendback' | 'accept', text? } → {}   (accept nur bei `limit` mit `accept`)
 //   POST   /api/flows/pause                { canvas, groupId, paused: boolean } → {}
 // Zeitpläne
 //   GET    /api/schedules                  → Schedule[]
