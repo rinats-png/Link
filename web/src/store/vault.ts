@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
-import type { EntryKind, ServerEvent, VaultEntry, VaultInfo } from '@shared/types';
+import type { EntryKind, ServerEvent, TrashItem, VaultEntry, VaultInfo } from '@shared/types';
 import { api } from '../lib/api';
 import { subscribe } from '../lib/ws';
-import { dirname, extname, isSameOrBelow, joinPath, remapPath } from '../lib/paths';
+import { basename, dirname, displayName, extname, isSameOrBelow, joinPath, remapPath } from '../lib/paths';
 
 export interface CachedFile {
   content: string;
@@ -22,6 +22,8 @@ interface VaultState {
   index: Record<string, VaultEntry>;
   error: string | null;
   files: Record<string, CachedFile>;
+  /** Deleted entries still restorable (loaded on demand, see loadTrash). */
+  trash: TrashItem[];
 
   refresh(): Promise<void>;
   loadFile(path: string, force?: boolean): Promise<CachedFile>;
@@ -36,6 +38,13 @@ interface VaultState {
   remove(path: string): Promise<string>;
   restore(trashId: string): Promise<string>;
   setOrder(folder: string, order: string[]): Promise<void>;
+  /** Moves several entries into `folder` (same names). Entries already there or that cannot move are reported, not thrown. */
+  moveMany(paths: string[], folder: string): Promise<{ moved: { from: string; to: string }[]; failed: { path: string; error: string }[] }>;
+  /** Copies a note, card or canvas next to the original ("Name Kopie"). */
+  duplicate(path: string): Promise<string>;
+  loadTrash(): Promise<TrashItem[]>;
+  /** Names of a folder's children in display order (what `setOrder` expects). */
+  childNames(folder: string): string[];
   /** Case-insensitive match on name and path; files and folders. */
   search(query: string, limit?: number): VaultEntry[];
 }
@@ -46,6 +55,15 @@ export function onVaultEvent(fn: (e: VaultClientEvent) => void): () => void {
   return () => listeners.delete(fn);
 }
 const emit = (e: VaultClientEvent) => listeners.forEach((fn) => fn(e));
+
+/** Moves done by this client; the server echoes them as `vault.moved`, which must not be applied twice. */
+const echoes = new Map<string, number>();
+const echoKey = (from: string, to: string) => `${from}\0${to}`;
+function markEcho(from: string, to: string) {
+  const now = Date.now();
+  for (const [k, t] of echoes) if (now - t > 5000) echoes.delete(k);
+  echoes.set(echoKey(from, to), now);
+}
 
 const saveTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; content: string }>();
 const inflight = new Map<string, Promise<CachedFile>>();
@@ -66,6 +84,7 @@ export const useVault = create<VaultState>()((set, get) => ({
   index: {},
   error: null,
   files: {},
+  trash: [],
 
   async refresh() {
     try {
@@ -126,6 +145,7 @@ export const useVault = create<VaultState>()((set, get) => ({
   async move(from, to) {
     await Promise.all([...saveTimers.keys()].filter((p) => isSameOrBelow(p, from)).map(flushSave));
     const { path } = await api.vault.move(from, to);
+    markEcho(from, path);
     const files: Record<string, CachedFile> = {};
     for (const [p, f] of Object.entries(get().files)) files[remapPath(p, from, path) ?? p] = f;
     set({ files });
@@ -169,6 +189,46 @@ export const useVault = create<VaultState>()((set, get) => ({
     await get().refresh();
   },
 
+  async moveMany(paths, folder) {
+    const moved: { from: string; to: string }[] = [];
+    const failed: { path: string; error: string }[] = [];
+    // A selected folder already carries its selected children along.
+    const top = paths.filter((p) => !paths.some((q) => q !== p && isSameOrBelow(p, q)));
+    for (const from of top) {
+      if (dirname(from) === folder) continue;
+      if (isSameOrBelow(folder, from)) {
+        failed.push({ path: from, error: 'Ein Ordner kann nicht in sich selbst liegen' });
+        continue;
+      }
+      try {
+        moved.push({ from, to: await get().move(from, joinPath(folder, basename(from))) });
+      } catch (err) {
+        failed.push({ path: from, error: (err as Error).message });
+      }
+    }
+    return { moved, failed };
+  },
+
+  async duplicate(path) {
+    const entry = get().index[path];
+    if (!entry || entry.kind === 'folder') throw new Error('Nur Dateien lassen sich duplizieren');
+    const { content } = await get().loadFile(path, true);
+    const copy = await api.vault.create(dirname(path), entry.kind, `${displayName(path)} Kopie`);
+    await get().saveFile(copy.path, content);
+    await get().refresh();
+    return copy.path;
+  },
+
+  async loadTrash() {
+    const trash = await api.vault.trash();
+    set({ trash });
+    return trash;
+  },
+
+  childNames(folder) {
+    return (get().index[folder]?.children ?? []).map((c) => basename(c.path));
+  },
+
   search(query, limit = 50) {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -201,7 +261,15 @@ function scheduleRefresh() {
 }
 
 subscribe((event: ServerEvent) => {
-  if (event.type === 'hello') {
+  if (event.type === 'vault.moved') {
+    // Rename or move by an agent, a script or another window: caches and tabs follow.
+    if (echoes.delete(echoKey(event.from, event.to))) return;
+    const files: Record<string, CachedFile> = {};
+    for (const [p, f] of Object.entries(useVault.getState().files)) files[remapPath(p, event.from, event.to) ?? p] = f;
+    useVault.setState({ files });
+    emit({ type: 'moved', from: event.from, to: event.to });
+    scheduleRefresh();
+  } else if (event.type === 'hello') {
     scheduleRefresh();
     for (const p of Object.keys(useVault.getState().files)) void useVault.getState().loadFile(p, true).catch(() => undefined);
   } else if (event.type === 'vault.changed') {
