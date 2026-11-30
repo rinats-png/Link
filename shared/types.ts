@@ -66,10 +66,14 @@ export interface VaultInfo {
 
 export type ProviderId = string; // 'claude' | 'codex' | 'demo' | …
 
-/** readonly: nur lesen · edits: Dateien ändern ohne Rückfrage · full: auch Befehle ohne Rückfrage */
-export type PermissionMode = 'readonly' | 'edits' | 'full';
+/**
+ * readonly: nur lesen · ask: vor jeder Änderung und jedem Befehl fragen ·
+ * edits: Dateien ändern ohne Rückfrage, Befehle fragen · full: alles ohne Rückfrage
+ */
+export type PermissionMode = 'readonly' | 'ask' | 'edits' | 'full';
 
-export type RunStatus = 'idle' | 'working' | 'done' | 'error' | 'stopped';
+/** waiting: der Agent wartet auf eine Antwort des Nutzers (Freigabe oder Frage). */
+export type RunStatus = 'idle' | 'working' | 'waiting' | 'done' | 'error' | 'stopped';
 
 export type StepKind = 'read' | 'edit' | 'create' | 'run' | 'search' | 'web' | 'think' | 'task' | 'other';
 
@@ -78,9 +82,66 @@ export interface ChatStep {
   kind: StepKind;
   /** Kurz und lesbar: "editing page.js", "npm test". */
   label: string;
+  /** Eingabe des Schritts (Befehl, Dateipfad, Suchmuster), gekürzt. */
   detail?: string;
+  /** Ergebnis des Schritts (Ausgabe), auf ~4 KB gekürzt. */
+  output?: string;
+  /** false, wenn der Schritt fehlgeschlagen ist. */
+  ok?: boolean;
   at: number;
+  endedAt?: number;
 }
+
+export interface TurnUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  /** Vom CLI gemeldete Kosten; fehlt, wenn der Provider nichts meldet. */
+  costUsd?: number;
+  /** Das Modell, das den Zug tatsächlich ausgeführt hat. */
+  model?: string;
+}
+
+export interface FileChange {
+  /** Relativ zum Arbeitsordner des Chats. */
+  path: string;
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  added: number;
+  removed: number;
+}
+
+/** Was ein Zug im Arbeitsordner verändert hat (aus Schattenkopien vor/nach dem Zug). */
+export interface TurnChanges {
+  /** Kennung der Schattenkopie; fehlt, wenn der Ordner nicht gesichert werden konnte. */
+  checkpoint?: string;
+  files: FileChange[];
+  /** true, nachdem der Zug rückgängig gemacht wurde (Redo möglich). */
+  undone?: boolean;
+}
+
+export interface Attachment {
+  /** Absoluter Pfad oder Vault-Pfad (dann `vault: true`). */
+  path: string;
+  name: string;
+  kind: 'file' | 'image' | 'folder';
+  vault?: boolean;
+}
+
+export interface AgentQuestion {
+  question: string;
+  header?: string;
+  options: { label: string; description?: string }[];
+  multiSelect?: boolean;
+}
+
+/** Etwas, worauf der Agent vom Nutzer wartet. */
+export type AgentRequest =
+  | { id: string; kind: 'permission'; tool: string; summary: string; detail?: string; at: number }
+  | { id: string; kind: 'question'; questions: AgentQuestion[]; at: number };
+
+export type AgentAnswer =
+  | { kind: 'permission'; decision: 'allow' | 'always' | 'deny'; note?: string }
+  | { kind: 'question'; answers: string[][] };
 
 export interface ChatMessage {
   id: string;
@@ -93,8 +154,21 @@ export interface ChatMessage {
   startedAt?: number;
   endedAt?: number;
   error?: string;
-  /** Gesetzt, wenn die Nachricht nicht getippt wurde, sondern über einen Flow-Pfeil oder eine Karte kam. */
-  via?: { kind: 'flow' | 'card'; from: string };
+  /** Gesetzt, wenn die Nachricht nicht getippt wurde, sondern über einen Flow-Pfeil, eine Karte, einen Zeitplan oder „an alle senden“ kam. */
+  via?: { kind: 'flow' | 'card' | 'schedule' | 'broadcast' | 'review'; from: string };
+  /** Nur user. */
+  attachments?: Attachment[];
+  /** Nur assistant. */
+  usage?: TurnUsage;
+  changes?: TurnChanges;
+}
+
+export interface Worktree {
+  /** Absoluter Pfad der eigenen Kopie. */
+  path: string;
+  branch: string;
+  /** Das Repository, aus dem die Kopie stammt. */
+  repo: string;
 }
 
 export interface ChatFile {
@@ -107,6 +181,20 @@ export interface ChatFile {
   sessionId?: string;
   /** true für den eingebauten Assistenten, der Karten baut und andere Chats startet. */
   assistant?: boolean;
+  /** Ein Emoji vor dem Namen. */
+  icon?: string;
+  /** Dauer-Anweisungen: die Rolle dieses Chats, gelten in jedem Gespräch und mit jeder KI. */
+  instructions?: string;
+  /** Aufwand/Denktiefe, soweit das Modell Stufen kennt. */
+  effort?: 'low' | 'medium' | 'high' | 'max';
+  /** Arbeitet der Chat in einer eigenen Kopie des Repos (Git-Worktree)? */
+  worktree?: Worktree;
+  /** Offene Rückfragen des Agenten. */
+  pending?: AgentRequest[];
+  /** Nachrichten, die gesendet wurden, während der Agent arbeitete, und noch warten. */
+  queue?: { id: string; text: string; at: number }[];
+  /** Marke, wo `/clear` ein neues Gespräch begonnen hat (Index in messages). */
+  clearedAt?: number;
   messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
@@ -135,6 +223,10 @@ export interface ActivityItem {
   provider: ProviderId;
   status: RunStatus;
   since: number;
+  /** Was der Agent gerade tut bzw. zuletzt geschrieben hat, eine Zeile. */
+  line?: string;
+  /** Bei status "waiting": worauf er wartet. */
+  request?: AgentRequest;
 }
 
 // ───────────────────────────── Canvas (JSON Canvas 1.0 + Flow-Erweiterung) ─────────────────────────────
@@ -167,10 +259,37 @@ export interface CanvasLinkNode extends CanvasNodeBase {
   url: string;
 }
 
+export interface FlowSchedule {
+  every: 'hour' | 'day' | 'week';
+  /** "HH:MM" (bei hour nur die Minute). */
+  at?: string;
+  /** 0 = Sonntag … 6 = Samstag, nur bei week. */
+  weekday?: number;
+  /** Womit der Lauf startet (leer = jeder Start-Chat beginnt mit seinem Auftrag). */
+  text?: string;
+  paused?: boolean;
+}
+
 export interface FlowConfig {
   /** Jede Zeile der Starteingabe wird eine eigene Aufgabe. */
   oneTaskPerLine?: boolean;
+  /** Ziel und Grenzen für den ganzen Flow; geht mit allem mit, was einen Chat erreicht. */
+  brief?: string;
+  /** Auftrag je Knoten (Knoten-ID → Text); geht mit jeder Nachricht an diesen Chat mit. */
+  jobs?: Record<string, string>;
+  schedule?: FlowSchedule;
+  /** Jeder Lauf beginnt in frischen Gesprächen (Standard: true). */
+  freshRuns?: boolean;
+  /** Obergrenzen je Lauf. Ohne Angabe: 24 Weitergaben. */
+  budget?: { maxHops?: number; maxCostUsd?: number };
 }
+
+/**
+ * Wie ein Pfeil Antworten trägt.
+ * always: jede Antwort · one-free: der erste freie Chat unter den Pfeilen dieser Art ab derselben Quelle ·
+ * wait-all: das Ziel wartet, bis alle Pfeile dieser Art geliefert haben · ask-first: jede Antwort wartet auf den Nutzer
+ */
+export type EdgeMode = 'always' | 'one-free' | 'wait-all' | 'ask-first';
 
 /** Rahmen. Mit `flow` ist er ein Flow: Pfeile zwischen seinen Knoten reichen Antworten weiter. */
 export interface CanvasGroupNode extends CanvasNodeBase {
@@ -189,6 +308,12 @@ export interface CanvasEdge {
   toSide?: CanvasSide;
   label?: string;
   color?: string;
+  /** Nur in Flows. Standard: always. */
+  mode?: EdgeMode;
+  /** Trägt nur Antworten, deren letzte Zeile genau dieses Wort ist (z. B. "PASS", "FAIL"). */
+  when?: string;
+  /** Wie oft ein rückwärts führender Pfeil je Lauf höchstens trägt (Standard 3). */
+  tries?: number;
 }
 
 export interface CanvasFile {
@@ -222,6 +347,23 @@ export interface Settings {
   defaultPermission: PermissionMode;
   /** Wie viele Agenten gleichzeitig arbeiten dürfen (0 = unbegrenzt). */
   maxConcurrentAgents: number;
+  /** Modell-Routing: bei Modell "auto" wählt Tessera je Nachricht eine der drei Stufen. */
+  routing: ModelRouting;
+  /** Browser-Benachrichtigungen, wenn ein Chat fertig ist oder wartet. */
+  notifications: boolean;
+  /** Im Editor öffnen: Kommando, z. B. "code", "cursor", "zed". */
+  editor?: string;
+}
+
+export interface ModelRouting {
+  /** Schwere Aufgaben: Architektur, knifflige Fehler, große Umbauten. */
+  heavy: string;
+  /** Normale Aufgaben. */
+  medium: string;
+  /** Leichte Aufgaben: Fragen, kleine Änderungen, Texte. */
+  light: string;
+  /** Planen (in Vorlagen „Plan → Bau → Prüfung“). */
+  planner: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -230,6 +372,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultProvider: 'claude',
   defaultPermission: 'edits',
   maxConcurrentAgents: 0,
+  routing: { planner: 'fable', heavy: 'opus', medium: 'sonnet', light: 'haiku' },
+  notifications: false,
 };
 
 // ───────────────────────────── WebSocket: Server → Client ─────────────────────────────
@@ -244,10 +388,16 @@ export type ServerEvent =
   | { type: 'chat.delta'; path: string; messageId: string; text: string }
   | { type: 'chat.step'; path: string; messageId: string; step: ChatStep }
   | { type: 'chat.status'; path: string; status: RunStatus; messageId?: string; error?: string }
+  /** Ausgabe/Ende eines Schritts (ersetzt den Schritt mit derselben id). */
+  | { type: 'chat.step.update'; path: string; messageId: string; step: ChatStep }
   | { type: 'activity'; items: ActivityItem[] }
+  /** Eine Datei wurde in der App oder durch einen Agenten umbenannt/verschoben. */
+  | { type: 'vault.moved'; from: string; to: string }
+  | { type: 'schedules.changed'; schedules: Schedule[] }
+  | { type: 'flow.waiting'; canvas: string; groupId: string; items: FlowWaitingItem[] }
   /** Eine Antwort läuft gerade über einen Flow-Pfeil. */
   | { type: 'flow.hop'; canvas: string; groupId: string; edgeId: string; runId: string }
-  | { type: 'flow.state'; canvas: string; groupId: string; runId: string; state: 'running' | 'done' | 'stopped' }
+  | { type: 'flow.state'; canvas: string; groupId: string; runId: string; state: 'running' | 'waiting' | 'paused' | 'done' | 'stopped' }
   | { type: 'settings.changed'; settings: Settings };
 
 // ───────────────────────────── Karten-Brücke (postMessage) ─────────────────────────────
@@ -305,6 +455,178 @@ export type CardResponse =
 //   WS     /ws/term?cwd=<absolut>|folder=<vault-ordner>   (Rohdaten; Steuer-Frames als JSON { resize: [cols, rows] })
 // Events
 //   WS     /ws                             → ServerEvent als JSON-Zeilen
+
+// ───────────────────────────── Erweiterungen (Runde 2) ─────────────────────────────
+//
+// Chats
+//   POST   /api/chats/answer               { path, requestId, answer: AgentAnswer } → {}
+//   POST   /api/chats/clear                { path } → ChatFile                     (neues Gespräch im selben Chat)
+//   POST   /api/chats/broadcast            { paths: string[], text } → { sent: string[], queued: string[] }
+//   POST   /api/chats/branch               { path, messageId } → { path }          (neuer Chat mit dem Verlauf bis zu diesem Zug)
+//   POST   /api/chats/queue/remove         { path, id } → {}
+//   PATCH  /api/chats/meta                 zusätzlich: icon?, instructions?, effort?
+//   GET    /api/chats/changes?path=&messageId=   → TurnDiff                        (ohne messageId: alles seit Beginn des Chats)
+//   POST   /api/chats/undo                 { path, messageId, file? } → TurnChanges   (file: nur diese Datei)
+//   POST   /api/chats/redo                 { path, messageId } → TurnChanges
+//   POST   /api/chats/review               { path, messageId, comments: ReviewComment[], note? } → { messageId }   (Zeilenkommentare gehen als eine Nachricht an den Agenten)
+//   POST   /api/chats/worktree             { path, action: 'create' | 'apply' | 'remove' } → ChatFile | WorktreeApplyResult
+// Flows
+//   GET    /api/flows/templates            → FlowTemplate[]
+//   POST   /api/flows/from-template        { canvas, templateId, x, y } → { groupId }
+//   GET    /api/flows/log?canvas=&groupId= → FlowLogEntry[]                        (neueste zuerst, höchstens 200)
+//   GET    /api/flows/waiting?canvas=&groupId= → FlowWaitingItem[]
+//   POST   /api/flows/decide               { canvas, groupId, itemId, decision: 'keep' | 'drop' | 'sendback', text? } → {}
+//   POST   /api/flows/pause                { canvas, groupId, paused: boolean } → {}
+// Zeitpläne
+//   GET    /api/schedules                  → Schedule[]
+//   POST   /api/schedules                  Omit<Schedule, 'id' | 'nextAt'> → Schedule
+//   DELETE /api/schedules?id=              → {}
+// Verbrauch
+//   GET    /api/usage?days=                → UsageReport
+// Suche
+//   GET    /api/search?q=&limit=           → SearchHit[]                           (Volltext über Chats, Notizen und verknüpfte Arbeitsordner; Geheimnis-Dateien ausgeschlossen)
+// Projektdateien (nur lesen, plus Bearbeiten einzelner Textdateien)
+//   GET    /api/project/files?folder=&dir= → ProjectFileEntry[]                    (folder: Vault-Projektordner, dir: relativ zum Arbeitsordner)
+//   GET    /api/project/file?folder=&path= → FileContent
+//   PUT    /api/project/file               { folder, path, content } → { mtime }
+//   GET    /api/project/git?folder=        → { branch?: string; changed: number } | null
+//   POST   /api/project/open               { folder, path?, editor? } → {}         (im Code-Editor öffnen)
+// Fernzugriff
+//   GET    /api/remote                     → RemoteInfo
+//   PUT    /api/remote                     { enabled: boolean } → RemoteInfo       (bindet zusätzlich ans lokale Netz; Zugriff nur mit Kopplungs-Code)
+//   POST   /api/remote/pair                { code } → { ok: true }                 (setzt ein Geräte-Cookie)
+// Skills
+//   GET    /api/skills                     → Skill[]
+//   PUT    /api/skills                     Skill → Skill
+//   DELETE /api/skills?name=               → {}
+
+export interface TurnDiff {
+  files: FileChange[];
+  /** Unified-Diff je Datei; fehlt bei Binärdateien oder sehr großen Dateien. */
+  patches: { path: string; patch?: string; binary?: boolean }[];
+  /** false, wenn keine Schattenkopie mehr existiert (dann nur die Liste aus dem Bericht des Agenten). */
+  exact: boolean;
+}
+
+export interface ReviewComment {
+  file: string;
+  /** Zeilennummer in der neuen Datei (bei gelöschten Zeilen in der alten). */
+  line: number;
+  side: 'new' | 'old';
+  text: string;
+  /** Die kommentierte Zeile, als Anker für den Agenten. */
+  quote?: string;
+}
+
+export interface WorktreeApplyResult {
+  applied: string[];
+  conflicts: string[];
+}
+
+export interface FlowTemplate {
+  id: string;
+  name: string;
+  description: string;
+  /** Rollen in Lese-Reihenfolge, z. B. ["Planer (Fable)", "Bauer (Sonnet)", "Prüfer (Opus)"]. */
+  roles: string[];
+}
+
+export interface FlowLogEntry {
+  at: number;
+  runId: string;
+  kind: 'start' | 'hop' | 'held' | 'kept' | 'dropped' | 'sentback' | 'failed' | 'skipped' | 'limit' | 'done' | 'stopped';
+  /** Lesbare Zeile, z. B. "Planer → Bauer". */
+  text: string;
+  from?: string;
+  to?: string;
+  costUsd?: number;
+}
+
+/** Etwas im Flow, das auf den Nutzer wartet. */
+export interface FlowWaitingItem {
+  id: string;
+  kind: 'ask-first' | 'no-route' | 'limit' | 'failed' | 'incomplete';
+  /** Lesbar: "Antwort von Prüfer wartet auf dich". */
+  text: string;
+  /** Die betroffene Antwort (gekürzt). */
+  preview?: string;
+  edgeId?: string;
+  nodeId?: string;
+  at: number;
+}
+
+export interface Schedule {
+  id: string;
+  target: { kind: 'chat'; path: string } | { kind: 'flow'; canvas: string; groupId: string };
+  text: string;
+  /** Einmalig zu diesem Zeitpunkt (ms) … */
+  at?: number;
+  /** … oder wiederkehrend. */
+  every?: { unit: 'minutes' | 'hours' | 'days'; n: number };
+  nextAt: number;
+}
+
+export interface UsageBucket {
+  key: string;
+  label: string;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+export interface UsageReport {
+  total: UsageBucket;
+  byDay: UsageBucket[];
+  byModel: UsageBucket[];
+  byChat: UsageBucket[];
+  byFolder: UsageBucket[];
+}
+
+export interface SearchHit {
+  /** Vault-Pfad, oder bei Projektdateien `folder` + relativer Pfad. */
+  path: string;
+  kind: EntryKind | 'project-file';
+  folder?: string;
+  messageId?: string;
+  line?: number;
+  snippet: string;
+}
+
+export interface ProjectFileEntry {
+  name: string;
+  /** Relativ zum Arbeitsordner. */
+  path: string;
+  dir: boolean;
+  size: number;
+  /** Git-Status: M geändert, U neu, A hinzugefügt, D gelöscht, R umbenannt. */
+  git?: 'M' | 'U' | 'A' | 'D' | 'R';
+  /** Vault-Pfade der Chats, die diese Datei in den letzten Stunden geändert haben. */
+  touchedBy?: string[];
+}
+
+export interface RemoteInfo {
+  enabled: boolean;
+  /** Adressen im lokalen Netz, z. B. ["http://192.168.1.20:4517"]. */
+  urls: string[];
+  /** Sechsstelliger Kopplungs-Code; nur an Anfragen vom eigenen Rechner. */
+  code?: string;
+}
+
+export interface Skill {
+  /** kebab-case, wird zu /name. */
+  name: string;
+  description: string;
+  instructions: string;
+}
+
+export interface FsList {
+  path: string;
+  parent: string | null;
+  dirs: string[];
+}
+
+export type SendResult = { messageId: string } | { queued: true; id: string };
 
 export interface TrashItem {
   trashId: string;

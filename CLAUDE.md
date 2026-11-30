@@ -1,6 +1,7 @@
 # Tessera — Arbeitsregeln für Agenten
 
-Lies zuerst `PLAN.md` (Architektur, Phasen) und `shared/types.ts` (Vertrag).
+Lies zuerst `PLAN.md` (Architektur, Phasen), `docs/MODULES.md` (Verzeichnisplan, Erweiterungspunkte), `shared/types.ts` (Vertrag)
+und für alles Sichtbare `docs/DESIGN.md` (verbindlicher Design-Leitfaden).
 
 ## Vertrag
 - `shared/types.ts` ist die einzige Quelle der Wahrheit für Dateiformate, REST-Routen und WS-Events.
