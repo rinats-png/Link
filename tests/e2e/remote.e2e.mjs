@@ -176,6 +176,8 @@ await scenario(
   await m.locator('.canvas-node').first().waitFor();
   const view = () => m.evaluate(() => document.querySelector('.canvas-world')?.style.transform ?? '');
   const zoomOf = (t) => Number(/scale\(([\d.]+)\)/.exec(t)?.[1]);
+  // The canvas shows its nodes one frame before it fits them into the window; measure from the fitted view.
+  await eventually(async () => (await view()) !== 'translate(0px, 0px) scale(1)', 3000, 'canvas fitted its content');
   const cdp = await phone.newCDPSession(m);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   const before = await view();
