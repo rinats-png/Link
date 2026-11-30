@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "seedchat0001",
+  "provider": "demo",
+  "permission": "readonly",
+  "messages": [
+    {
+      "id": "m1",
+      "role": "user",
+      "text": "Was kann ich hier machen?"
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "text": "Ich bin ein Demo-Agent. Schreib mir eine Aufgabe – ich arbeite in diesem Ordner und zeige dir jeden Schritt.",
+      "status": "done",
+      "steps": [{ "id": "s1", "kind": "think", "label": "Überlegt", "at": 1764460800000 }],
+      "startedAt": 1764460800000,
+      "endedAt": 1764460802000
+    }
+  ],
+  "createdAt": 1764460800000,
+  "updatedAt": 1764460802000
+}

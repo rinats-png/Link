@@ -119,6 +119,12 @@ Der Stand wird am Ende jeder Bauphase aktualisiert.
    verstellt den Blick, und die Docs brauchen 33 Seiten, um alles zu erklären.
 9. **Geschlossene Steuerung.** Die Brücke nach außen ist dateibasiert, als Beta markiert und nur lokal.
 10. **Teilen fehlt.** „Canvases teilen“ ist beschlossen, aber nicht gebaut.
+11. **Läuft nur bei offenem Fenster.** Agenten, Zeitpläne und Flows stehen still, sobald die App zu ist.
+12. **Kein Review-Kreislauf.** Alle vier ausführlichen Vergleichsartikel gestehen den Konkurrenten
+    Diff mit Zeilenkommentaren, PR/CI und Worktree-pro-Aufgabe als Vorsprung zu.
+13. **Stabilität als Dauerbaustelle.** Laut Changelog (rund 30 Releases in 8 Wochen) kehren drei Fehlerklassen
+    ständig wieder: Tempo bei vielen Chats, Provider-Anmeldung nach CLI-Updates, verlorene oder leere Chats.
+    Details in `INVENTAR-CHANGELOG.md`.
 
 ## 3. Was Tessera anders und besser macht
 
@@ -136,6 +142,10 @@ Der Stand wird am Ende jeder Bauphase aktualisiert.
 | 10 | **Ruhe.** Kein Maskottchen, keine Skins. Eine Farbwelt, klare Hierarchie, leere Zustände, die erklären, was man tun kann | modern und sofort bedienbar |
 | 11 | **Zeitpläne für alle.** Nachricht später senden, wiederholen, Flow täglich starten — ohne Aufpreis | — |
 | 12 | **Tastatur zuerst.** Jede Aktion über Strg+K erreichbar; Canvas per Tastatur navigierbar | Tempo und Zugänglichkeit |
+| 13 | **Review mit Zeilenkommentaren.** Im Diff eine Zeile anklicken, Kommentar schreiben, alle Kommentare gehen gesammelt an den Agenten zurück | schließt die größte Lücke des Vorbilds gegenüber Conductor und Orca |
+| 14 | **Läuft weiter, wenn der Browser zu ist.** Der Server ist der Dienst; Agenten, Zeitpläne und Flows hängen nicht am Fenster | über Nacht arbeiten lassen |
+| 15 | **Dünne Provider-Adapter mit Vertragstests.** Jeder Adapter übersetzt nur den Ereignisstrom seines CLIs; ein Demo-Provider prüft die Oberfläche ohne Konto | CLI-Updates brechen einen Adapter, nicht die App |
+| 16 | **Von Anfang an sparsam zeichnen.** Nur Sichtbares rendern, ruhende Chats zeigen nur ihre letzte Nachricht | das Tempo-Problem des Vorbilds gar nicht erst bekommen |
 
 ## 4. Gestaltung
 

@@ -1,0 +1,88 @@
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { loadConfig, prepareVault, type ConfigOverrides } from './config';
+import { createContext, type ServerContext } from './context';
+import { errorMiddleware } from './errors';
+import { registerAgents } from './agents';
+import { registerCards } from './cards';
+import { registerFlows } from './flows';
+import { registerTerminal } from './term';
+import { registerVaultRoutes } from './vault/routes';
+import { watchVault } from './vault/watcher';
+
+export interface Tessera {
+  app: express.Express;
+  server: http.Server;
+  ctx: ServerContext;
+  /** Resolves with the actual port (useful with port 0 in tests). */
+  listen(): Promise<number>;
+  close(): Promise<void>;
+}
+
+export async function createTessera(over: ConfigOverrides & { watch?: boolean } = {}): Promise<Tessera> {
+  const config = await loadConfig(over);
+  await prepareVault(config);
+  const ctx = await createContext(config);
+  await ctx.vault.cleanupTrash();
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '25mb' }));
+
+  registerVaultRoutes(app, ctx);
+  registerCards(app, ctx);
+  registerAgents(app, ctx);
+  registerFlows(app, ctx);
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Unbekannte Route' });
+  });
+
+  const serveWeb = !config.dev && fs.existsSync(path.join(config.webDist, 'index.html'));
+  if (serveWeb) {
+    app.use(express.static(config.webDist, { index: false }));
+    app.get('/*splat', (_req, res) => res.sendFile(path.join(config.webDist, 'index.html')));
+  }
+  app.use(errorMiddleware);
+
+  const server = http.createServer(app);
+  ctx.hub.attach(server);
+  registerTerminal(server, ctx);
+  const watcher = over.watch === false ? null : watchVault(config.root, ctx.hub);
+
+  return {
+    app,
+    server,
+    ctx,
+    listen: () =>
+      new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(config.port, config.host, () => {
+          const addr = server.address();
+          resolve(typeof addr === 'object' && addr ? addr.port : config.port);
+        });
+      }),
+    close: async () => {
+      await watcher?.close();
+      ctx.hub.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const t = await createTessera();
+  const port = await t.listen();
+  const { config } = t.ctx;
+  console.log(`[tessera] http://localhost:${port}  vault: ${config.root}${config.dev ? '  (dev, web via vite :5173)' : ''}`);
+  const stop = async () => {
+    await t.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
