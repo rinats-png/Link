@@ -230,7 +230,7 @@ function FocusBoard({ path, active }: { path: string; active: boolean }) {
     if (!fromSidebar(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = 'link';
+    e.dataTransfer.dropEffect = 'copy';
     if (!dropping) setDropping(true);
   };
   const onDrop = (e: DragEvent) => {

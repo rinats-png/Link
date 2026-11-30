@@ -133,9 +133,6 @@
   border-radius: var(--r-md);
   background: var(--surface);
 }
-.m-section.is-needs > ul {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
 .m-section > ul > li + li {
   border-top: 1px solid var(--line);
 }
@@ -248,6 +245,12 @@
 }
 .is-mobile .chat-view .col {
   padding-inline: var(--s3);
+}
+/* chat.css and dock.css both define `.dock`; keep the composer area flat on the phone. */
+.is-mobile .chat-view .dock {
+  height: auto;
+  background: transparent;
+  z-index: auto;
 }
 .is-mobile .chat-view .dock-col {
   padding-bottom: calc(var(--s2) + env(safe-area-inset-bottom));

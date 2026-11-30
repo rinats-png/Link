@@ -101,6 +101,15 @@ try {
   await eventually(async () => (await readFocus()).items.length === 2, 5000, 'items shorter');
   assert.equal(await page.locator('.focus-tile').count(), 2);
 
+  // Dragging a sidebar row onto the focus makes it a member (also when dropped over a chat).
+  const extra = await call('POST', '/api/vault/create', { folder: 'E2E', kind: 'note', name: 'Notizen' });
+  const row = page.locator(`.tree-row[data-path="${extra.path}"]`);
+  const folderRow = page.locator('.tree-row[data-path="E2E"]');
+  if ((await folderRow.getAttribute('aria-expanded')) !== 'true') await folderRow.click();
+  await row.waitFor();
+  await row.dragTo(page.locator('.focus-tile').nth(0));
+  await eventually(async () => (await readFocus()).items.includes(extra.path), 5000, 'dropped member');
+
   console.log('focus e2e ok');
 } finally {
   await browser.close();
