@@ -1,0 +1,12 @@
+Grok 1.0.92 (@xai-official/grok, nativer Binärlauf), ohne Anmeldung, 30.11.2026, Linux 6.18
+Aufgezeichnet in einem leeren Ordner, stdin = /dev/null, eigener leerer HOME-Ordner
+(in den Mitschnitten durch /home/nutzer ersetzt), kein XAI_API_KEY.
+
+grok-noauth.*     grok --prompt-file <datei> --verbatim --output-format streaming-json --cwd <ordner>
+                  --permission-mode plan --sandbox read-only -s <uuid>
+                  (bubblewrap im PATH) eine "error"-Zeile auf stdout, derselbe Text auf stderr, Exit-Code 1.
+                  ~/.grok/sessions/sandbox-events.jsonl nennt dazu: profile read-only, platform linux/landlock,
+                  enforced true, read_write_paths [~/.grok, /tmp, /var/tmp].
+grok-no-bwrap.*   derselbe Aufruf ohne bubblewrap im PATH: stdout leer, eine Zeile auf stderr, Exit-Code 1.
+grok-models.stdout.txt   grok models   (Exit-Code 0; mit gesetztem XAI_API_KEY beginnt die Ausgabe mit
+                  "You are using XAI_API_KEY." statt "You are not authenticated.")

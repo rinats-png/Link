@@ -195,11 +195,11 @@ export class DemoProvider implements Provider {
       // A role that asks for a verdict as its last line (PASS/FAIL in the role or the flow's hidden context, not in
       // the message itself): FAIL the first time, PASS from then on, so a review loop shows one round of rework.
       // `pass`/`fail` in the message decide it. The reasons avoid the other keywords: the next chat reads them.
-      const brief = `${turn.systemAppend ?? ''}\n${turn.prompt.replace(turn.text, '')}`;
+      const brief = `${turn.systemAppend ?? ''}\n${turn.prompt.endsWith(turn.text) ? turn.prompt.slice(0, turn.prompt.length - turn.text.length) : turn.prompt}`;
       let verdict: 'PASS' | 'FAIL' | undefined;
       if (/\bPASS\b/.test(brief) && /\bFAIL\b/.test(brief)) {
         verdict = /\bfail\b/.test(text) ? 'FAIL' : /\bpass\b/.test(text) || turn.sessionId ? 'PASS' : 'FAIL';
-        notes.push(verdict === 'FAIL' ? 'Zur Anschauung bemängle ich in der ersten Runde einen Punkt: bitte einmal nachbessern.' : 'Nach der Nachbesserung ist alles erfüllt.');
+        notes.push(verdict === 'FAIL' ? 'Zur Anschauung bemängle ich einen Punkt: bitte einmal nachbessern.' : 'Die Aufgabe ist erfüllt.');
       }
 
       const intro = turn.sessionId ? 'Weiter im selben Gespräch. ' : 'Hallo, ich bin der Demo-Agent. ';

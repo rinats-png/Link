@@ -86,6 +86,8 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
   const sx = b.x * view.zoom + view.x + (b.width * view.zoom) / 2;
   let sy = b.y * view.zoom + view.y - 12;
   const groupsOnly = nodes.every((n) => n.type === 'group');
+  // One frame alone: its name bar has the menu already; a lone "⋯" floating above it would only be in the way.
+  if (groupsOnly && nodes.length === 1) return null;
   if (nodes.some((n) => n.type === 'group')) sy -= 30 * Math.max(1, 0.7 / view.zoom);
   const below = sy < 56;
   if (below) sy = Math.min(size.height - 50, (b.y + b.height) * view.zoom + view.y + 12);

@@ -110,14 +110,17 @@
   width: calc(7px * var(--head-k, 1));
   height: calc(7px * var(--head-k, 1));
 }
-/* The chat's role in its flow: gives way before the name does. */
+/* The chat's role in its flow takes what the name leaves (it is the spacer then), so the name is never cut for it. */
 .cn-role {
-  flex: 0 100 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.cn-role + .cn-spacer {
+  display: none;
 }
 .cn-spacer {
   flex: 1;

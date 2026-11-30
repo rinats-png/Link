@@ -1,0 +1,14 @@
+Gemini CLI 0.71.1 (@google/gemini-cli), ohne Anmeldung, 30.11.2026
+Aufgezeichnet in einem leeren Ordner, stdin = /dev/null, eigener leerer HOME-Ordner
+(in den Mitschnitten durch /home/nutzer ersetzt), keine GEMINI_*/GOOGLE_*-Variablen.
+
+gemini-noauth.*   gemini -o stream-json --skip-trust --approval-mode plan "--prompt=Sag hallo"
+                  stdout leer (kein Ereignis), eine Zeile auf stderr, Exit-Code 41.
+                  Mit -o json statt stream-json steht derselbe Text als JSON auf stdout:
+                  { "session_id": …, "error": { "type": "Error", "message": "Please set an Auth method …", "code": 41 } }
+gemini-resume.*   dasselbe mit -r 11111111-2222-4333-8444-555555555555 (unbekannte Sitzung)
+                  stdout leer, eine Zeile auf stderr, Exit-Code 42.
+gemini-models.json  gemini --list-models -o json   (Exit-Code 0, geht ohne Anmeldung)
+
+Ohne --skip-trust meldet das CLI nur mit -d: Approval mode overridden to "default" because the current
+folder is not trusted.

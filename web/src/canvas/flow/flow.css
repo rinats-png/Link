@@ -366,6 +366,10 @@ textarea.input.flow-brief {
   height: 28px;
   padding-block: 0;
 }
+/* The model: room for "Vorgabe der KI (…)". */
+.flow-role-ki select + select {
+  width: 230px;
+}
 .flow-role-tone {
   width: 8px;
   height: 8px;
