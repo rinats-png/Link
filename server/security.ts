@@ -80,6 +80,22 @@ export function guard(opts: { checkOrigin: boolean }) {
   };
 }
 
+export type UpgradeCheck = (req: IncomingMessage) => { status: number; reason: string } | null;
+const upgradeChecks = new WeakMap<Server, Set<UpgradeCheck>>();
+
+/**
+ * Extra rule for WebSocket handshakes of one server (the remote-access module checks the paired device here,
+ * so the terminal cannot be reached without it). Returns a function that removes the check again.
+ */
+export function addUpgradeCheck(server: Server, check: UpgradeCheck): () => void {
+  const set = upgradeChecks.get(server) ?? new Set<UpgradeCheck>();
+  upgradeChecks.set(server, set);
+  set.add(check);
+  return () => void set.delete(check);
+}
+
+const STATUS_TEXT: Record<number, string> = { 401: 'Unauthorized', 403: 'Forbidden', 429: 'Too Many Requests' };
+
 /**
  * Refuses untrusted WebSocket handshakes before any module sees them. Done once here, so a module that adds
  * its own `upgrade` listener (events, terminal) cannot forget the check.
@@ -91,6 +107,13 @@ export function guardUpgrades(server: Server): void {
       const [req, socket] = args as [IncomingMessage, { destroy(): void; write(data: string): void }];
       if (refusalReason(req, { checkOrigin: true })) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return true;
+      }
+      for (const check of upgradeChecks.get(server) ?? []) {
+        const denied = check(req);
+        if (!denied) continue;
+        socket.write(`HTTP/1.1 ${denied.status} ${STATUS_TEXT[denied.status] ?? 'Forbidden'}\r\nConnection: close\r\n\r\n`);
         socket.destroy();
         return true;
       }

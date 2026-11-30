@@ -1,5 +1,245 @@
-import type { Express } from 'express';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Socket } from 'node:net';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import type { RemoteInfo } from '@shared/types';
 import type { ServerContext } from '../context';
+import { HttpError } from '../errors';
+import { addUpgradeCheck, setRemoteAccess } from '../security';
+import {
+  COOKIE,
+  DeviceStore,
+  PairingCode,
+  authorize,
+  clientIsLoopback,
+  cookieHeader,
+  deviceName,
+  publicDevice,
+  type DeviceRecord,
+  type RemoteDevice,
+} from './access';
+import { LanListeners } from './listeners';
+import { PAIR_CSP, PAIR_PAGE } from './pairPage';
 
-/** EXTENSION POINT — replaced by the "remote" module. Routes: see shared/types.ts, section "Erweiterungen (Runde 2)". */
-export function registerRemote(_app: Express, _ctx: ServerContext): void {}
+export { COOKIE };
+
+/** `GET /api/remote` as this module answers it: the contract's RemoteInfo plus fields only the computer itself gets. */
+export interface RemoteInfoPlus extends RemoteInfo {
+  codeExpiresAt?: number;
+  devices?: RemoteDevice[];
+  /** e.g. an address whose port is taken. */
+  problems?: string[];
+}
+
+const SYNC_EVERY_MS = 10_000;
+
+/**
+ * Remote access for phones in the same network. Off until the user switches it on at this computer.
+ * Rules and limits: docs/REMOTE.md. The decision itself lives in ./access.ts.
+ *
+ * `getServer` hands over the main HTTP server (it only exists after the routes are registered); LAN listeners
+ * and the WebSocket check hang off it.
+ */
+export function registerRemote(app: Express, ctx: ServerContext, getServer?: () => Server): void {
+  const store = new DeviceStore(path.join(ctx.config.appDir, 'remote.json'));
+  const codes = new PairingCode();
+  const deviceSockets = new Map<string, Set<Socket>>();
+  let main: Server | null = null;
+  let listeners: LanListeners | null = null;
+  let timer: NodeJS.Timeout | undefined;
+  let unhook: (() => void) | undefined;
+
+  const dropDeviceSockets = (id?: string) => {
+    for (const [dev, set] of deviceSockets) {
+      if (id && dev !== id) continue;
+      for (const s of set) s.destroy();
+      deviceSockets.delete(dev);
+    }
+  };
+
+  const devices = new WeakMap<Request, DeviceRecord>();
+
+  // ───── the gate: first in the stack, before every route and before express.static ─────
+  const front = (req: Request, res: Response, next: NextFunction): void => {
+    const verdict = authorize(req, store);
+    if (!verdict.ok) {
+      const isPage = (req.method === 'GET' || req.method === 'HEAD') && !/^\/(api|vault-raw|ws)(\/|$)/i.test(req.path);
+      if (verdict.kind === 'pair' && isPage) {
+        res.redirect(302, '/pair');
+        return;
+      }
+      res.status(verdict.status).json({ error: verdict.error, ...(verdict.kind === 'pair' ? { pair: true } : {}) });
+      return;
+    }
+    if (verdict.device) {
+      devices.set(req, verdict.device);
+      // A paired phone may change settings, but never the editor command (it would let it start programs here).
+      if (req.method === 'PUT' && /^\/api\/settings\/?$/i.test(req.path)) {
+        express.json({ limit: '1mb' })(req, res, (err?: unknown) => {
+          if (err) return next(err);
+          const body = (req.body ?? {}) as Record<string, unknown>;
+          if ('editor' in body && body.editor !== ctx.settings.get().editor) {
+            res.status(403).json({ error: 'Der Editor lässt sich nur am Rechner ändern.' });
+            return;
+          }
+          next();
+        });
+        return;
+      }
+    }
+    next();
+  };
+
+  // Express keeps routes in registration order and index.ts registers the first ones before this module; the gate has
+  // to sit before all of them, so it is moved to the front. Fail closed if Express ever changes that internal.
+  app.use(front);
+  const stack = (app as unknown as { router?: { stack?: unknown[] } }).router?.stack;
+  const layer = stack?.pop();
+  if (!stack || !layer) throw new Error('[remote] cannot place the access gate in front of the routes');
+  stack.unshift(layer);
+
+  const loopbackOnly = (req: Request) => {
+    if (!clientIsLoopback(req)) throw new HttpError(403, 'Das geht nur am Rechner selbst.');
+  };
+
+  const info = (req: Request): RemoteInfoPlus => {
+    const out: RemoteInfoPlus = { enabled: store.enabled, urls: store.enabled ? (listeners?.urls() ?? []) : [] };
+    if (clientIsLoopback(req)) {
+      if (store.enabled) {
+        const c = codes.current();
+        out.code = c.code;
+        out.codeExpiresAt = c.expiresAt;
+      }
+      out.devices = store.list().map(publicDevice);
+      if (listeners?.problems.length) out.problems = listeners.problems;
+    }
+    return out;
+  };
+
+  const start = async (): Promise<void> => {
+    if (!main) throw new HttpError(500, 'Der Server ist noch nicht bereit.');
+    listeners ??= new LanListeners(app, () => main!, () => ctx.config.port);
+    setRemoteAccess(true);
+    await listeners.sync();
+    clearInterval(timer);
+    // Notice a changed network (Wi-Fi switch, VPN up) without switching remote access off and on.
+    timer = setInterval(() => void listeners?.sync().catch(() => undefined), SYNC_EVERY_MS);
+    timer.unref();
+  };
+
+  const stop = async (): Promise<void> => {
+    clearInterval(timer);
+    setRemoteAccess(false);
+    await listeners?.closeAll();
+    dropDeviceSockets();
+  };
+
+  // ───── routes ─────
+  app.get('/pair', (req, res) => {
+    if (clientIsLoopback(req) || devices.has(req)) {
+      res.redirect(302, '/');
+      return;
+    }
+    res.setHeader('Content-Security-Policy', PAIR_CSP);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('html').send(PAIR_PAGE);
+  });
+
+  app.get('/api/remote', (req, res) => {
+    res.json(info(req));
+  });
+
+  app.put('/api/remote', async (req, res) => {
+    loopbackOnly(req);
+    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+    if (typeof enabled !== 'boolean') throw new HttpError(400, '"enabled" fehlt');
+    if (enabled && !store.enabled) {
+      codes.reset();
+      store.enabled = true;
+      try {
+        await start();
+        if (!listeners?.urls().length) {
+          throw new HttpError(
+            500,
+            listeners?.problems[0] ?? 'Keine Netzwerkadresse gefunden. Verbinde den Rechner mit WLAN oder Kabel und versuche es noch einmal.',
+          );
+        }
+      } catch (err) {
+        store.enabled = false;
+        await stop();
+        throw err;
+      }
+      await store.save();
+    } else if (!enabled && store.enabled) {
+      store.enabled = false;
+      await stop();
+      await store.save();
+    }
+    res.json(info(req));
+  });
+
+  app.post('/api/remote/pair', (req, res) => {
+    if (!store.enabled) throw new HttpError(403, 'Fernzugriff ist ausgeschaltet.');
+    const code = (req.body as { code?: unknown } | undefined)?.code;
+    const result = codes.attempt(typeof code === 'string' ? code.trim() : '');
+    if (result === 'throttled') throw new HttpError(429, 'Zu viele Versuche. Hol dir am Rechner einen neuen Code.');
+    if (result === 'bad') throw new HttpError(401, 'Der Code stimmt nicht oder ist abgelaufen.');
+    const token = randomBytes(32).toString('hex');
+    store.add(token, deviceName(req.headers['user-agent']));
+    res.setHeader('Set-Cookie', cookieHeader(token));
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/remote/device', (req, res) => {
+    loopbackOnly(req);
+    const id = typeof req.query.id === 'string' ? req.query.id : '';
+    if (!store.remove(id)) throw new HttpError(404, 'Gerät nicht gefunden');
+    dropDeviceSockets(id);
+    res.json(info(req));
+  });
+
+  // ───── WebSocket handshakes (also those forwarded from the LAN listeners) ─────
+  const checkUpgrade = (req: IncomingMessage) => {
+    const v = authorize(req, store);
+    if (!v.ok) return { status: v.status, reason: v.error };
+    if (v.device) {
+      const set = deviceSockets.get(v.device.id) ?? new Set<Socket>();
+      deviceSockets.set(v.device.id, set);
+      set.add(req.socket);
+      req.socket.once('close', () => set.delete(req.socket));
+    }
+    return null;
+  };
+
+  // ───── start up (the server object exists only after this function returned) ─────
+  ctx.onClose(async () => {
+    unhook?.();
+    await stop();
+    await store.save();
+  });
+  if (getServer) {
+    void (async () => {
+      try {
+        await store.load();
+      } catch (err) {
+        console.error('[remote] could not read remote.json (remote access stays off):', err);
+      }
+      for (let i = 0; i < 100 && !main; i++) {
+        try {
+          main = getServer();
+        } catch {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      }
+      if (!main) return;
+      unhook = addUpgradeCheck(main, checkUpgrade);
+      if (store.enabled) {
+        const begin = () => void start().catch((err) => console.error('[remote] could not start:', err));
+        if (main.listening) begin();
+        else main.once('listening', begin);
+      }
+    })();
+  }
+}

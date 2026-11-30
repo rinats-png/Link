@@ -1,0 +1,77 @@
+/**
+ * The only page a device sees before it is paired. Self-contained (no files to load), same colors as the app tokens
+ * (web/src/styles/tokens.css), dark and light by system setting.
+ */
+export const PAIR_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+export const PAIR_PAGE = `<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b1415" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1ee" media="(prefers-color-scheme: light)">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Tessera koppeln</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1415;--surface:#111d1f;--surface-2:#192a2d;--surface-3:#23383b;--line:#24383b;--line-strong:#36504f;--text:#e9e5db;--text-2:#a8b4b1;--text-3:#6d7f7d;--accent:#e0956a;--accent-ink:#1d0f06;--danger:#d9776c;--font:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#eef1ee;--surface:#f7f8f5;--surface-2:#fff;--surface-3:#e3e9e5;--line:#dbe2de;--line-strong:#c2cdc8;--text:#17211f;--text-2:#4a5957;--text-3:#81908d;--accent:#c0693a;--accent-ink:#fff;--danger:#b9473b}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}
+main{width:100%;max-width:360px;display:grid;gap:24px}
+.mark{display:grid;grid-template-columns:repeat(2,14px);gap:4px}
+.mark i{display:block;width:14px;height:14px;border-radius:3px;background:var(--accent)}
+.mark i:nth-child(2){opacity:.55}.mark i:nth-child(3){opacity:.55}.mark i:nth-child(4){opacity:.3}
+h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.01em}
+p{margin:8px 0 0;color:var(--text-2)}
+form{display:grid;gap:12px}
+label{color:var(--text-3);font-size:12px}
+input{width:100%;height:64px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--text);font:600 32px/1 var(--font-mono);letter-spacing:.35em;text-align:center;padding:0 0 0 .35em;outline:none}
+input:focus{border-color:var(--accent)}
+input::placeholder{color:var(--text-3);font-weight:400}
+button{height:48px;border:0;border-radius:7px;background:var(--accent);color:var(--accent-ink);font:500 15px var(--font)}
+button:disabled{opacity:.5}
+.err{min-height:22px;margin:0;color:var(--danger);font-size:13px}
+.note{margin:0;color:var(--text-3);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <h1 style="margin-top:20px">Dieses Gerät koppeln</h1>
+    <p>Öffne am Rechner in Tessera die Einstellungen, Abschnitt „Fernzugriff“, und gib hier den Code ein, der dort steht.</p>
+  </div>
+  <form id="f" autocomplete="off">
+    <label for="code">Sechsstelliger Code</label>
+    <input id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" autofocus>
+    <p class="err" id="err" role="alert"></p>
+    <button id="go" type="submit" disabled>Koppeln</button>
+  </form>
+  <p class="note">Die Verbindung ist nicht verschlüsselt und nur für dein eigenes Netz gedacht.</p>
+</main>
+<script>
+(function(){
+  var f=document.getElementById('f'),c=document.getElementById('code'),e=document.getElementById('err'),b=document.getElementById('go'),busy=false;
+  function ready(){return /^[0-9]{6}$/.test(c.value)}
+  c.addEventListener('input',function(){c.value=c.value.replace(/[^0-9]/g,'').slice(0,6);b.disabled=!ready()||busy;e.textContent='';if(ready())f.requestSubmit()});
+  f.addEventListener('submit',function(ev){
+    ev.preventDefault();if(!ready()||busy)return;busy=true;b.disabled=true;b.textContent='Prüfe …';
+    fetch('/api/remote/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:c.value})})
+      .then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{r:r,j:j}})})
+      .then(function(x){
+        if(x.r.ok){location.replace('/');return}
+        e.textContent=x.j.error||'Das hat nicht geklappt.';c.value='';c.focus();
+      })
+      .catch(function(){e.textContent='Keine Verbindung zum Rechner.'})
+      .then(function(){busy=false;b.textContent='Koppeln';b.disabled=!ready()});
+  });
+})();
+</script>
+</body>
+</html>
+`;

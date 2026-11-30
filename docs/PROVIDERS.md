@@ -38,10 +38,26 @@ TurnHandle = { stop() }
 
 | Tessera | claude (Agent SDK) | codex (`exec`) | demo |
 |---|---|---|---|
-| `readonly` | `permissionMode: default`; `canUseTool` erlaubt nur lesende Werkzeuge, alles andere wird ohne Rückfrage abgelehnt | `--sandbox read-only` | schreibt nichts, führt nichts aus |
-| `ask` | `default`; jede Änderung und jeder Befehl landet in `canUseTool` → Rückfrage | `--sandbox workspace-write` (kann nicht fragen) | fragt vor Datei und Befehl |
-| `edits` | `acceptEdits`; Edit/Write innerhalb von Arbeitsordner und Zusatzordnern ohne Rückfrage, Befehle fragen | `--sandbox workspace-write` | fragt nur vor Befehlen |
+| `readonly` | `permissionMode: default` + `PreToolUse`-Hook: nur lesende Werkzeuge und Befehle der Positivliste, alles andere wird ohne Rückfrage abgelehnt (auch was das CLI selbst erlauben würde) | `--sandbox read-only` | schreibt nichts; Befehle nur aus der Positivliste |
+| `ask` | `default`; jede Änderung und jeder Befehl außerhalb der Positivliste landet in `canUseTool` → Rückfrage | `--sandbox workspace-write` (kann nicht fragen) | fragt vor Datei und Befehl |
+| `edits` | `default` (nicht `acceptEdits`); `canUseTool` erlaubt Edit/Write innerhalb von Arbeitsordner und Zusatzordnern ohne Rückfrage, Befehle außerhalb der Positivliste fragen | `--sandbox workspace-write` | fragt nur vor Befehlen |
 | `full` | `bypassPermissions` + `allowDangerouslySkipPermissions`; als root zusätzlich `IS_SANDBOX=1` | `--dangerously-bypass-approvals-and-sandbox` | fragt nie |
+
+### Positivliste lesender Befehle (`server/agents/permissions.ts`)
+
+`isReadOnlyCommand(cmd)` / `commandDecision(permission, cmd)` gelten für Claude (`Bash`, `PowerShell`) und den Demo-Agenten.
+Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`),
+`find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git status|log|diff|show`
+(ohne `--output`, `-o`, `--ext-diff`, `--textconv`, ohne globale Optionen wie `git -c …`).
+Abgelehnt werden Befehle mit `>` oder `<` (Umleitungen), `;`, `&&`, `||`, `&`, Backticks, `$(…)` oder Zeilenumbruch;
+eine Pipe (`|`) ist nur erlaubt, wenn jeder Teil selbst auf der Liste steht (`grep x a | head`, nicht `cat a | tee b`).
+Alles andere: `readonly` → abgelehnt, `ask`/`edits` → Rückfrage, `full` → erlaubt.
+
+### Entscheidungen im Verlauf
+
+Beantwortet der Nutzer eine Rückfrage, hängt die Laufzeit an die laufende Assistant-Nachricht einen Schritt
+`kind: 'other'` (über `chat.step`, gespeichert in der Datei): „Erlaubt: npm test“, „Immer erlaubt: npm test“,
+„Abgelehnt: rm -rf build“ (Grund in `detail`), „Beantwortet: <Frage> → <Antwort>“.
 
 „Immer erlauben“ gibt bei Claude die vom CLI vorgeschlagenen Regeln (`suggestions`) als `updatedPermissions` zurück.
 Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` und werden mit `updatedInput.answers` beantwortet.
@@ -51,12 +67,20 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
 - **claude**: nutzt `@anthropic-ai/claude-agent-sdk` mit dem installierten `claude`-CLI (`pathToClaudeCodeExecutable`).
   `total_cost_usd` ist je Sitzung kumuliert, auch über `resume` hinweg; der Adapter merkt sich den letzten Stand je
   Sitzung in `.tessera/claude-session-costs.json` und meldet die Differenz. Token-Zahlen stammen aus `usage` der
-  Hauptschleife (ohne Helfer). In `edits` erlaubt das CLI selbst einfache Datei-Befehle im Arbeitsordner
-  (z. B. `printf … > datei`) ohne Rückfrage – das entspricht „Dateien ändern ohne Rückfrage“. Lesende Shell-Befehle
-  kann das CLI auch in `readonly`/`ask` ohne Rückfrage ausführen.
+  Hauptschleife (ohne Helfer).
+  `edits` lief früher mit `acceptEdits`; darin erlaubt das CLI Datei-Befehle (`printf … > datei`, `mkdir`, `mv` …)
+  im Arbeitsordner, **bevor** `canUseTool` gefragt wird. Deshalb läuft `edits` jetzt in `default`: Edit/Write gibt
+  `canUseTool` selbst frei, Befehle fragen (geprüft mit `haiku`: `printf hallo > hallo.txt` fragt).
+  In `ask`/`edits` darf das CLI Befehle, die es selbst als rein lesend erkennt, weiterhin ohne `canUseTool` ausführen
+  (ein Hook, der hier immer „fragen“ erzwingt, würde „Immer erlauben“ aushebeln). In `readonly` lässt der
+  `PreToolUse`-Hook nur die Positivliste durch.
+  „Immer erlauben“ speichert das CLI als Regel in `<Arbeitsordner>/.claude/settings.local.json`; sie gilt auch in
+  späteren Zügen. Ausnahme: Befehle mit Umleitung in eine Datei (`date > x.txt`) fragen trotz Regel erneut, weil
+  das CLI das Schreiben der Datei getrennt prüft (in `default` nicht vorab erlaubt).
 - **codex**: ungetestet (CLI hier nicht installiert), nach der dokumentierten JSONL-Ausgabe gebaut. `codex exec`
   fragt nie nach; `ask`/`edits` bedeuten deshalb „Schreib-Sandbox im Arbeitsordner“. Kein System-Prompt-Anhang:
   die Laufzeit stellt Assistenten-Text (erster Zug) und Dauer-Anweisungen (jeder Zug) dem Prompt voran.
 - **Sitzungswechsel**: Die Sitzung eines CLIs ist nicht auf ein anderes übertragbar. Ohne `sessionId`, aber mit
   früheren Nachrichten (Provider gewechselt, Zweig), bekommt der nächste Zug die neuesten 24 Nachrichten als verborgenen Kontext.
 - **demo**: Tempo über `TESSERA_DEMO_SPEED` (Faktor). Stichwörter: frage, fehler, datei, befehl, karte, lang.
+  `shell: <befehl>` entscheidet über diesen Befehl wie ein echter Agent (Positivliste/Rückfrage/Ablehnung), führt ihn aber nie aus.

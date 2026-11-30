@@ -1,0 +1,281 @@
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { readJson, writeJson } from '../vault/fsutil';
+import { refusalReason } from '../security';
+
+/**
+ * Access rules for remote devices (phones in the same network). Pure logic, no Express and no sockets, so the
+ * rules can be tested with a made-up `remoteAddress`. Wiring: ./index.ts.
+ */
+
+export const COOKIE = 'tessera_device';
+export const MAX_DEVICES = 8;
+export const CODE_TTL_MS = 10 * 60_000;
+export const DEVICE_TTL_MS = 30 * 24 * 3600_000;
+export const COOKIE_MAX_AGE_S = 180 * 24 * 3600;
+const TOUCH_EVERY_MS = 60_000;
+
+export interface DeviceRecord {
+  id: string;
+  /** SHA-256 (hex) of the cookie token. The token itself is never stored. */
+  hash: string;
+  name: string;
+  created: number;
+  lastSeen: number;
+}
+
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  created: number;
+  lastSeen: number;
+}
+
+export const publicDevice = (d: DeviceRecord): RemoteDevice => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen });
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest();
+/** Constant-time equality of two strings of any length (compares their hashes). */
+const safeEqual = (a: string, b: string) => timingSafeEqual(sha256(a), sha256(b));
+
+/** Rough device name from the User-Agent. */
+export function deviceName(userAgent: string | undefined): string {
+  const ua = userAgent ?? '';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android';
+  return 'Browser';
+}
+
+// ───────────── Where does the request come from? ─────────────
+
+const isLoopbackAddress = (a: string) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+
+/**
+ * True only for requests made on this computer. Behind the Vite dev proxy the socket is always loopback; the proxy
+ * appends the real client to X-Forwarded-For, so the last entry counts. A local process can fake that header only to
+ * look *less* trusted, never more.
+ */
+export function clientIsLoopback(req: { headers: IncomingHttpHeaders; socket: { remoteAddress?: string } }): boolean {
+  if (!isLoopbackAddress(req.socket.remoteAddress ?? '')) return false;
+  const xff = req.headers['x-forwarded-for'];
+  const last = (Array.isArray(xff) ? xff.join(',') : (xff ?? '')).split(',').pop()?.trim();
+  return !last || isLoopbackAddress(last);
+}
+
+export function readCookie(headers: IncomingHttpHeaders, name: string): string | null {
+  for (const part of String(headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+
+export const cookieHeader = (token: string) =>
+  `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}`;
+
+// ───────────── Pairing code and throttle ─────────────
+
+export type PairResult = 'ok' | 'bad' | 'throttled';
+
+/**
+ * One six-digit code at a time. It dies after 10 minutes, after a successful pairing and when the throttle trips;
+ * the next `current()` makes a new one.
+ */
+export class PairingCode {
+  private code: string | null = null;
+  private expiresAt = 0;
+  private failures: number[] = [];
+
+  constructor(private now: () => number = Date.now) {}
+
+  current(): { code: string; expiresAt: number } {
+    if (!this.code || this.now() >= this.expiresAt) {
+      this.code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      this.expiresAt = this.now() + CODE_TTL_MS;
+    }
+    return { code: this.code, expiresAt: this.expiresAt };
+  }
+
+  invalidate(): void {
+    this.code = null;
+  }
+
+  /** New start (remote switched on): fresh code, counters cleared. */
+  reset(): void {
+    this.code = null;
+    this.failures = [];
+  }
+
+  attempt(input: string): PairResult {
+    const t = this.now();
+    this.failures = this.failures.filter((f) => t - f < 3600_000);
+    const lastMinute = () => this.failures.filter((f) => t - f < 60_000).length;
+    if (lastMinute() >= 5 || this.failures.length >= 20) {
+      this.invalidate();
+      return 'throttled';
+    }
+    const valid = this.code && t < this.expiresAt ? this.code : null;
+    // Always compare something, so a missing code costs the same time as a wrong one.
+    const match = safeEqual(input, valid ?? '------');
+    if (valid && match && /^\d{6}$/.test(input)) {
+      this.invalidate();
+      return 'ok';
+    }
+    this.failures.push(t);
+    return 'bad';
+  }
+}
+
+// ───────────── Devices ─────────────
+
+interface RemoteFile {
+  enabled: boolean;
+  devices: DeviceRecord[];
+}
+
+/** `<vault>/.tessera/remote.json`: switched on or off, and the paired devices (hashes only). */
+export class DeviceStore {
+  enabled = false;
+  private devices: DeviceRecord[] = [];
+  private saving: Promise<void> = Promise.resolve();
+  private lastTouched = new Map<string, number>();
+
+  constructor(
+    private file: string,
+    private now: () => number = Date.now,
+  ) {}
+
+  async load(): Promise<void> {
+    const data = await readJson<Partial<RemoteFile>>(this.file, {});
+    this.enabled = data.enabled === true;
+    this.devices = (Array.isArray(data.devices) ? data.devices : []).filter(
+      (d): d is DeviceRecord => !!d && typeof d.id === 'string' && typeof d.hash === 'string' && typeof d.lastSeen === 'number',
+    );
+    this.expire();
+  }
+
+  save(): Promise<void> {
+    const snapshot: RemoteFile = { enabled: this.enabled, devices: this.devices };
+    this.saving = this.saving.then(() => writeJson(this.file, snapshot)).catch((err) => console.error('[remote] could not save remote.json:', err));
+    return this.saving;
+  }
+
+  list(): DeviceRecord[] {
+    return [...this.devices].sort((a, b) => b.lastSeen - a.lastSeen);
+  }
+
+  private expire(): void {
+    const t = this.now();
+    const kept = this.devices.filter((d) => t - d.lastSeen < DEVICE_TTL_MS);
+    if (kept.length !== this.devices.length) {
+      this.devices = kept;
+      void this.save();
+    }
+  }
+
+  /** Looks the token up in constant time over all devices. */
+  find(token: string | null): DeviceRecord | null {
+    if (!token) return null;
+    this.expire();
+    const hash = createHash('sha256').update(token).digest();
+    let found: DeviceRecord | null = null;
+    for (const d of this.devices) {
+      const theirs = Buffer.from(d.hash, 'hex');
+      if (theirs.length === hash.length && timingSafeEqual(theirs, hash)) found = d;
+    }
+    return found;
+  }
+
+  /** Remembers "last seen" (at most once a minute per device, written to disk lazily). */
+  touch(d: DeviceRecord): void {
+    const t = this.now();
+    if (t - (this.lastTouched.get(d.id) ?? 0) < TOUCH_EVERY_MS) return;
+    this.lastTouched.set(d.id, t);
+    d.lastSeen = t;
+    void this.save();
+  }
+
+  /** Stores a new device; the one unused the longest makes room when 8 are paired. */
+  add(token: string, name: string): DeviceRecord {
+    const t = this.now();
+    const rec: DeviceRecord = { id: randomBytes(6).toString('hex'), hash: createHash('sha256').update(token).digest('hex'), name, created: t, lastSeen: t };
+    this.devices.push(rec);
+    while (this.devices.length > MAX_DEVICES) {
+      const oldest = this.devices.reduce((a, b) => (b.lastSeen < a.lastSeen ? b : a));
+      this.devices = this.devices.filter((d) => d !== oldest);
+    }
+    void this.save();
+    return rec;
+  }
+
+  remove(id: string): boolean {
+    const before = this.devices.length;
+    this.devices = this.devices.filter((d) => d.id !== id);
+    if (this.devices.length === before) return false;
+    void this.save();
+    return true;
+  }
+}
+
+// ───────────── The decision ─────────────
+
+/** Path of a request URL, lower case, no query, no trailing slash (Express routes case-insensitively). */
+const pathOf = (url: string): string => {
+  const p = url.replace(/^[a-z]+:\/\/[^/?#]*/i, '').split(/[?#]/)[0] || '/';
+  return (p.startsWith('/') ? p : `/${p}`).replace(/(.)\/+$/, '$1').toLowerCase();
+};
+/** Same, with repeated slashes collapsed: used for the limits, so `//api//projects` cannot slip past them. */
+const norm = (url: string): string => pathOf(url).replace(/\/{2,}/g, '/');
+
+/** Reachable without a paired device: the pairing page and what it needs. Nothing here reveals anything. */
+function isPublic(method: string, p: string): boolean {
+  if (method === 'POST' && p === '/api/remote/pair') return true;
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  return p === '/pair' || p === '/manifest.webmanifest' || p === '/icon.svg';
+}
+
+/** What a paired device may not do, however paired it is. See docs/REMOTE.md. */
+export function deviceForbidden(method: string, url: string): string | null {
+  const p = norm(url);
+  const m = method.toUpperCase();
+  const write = m !== 'GET' && m !== 'HEAD';
+  if (p === '/ws/term' || p.startsWith('/ws/term/')) return 'Das Terminal gibt es nur am Rechner.';
+  if (p === '/api/remote' && write) return 'Fernzugriff lässt sich nur am Rechner ändern.';
+  if (p === '/api/remote/device') return 'Geräte lassen sich nur am Rechner entkoppeln.';
+  if (p === '/api/projects' && write) return 'Projekte lassen sich nur am Rechner verknüpfen.';
+  if (p === '/api/fs' || p.startsWith('/api/fs/')) return 'Die Ordner des Rechners sind von hier aus nicht einsehbar.';
+  if (p === '/api/project/file' && write) return 'Projektdateien lassen sich nur am Rechner ändern.';
+  if (p === '/api/project/open') return 'Der Editor öffnet sich nur am Rechner.';
+  return null;
+}
+
+export type Verdict =
+  | { ok: true; device?: DeviceRecord }
+  | { ok: false; status: number; error: string; kind: 'pair' | 'forbidden' };
+
+export interface AuthRequest {
+  method?: string;
+  url?: string;
+  headers: IncomingHttpHeaders;
+  socket: { remoteAddress?: string };
+}
+
+/** Decides for any request (HTTP or WebSocket handshake): this computer, a paired device, or nobody. */
+export function authorize(req: AuthRequest, store: DeviceStore): Verdict {
+  if (clientIsLoopback(req)) return { ok: true };
+  if (!store.enabled) return { ok: false, status: 403, error: 'Fernzugriff ist ausgeschaltet.', kind: 'forbidden' };
+  const hostProblem = refusalReason(req as IncomingMessage, { checkOrigin: false });
+  if (hostProblem) return { ok: false, status: 403, error: `Abgelehnt: ${hostProblem}`, kind: 'forbidden' };
+
+  const method = (req.method ?? 'GET').toUpperCase();
+  const url = req.url ?? '/';
+  const device = store.find(readCookie(req.headers, COOKIE));
+  if (!device) {
+    if (isPublic(method, pathOf(url))) return { ok: true };
+    return { ok: false, status: 401, error: 'Dieses Gerät ist nicht gekoppelt.', kind: 'pair' };
+  }
+  const no = deviceForbidden(method, url);
+  if (no) return { ok: false, status: 403, error: no, kind: 'forbidden' };
+  store.touch(device);
+  return { ok: true, device };
+}

@@ -1,9 +1,9 @@
 import { create } from 'zustand';
-import { CalendarClock, Check, FileText, Gauge, LayoutPanelLeft, ScrollText, Unlink, Users, Workflow, type LucideIcon } from 'lucide-react';
+import { CalendarClock, FileText, Gauge, LayoutPanelLeft, RotateCcw, ScrollText, Unlink, Users, Workflow, type LucideIcon } from 'lucide-react';
 import type { CanvasEdge, CanvasGroupNode, CanvasNode, EdgeMode } from '@shared/types';
 import { promptDialog, toast, type MenuItem } from '../../ui/overlays';
 import { getCanvasStore, registerEdgeMenu, registerGroupMenu } from '../api';
-import { openBrief, openBudget, openRoles, openSchedule, setFlow } from './dialogs';
+import { openBrief, openBudget, openRoles, openSchedule, scheduleLabel, setFlow } from './dialogs';
 import { flowEdges, flowMembers } from './state';
 
 const icon = (C: LucideIcon) => <C size={14} strokeWidth={1.75} />;
@@ -17,13 +17,13 @@ export function flowMenuItems(canvas: string, group: CanvasGroupNode): MenuItem[
   const id = group.id;
   const flow = group.flow ?? {};
   return [
-    { label: 'Auftrag …', icon: icon(FileText), hint: flow.brief ? '✓' : undefined, onSelect: () => openBrief(canvas, id) },
+    { label: 'Auftrag …', icon: icon(FileText), onSelect: () => openBrief(canvas, id) },
     { label: 'Rollen …', icon: icon(Users), onSelect: () => openRoles(canvas, id) },
-    { label: 'Zeitplan …', icon: icon(CalendarClock), hint: flow.schedule ? '✓' : undefined, onSelect: () => openSchedule(canvas, id) },
+    { label: 'Zeitplan …', icon: icon(CalendarClock), hint: scheduleLabel(flow.schedule) ?? undefined, onSelect: () => openSchedule(canvas, id) },
     { label: 'Obergrenzen …', icon: icon(Gauge), onSelect: () => openBudget(canvas, id) },
     {
       label: 'Jeder Lauf beginnt frisch',
-      icon: icon(Check),
+      icon: icon(RotateCcw),
       checked: flow.freshRuns !== false,
       onSelect: () => setFlow(canvas, id, { freshRuns: flow.freshRuns === false }),
     },

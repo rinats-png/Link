@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, Bot, Cpu, Info, Palette as PaletteIcon, Route, X } from 'lucide-react';
+import { Bell, Bot, Cpu, Info, Palette as PaletteIcon, Route, Smartphone, X } from 'lucide-react';
 import type { ModelRouting, PermissionMode, ProviderInfo, Settings } from '@shared/types';
 import { ACCENTS, resolvedTheme, useSettings } from '../store/settings';
 import { useChats } from '../store/chats';
 import { useVault } from '../store/vault';
 import { toast } from '../ui/overlays';
+import { RemoteSettings } from '../remote/RemoteSettings';
 import { closeSettings, useShell, type SettingsSection } from './shell';
 import { useModal } from './useModal';
 
@@ -14,6 +15,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'routing', label: 'Modell-Routing', icon: <Route size={15} /> },
   { id: 'providers', label: 'KIs', icon: <Cpu size={15} /> },
   { id: 'notify', label: 'Benachrichtigungen', icon: <Bell size={15} /> },
+  { id: 'remote', label: 'Fernzugriff', icon: <Smartphone size={15} /> },
   { id: 'about', label: 'Über', icon: <Info size={15} /> },
 ];
 
@@ -75,6 +77,7 @@ function Inner({ initial }: { initial: SettingsSection }) {
           {section === 'routing' && <RoutingSection />}
           {section === 'providers' && <ProvidersSection />}
           {section === 'notify' && <NotifySection />}
+          {section === 'remote' && <RemoteSettings />}
           {section === 'about' && <AboutSection />}
         </div>
       </div>

@@ -74,6 +74,7 @@
 
 .focus-body {
   position: relative;
+  isolation: isolate; /* tile contents (sticky composers …) stay below compare and drop overlays */
   flex: 1;
   min-height: 0;
   padding: 0 var(--s2) var(--s2);

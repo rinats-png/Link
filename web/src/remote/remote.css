@@ -1,0 +1,101 @@
+/* Settings section "Fernzugriff". Tokens only (docs/DESIGN.md). */
+
+/* The QR code stays dark on light in both themes: cameras read that reliably. */
+.qr {
+  --qr-bg: var(--text);
+  --qr-fg: var(--bg);
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-sm);
+}
+:root[data-theme='light'] .qr {
+  --qr-bg: var(--surface-2);
+  --qr-fg: var(--text);
+}
+
+.remote-pair {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+  padding: var(--s4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.remote-qr {
+  padding: var(--s2);
+  border-radius: var(--r-md);
+  background: var(--qr-frame, var(--text));
+}
+:root[data-theme='light'] .remote-qr {
+  --qr-frame: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.remote-how {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+}
+.remote-steps {
+  display: grid;
+  gap: var(--s1);
+  padding-left: var(--s4);
+  color: var(--text-2);
+  list-style: decimal;
+}
+.remote-steps li::marker {
+  color: var(--text-3);
+}
+.remote-urls {
+  display: grid;
+  gap: var(--s1);
+}
+.remote-url {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--s2) 0 var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  text-align: left;
+}
+.remote-url:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.remote-url .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-code {
+  display: grid;
+  gap: 2px;
+}
+.remote-code-digits {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+}
+.remote-device-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+@media (max-width: 560px) {
+  .remote-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .remote-qr {
+    width: 176px;
+  }
+}

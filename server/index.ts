@@ -52,7 +52,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   registerUsage(app, ctx);
   registerSearch(app, ctx);
   registerSkills(app, ctx);
-  registerRemote(app, ctx);
+  registerRemote(app, ctx, () => server);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Unbekannte Route' });
   });

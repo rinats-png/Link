@@ -6,7 +6,7 @@ import { subscribe } from '../lib/ws';
 /** UI state of the shell that several components share (sidebar, palette, settings, dialogs). */
 
 export type PaletteMode = 'all' | 'trash' | 'shortcuts';
-export type SettingsSection = 'look' | 'chats' | 'routing' | 'providers' | 'notify' | 'about';
+export type SettingsSection = 'look' | 'chats' | 'routing' | 'providers' | 'notify' | 'remote' | 'about';
 
 interface ShellState {
   sidebarOpen: boolean;

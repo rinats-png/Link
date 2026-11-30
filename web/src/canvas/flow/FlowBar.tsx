@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
-import { Pause, Play, Square } from 'lucide-react';
+import { Pause, Play, Square, X } from 'lucide-react';
 import type { CanvasGroupNode, CanvasNode, FlowLogEntry } from '@shared/types';
 import { ApiError, api } from '../../lib/api';
 import { displayName } from '../../lib/paths';
@@ -166,7 +166,6 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
   const perLine = !!group.flow?.oneTaskPerLine;
   const starts = startChats(nodes, edges).map((n) => (n.type === 'file' ? displayName(n.file) : ''));
   useDismiss(true, [ref, anchor], close);
-  useEffect(() => ref.current?.querySelector('textarea')?.focus(), []);
 
   const start = async (restart = false) => {
     setBusy(true);
@@ -199,6 +198,7 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
           rows={3}
           value={text}
           disabled={conflict}
+          autoFocus
           placeholder={perLine ? 'Eine Aufgabe je Zeile' : 'Leer lassen: jeder Start-Chat beginnt mit seiner Rolle'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -320,8 +320,8 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
     case 'no-route':
       actions = (
         <>
-          {options.map((w, i) => (
-            <button key={w} className={`btn sm${i === 0 ? ' primary' : ''}`} onClick={() => decide('keep', w)}>
+          {options.map((w) => (
+            <button key={w} className="btn sm" onClick={() => decide('keep', w)}>
               Weiter als {w}
             </button>
           ))}
@@ -465,7 +465,7 @@ function LogPanel({ canvas, group, tick }: { canvas: string; group: CanvasGroupN
           <div className="flow-log-sub">{group.label || 'Flow'}</div>
         </div>
         <button className="icon-btn" aria-label="Protokoll schließen" title="Schließen (Esc)" onClick={close}>
-          ✕
+          <X size={16} strokeWidth={1.75} />
         </button>
       </header>
       <div className="flow-log-body">

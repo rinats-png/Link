@@ -415,7 +415,8 @@ export type CardRequest =
 
 export type CardResponse =
   | { type: 'tessera.data.result'; requestId: string; ok: boolean; data?: unknown; error?: string }
-  | { type: 'tessera.theme'; theme: 'dark' | 'light'; accent: string };
+  /** `tokens`: die wichtigsten Farb- und Schriftwerte der App (bg, surface, surface2, line, text, text2, accent, accent2, ok, warn, danger, font, fontMono, radius). */
+  | { type: 'tessera.theme'; theme: 'dark' | 'light'; accent: string; tokens?: Record<string, string> };
 
 // ───────────────────────────── REST ─────────────────────────────
 // Alle Routen unter /api, JSON rein und raus. Fehler: HTTP-Status + { error: string }.
@@ -468,9 +469,9 @@ export type CardResponse =
 //   POST   /api/chats/branch               { path, messageId } → { path }          (neuer Chat mit dem Verlauf bis zu diesem Zug)
 //   POST   /api/chats/queue/remove         { path, id } → {}
 //   PATCH  /api/chats/meta                 zusätzlich: icon?, instructions?, effort?
-//   GET    /api/chats/changes?path=&messageId=   → TurnDiff                        (ohne messageId: alles seit Beginn des Chats)
-//   POST   /api/chats/undo                 { path, messageId, file? } → TurnChanges   (file: nur diese Datei)
-//   POST   /api/chats/redo                 { path, messageId } → TurnChanges
+//   GET    /api/chats/changes?path=&messageId=&file=   → TurnDiff                  (ohne messageId: alles seit Beginn des Chats; mit file: nur diese Datei mit vollem Kontext)
+//   POST   /api/chats/undo                 { path, messageId, file? } → UndoResult   (file: nur diese Datei)
+//   POST   /api/chats/redo                 { path, messageId } → UndoResult
 //   POST   /api/chats/review               { path, messageId, comments: ReviewComment[], note? } → { messageId }   (Zeilenkommentare gehen als eine Nachricht an den Agenten)
 //   POST   /api/chats/worktree             { path, action: 'create' | 'apply' | 'remove' } → ChatFile | WorktreeApplyResult
 // Flows
@@ -496,6 +497,10 @@ export type CardResponse =
 //   PUT    /api/project/file               { folder, path, content } → { mtime }
 //   GET    /api/project/git?folder=        → { branch?: string; changed: number } | null
 //   POST   /api/project/open               { folder, path?, editor? } → {}         (im Code-Editor öffnen)
+//   GET    /api/project/file?…&stat=1      → { path, mtime, size }                 (auf Änderungen prüfen)
+//   GET    /api/project/raw?folder=&path=  → Rohdatei (Bilder im Dateibetrachter; Geheimnis-Dateien gesperrt)
+//   GET    /api/project/touched?folder=    → { path: string; chats: string[] }[]   („Gerade in Arbeit“)
+//   WS     /ws/term  Steuer-Frames Server → Client: { exit }, { info: 'simple' }, { error }; Client → Server: { resize }, { close }; Query: id, cols, rows
 // Fernzugriff
 //   GET    /api/remote                     → RemoteInfo
 //   PUT    /api/remote                     { enabled: boolean } → RemoteInfo       (bindet zusätzlich ans lokale Netz; Zugriff nur mit Kopplungs-Code)
@@ -508,10 +513,19 @@ export type CardResponse =
 export interface TurnDiff {
   files: FileChange[];
   /** Unified-Diff je Datei; fehlt bei Binärdateien oder sehr großen Dateien. */
-  patches: { path: string; patch?: string; binary?: boolean }[];
+  patches: { path: string; patch?: string; binary?: boolean; truncated?: boolean }[];
   /** false, wenn keine Schattenkopie mehr existiert (dann nur die Liste aus dem Bericht des Agenten). */
   exact: boolean;
+  /** Andere Chats, die während des Zugs im selben Ordner gearbeitet haben (ihre Änderungen können dabei sein). */
+  concurrent?: string[];
+  undone?: boolean;
+  undoneFiles?: string[];
+  /** Die Differenz stammt aus der eigenen Kopie des Chats. */
+  worktree?: boolean;
 }
+
+/** Antwort von undo/redo: `kept` sind Dateien, die seit dem Zug weiter verändert wurden und unberührt blieben. */
+export type UndoResult = TurnChanges & { kept?: string[]; undoneFiles?: string[] };
 
 export interface ReviewComment {
   file: string;
@@ -578,6 +592,8 @@ export interface Schedule {
   at?: number;
   /** … oder wiederkehrend. */
   every?: { unit: 'minutes' | 'hours' | 'days'; n: number };
+  /** Bei wiederkehrenden: erster Termin (ms). Ohne Angabe: jetzt + Intervall. So geht „täglich um 9:00“. */
+  startAt?: number;
   nextAt: number;
 }
 
@@ -618,6 +634,8 @@ export interface ProjectFileEntry {
   git?: 'M' | 'U' | 'A' | 'D' | 'R';
   /** Vault-Pfade der Chats, die diese Datei in den letzten Stunden geändert haben. */
   touchedBy?: string[];
+  /** Geheimnis-Datei (.env, Schlüssel …): wird gezeigt, ist aber nicht lesbar. */
+  locked?: boolean;
 }
 
 export interface RemoteInfo {

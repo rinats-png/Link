@@ -166,7 +166,7 @@ try {
 
   // Dissolve keeps the frame.
   await bar.click({ button: 'right' });
-  await menu('Flow auflösen');
+  await page.getByRole('menuitem', { name: /^Flow auflösen/ }).click();
   await eventually(async () => {
     const g = group(await readCanvas());
     return g && !g.flow;
