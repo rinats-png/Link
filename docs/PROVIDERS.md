@@ -29,7 +29,9 @@ TurnHandle = { stop() }
 
 ## Einen Provider ergänzen
 
-1. `server/agents/providers/<id>.ts` mit einer Klasse, die `Provider` erfüllt. CLI über `findExecutable()` suchen,
+1. `server/agents/providers/<id>.ts` mit einer Klasse, die `Provider` erfüllt. CLI über `findExecutable()` suchen (liefert
+   immer einen vollen Pfad und überspringt relative PATH-Einträge; nie ein Programm nur beim Namen starten, der Prozess
+   läuft im Arbeitsordner), Werte fest an ihre Schalter binden (`--model=<wert>`) oder hinter `--` stellen,
    eigenen Pfad per Umgebungsvariable erlauben (`TESSERA_<ID>_PATH`). Die Zeilen-JSON-Schleife (`readJsonLines`) und die üblichen
    Installationsorte (`USUAL_BIN_DIRS`) stehen in `providers/exec.ts`.
 2. In `ChatRuntime` (Konstruktor) eintragen – oder zur Laufzeit `runtime.registerProvider(p)` (so machen es die Tests).
@@ -224,8 +226,8 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   - **`--skip-trust`**: ohne den Schalter setzt 0.71.1 in einem Ordner, dem es nicht vertraut, den Modus stillschweigend auf
     `default` zurück (belegt mit `-d`: „Approval mode overridden to "default" because the current folder is not trusted.“).
     Mit ihm gilt der Arbeitsordner für diesen Lauf als vertraut. Das CLI übernimmt dann, was der Ordner mitbringt: die erste
-    `.gemini/.env` bzw. `.env`, die es vom Arbeitsordner aufwärts findet, **in seine eigene Umgebung** (damit ließe sich z. B.
-    über `GOOGLE_GEMINI_BASE_URL` jede Anfrage samt Schlüssel an eine fremde Adresse lenken), dazu eigene Befehle
+    `.gemini/.env` bzw. `.env`, die es vom Arbeitsordner aufwärts findet, **in seine eigene Umgebung** (Variablen darin
+    können festlegen, wohin Anfragen und Schlüssel gehen), dazu eigene Befehle
     (`.gemini/commands`), Skills (`.gemini/skills`, `.agents/skills`) und Agenten (`.gemini/agents`). Hooks und MCP-Server aus
     `<Arbeitsordner>/.gemini/settings.json` startet 0.71.1 laut Quelltext in einem so vertrauten Ordner nicht. Das gilt in
     jeder Rechte-Stufe, auch in `readonly`. Der Adapter tut deshalb zweierlei (`gemini.ts`):

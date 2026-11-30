@@ -419,7 +419,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
     cardData: (await app.apiOk('GET', `/api/cards/data?path=${encodeURIComponent('Beispiel/Zähler.html')}`)).data,
   };
   app = await app.restart();
-  setApp(app);
+  await setApp(app);
   assert.notEqual(app.baseUrl, undefined);
   const interrupted = await app.waitChat(chat2.file, (c) => c.messages.find((m) => m.id === runningId)?.status === 'stopped', 'interrupted turn is "stopped"');
   assert.match(interrupted.messages.find((m) => m.id === runningId).error ?? '', /Neustart/);

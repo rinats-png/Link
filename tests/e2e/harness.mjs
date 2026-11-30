@@ -311,13 +311,16 @@ export async function scenario(name, optsOrBody, maybeBody) {
       });
     });
   };
+  /** Every context is a window at the computer: it holds the server's window cookie, as after opening the sign-in address. */
+  const addWindowCookie = async (context) => {
+    const cookie = state.app?.cookie;
+    if (cookie) await context.addCookies([{ name: cookie.slice(0, cookie.indexOf('=')), value: cookie.slice(cookie.indexOf('=') + 1), url: state.app.baseUrl, httpOnly: true, sameSite: 'Strict' }]);
+  };
   const wrapBrowser = (browser) => {
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (o) => {
       const context = await newContext(o);
-      // Every context is a window at the computer: it holds the server's window cookie, as after the sign-in address.
-      const cookie = state.app?.cookie;
-      if (cookie) await context.addCookies([{ name: cookie.slice(0, cookie.indexOf('=')), value: cookie.slice(cookie.indexOf('=') + 1), url: state.app.baseUrl, httpOnly: true, sameSite: 'Strict' }]);
+      await addWindowCookie(context);
       instrument(context);
       return context;
     };
@@ -357,7 +360,11 @@ export async function scenario(name, optsOrBody, maybeBody) {
             return state.app;
           },
           /** Swap in the app after a restart so cleanup stops the right server. */
-          setApp: (a) => (state.app = a),
+          setApp: async (a) => {
+            state.app = a;
+            // A restarted server has a new secret: the open windows sign in again, as the user would with the new address.
+            for (const context of state.contexts) await addWindowCookie(context).catch(() => undefined);
+          },
           browser: state.browser,
           step,
           shot,
