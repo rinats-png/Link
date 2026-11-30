@@ -150,7 +150,8 @@ async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name,
   assert.match(probeResult.localStorage, /^blocked/, 'localStorage unavailable');
   assert.equal(probeResult.origin, 'null', 'opaque origin');
   assert.match(probeResult.fetchGet, /^blocked/, 'cross-origin GET response is not readable');
-  assert.equal(probeResult.fetchGetNoCors, 'opaque', 'no-cors GET only yields an opaque response');
+  // Cards have connect-src 'none' (security review M1): even a no-cors fetch fails.
+  assert.match(probeResult.fetchGetNoCors, /^blocked/, 'no-cors GET is blocked by the card CSP');
   assert.match(probeResult.putJson, /^blocked/, 'JSON PUT fails at the preflight');
   assert.ok(page.url().startsWith(app.baseUrl) && !page.url().includes('hijack'), 'top navigation blocked');
   const stored = (await (await fetch(`${app.baseUrl}/api/cards/data?path=${encodeURIComponent(card)}`)).json()).data;

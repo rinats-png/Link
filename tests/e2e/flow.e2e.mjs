@@ -45,8 +45,9 @@ try {
   await page.locator('.canvas-view').waitFor();
   const bar = page.locator('.canvas-group[data-id="g1"] .canvas-group-bar');
   await bar.waitFor();
+  // Items with a check mark are menuitemcheckbox.
   const menu = async (label) => {
-    await page.getByRole('menuitem', { name: label, exact: true }).click();
+    await page.getByRole('menuitem', { name: label, exact: true }).or(page.getByRole('menuitemcheckbox', { name: label, exact: true })).click();
   };
 
   // A plain frame becomes a flow from its menu.

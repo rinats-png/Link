@@ -189,7 +189,7 @@ export interface ChatFile {
   instructions?: string;
   /** Aufwand/Denktiefe, soweit das Modell Stufen kennt. */
   effort?: 'low' | 'medium' | 'high' | 'max';
-  /** Arbeitet der Chat in einer eigenen Kopie des Repos (Git-Worktree)? */
+  /** Arbeitet der Chat in einer eigenen Kopie des Repos (Git-Worktree)? Nur Anzeige: maßgeblich ist `.tessera/worktrees.json`. */
   worktree?: Worktree;
   /** Offene Rückfragen des Agenten. */
   pending?: AgentRequest[];
@@ -519,7 +519,8 @@ export type CardResponse =
 export interface TurnDiff {
   files: FileChange[];
   /** Unified-Diff je Datei; fehlt bei Binärdateien oder sehr großen Dateien. */
-  patches: { path: string; patch?: string; binary?: boolean; truncated?: boolean }[];
+  /** `hidden`: Geheimnis-Datei — als geändert gelistet, Inhalt wird nicht ausgeliefert. */
+  patches: { path: string; patch?: string; binary?: boolean; truncated?: boolean; hidden?: boolean }[];
   /** false, wenn keine Schattenkopie mehr existiert (dann nur die Liste aus dem Bericht des Agenten). */
   exact: boolean;
   /** Andere Chats, die während des Zugs im selben Ordner gearbeitet haben (ihre Änderungen können dabei sein). */

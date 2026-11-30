@@ -180,17 +180,17 @@ try {
 
   // 6. Model menu patches the chat; rights submenu; rights chip shows once they differ from the default.
   await page.getByRole('button', { name: 'Modell und Rechte' }).click();
-  await page.getByRole('menuitem', { name: 'Opus' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Opus' }).click();
   await eventually(() => lastCall('/chats/meta')?.body?.model === 'opus', 3000, 'PATCH meta model');
   await page.getByRole('button', { name: 'Modell und Rechte' }).click();
   await page.getByRole('menuitem', { name: /^Rechte/ }).click();
-  await page.getByRole('menuitem', { name: /Alles erlaubt/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: /Alles erlaubt/ }).click();
   await eventually(() => lastCall('/chats/meta')?.body?.permission === 'full', 3000, 'PATCH meta permission');
   await page.getByRole('button', { name: 'Rechte: Alles erlaubt' }).waitFor();
   await page.getByRole('button', { name: 'Modell und Rechte' }).click();
   await page.getByRole('menuitem', { name: /^KI/ }).click();
-  assert.ok(await page.getByRole('menuitem', { name: /Codex/ }).isDisabled(), 'unavailable provider is greyed out');
-  await page.getByRole('menuitem', { name: /^Demo/ }).click();
+  assert.ok(await page.getByRole('menuitemcheckbox', { name: /Codex/ }).isDisabled(), 'unavailable provider is greyed out');
+  await page.getByRole('menuitemcheckbox', { name: /^Demo/ }).click();
   await eventually(() => lastCall('/chats/meta')?.body?.provider === 'demo', 3000, 'PATCH meta provider');
   await page.getByText('Gewechselt zu Demo · deine nächste Nachricht nimmt den Verlauf mit').waitFor();
 
