@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { autoLoadImage, embeddable, imageHtml, safeHttpUrl } from '../web/src/lib/urls';
-import { inlineMatches, MAX_INLINE_CHARS } from '../web/src/views/note/livePreview';
+import { inlineMatches, MAX_INLINE_CHARS } from '../web/src/views/note/inline';
 
 describe('K1: only http(s) addresses from file content', () => {
   it.each([

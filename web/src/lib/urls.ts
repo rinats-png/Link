@@ -44,7 +44,7 @@ const isLoop = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '[
  * a page of our own origin with scripts and same-origin is no sandbox at all. The one exception are vault files
  * (`/vault-raw/…`), whose responses carry a CSP sandbox that gives them an opaque origin again.
  */
-export function embeddable(url: string, here: Here = globalThis.location): boolean {
+export function embeddable(url: string, here: Here = (globalThis as unknown as { location: Here }).location): boolean {
   try {
     const u = new URL(url, here.origin);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
@@ -59,7 +59,7 @@ export function embeddable(url: string, here: Here = globalThis.location): boole
 export function openExternal(input: unknown): boolean {
   const url = safeHttpUrl(input);
   if (!url) return false;
-  window.open(url, '_blank', 'noopener,noreferrer');
+  (globalThis as unknown as { open(u: string, t: string, f: string): unknown }).open(url, '_blank', 'noopener,noreferrer');
   return true;
 }
 

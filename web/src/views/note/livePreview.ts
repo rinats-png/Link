@@ -2,6 +2,7 @@ import { syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import { openExternal } from '../../lib/urls';
+import { inlineMatches } from './inline';
 
 /**
  * Live preview for markdown: styles the text in place and hides the markup characters on every line the
@@ -48,16 +49,6 @@ class CheckWidget extends WidgetType {
 }
 
 /** Minimal inline renderer for table cells (bold, italic, strike, mark, code, links). Text only, never HTML. */
-/** Longer cells stay plain text: the inline pattern is quadratic on input like 60,000 "[" (seconds of blocking). */
-export const MAX_INLINE_CHARS = 2000;
-
-/** Inline markup matches of a table cell; none for cells over MAX_INLINE_CHARS. */
-export function inlineMatches(text: string): RegExpExecArray[] {
-  if (text.length > MAX_INLINE_CHARS) return [];
-  const re = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~|==[^=]+==|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
-  return [...text.matchAll(re)] as RegExpExecArray[];
-}
-
 function renderInline(parent: HTMLElement, text: string) {
   let last = 0;
   for (const m of inlineMatches(text)) {
