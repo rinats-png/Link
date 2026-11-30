@@ -1,5 +1,5 @@
 import { customAlphabet } from 'nanoid';
-import type { CanvasEdge, CanvasFileNode, CanvasGroupNode, CanvasNode, EdgeMode, FlowTemplate, ModelRouting, PermissionMode } from '@shared/types';
+import type { CanvasEdge, CanvasFileNode, CanvasGroupNode, CanvasNode, EdgeMode, FlowTemplate, ModelRouting, PermissionMode, ProviderInfo } from '@shared/types';
 import { DEFAULT_NODE_SIZE } from '../cards';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
@@ -20,6 +20,8 @@ interface ChatSpec {
   job: string;
   /** Standing instructions of the chat. */
   role: string;
+  /** Runs on a second KI (see `partnerFor`) instead of the default one. */
+  partner?: boolean;
 }
 interface NoteSpec {
   key: string;
@@ -235,14 +237,70 @@ export const TEMPLATES: TemplateSpec[] = [
       { from: 'test', to: 'erg', when: 'PASS' },
     ],
   },
+  {
+    id: 'ping-pong',
+    name: 'Zwei KIs im Wechsel',
+    description: 'Ein Autor setzt um, ein Gegenleser auf einer anderen KI prüft. Bei FAIL geht es zurück an den Autor (höchstens drei Runden), bei PASS ins Ergebnis.',
+    brief: 'Ein Ergebnis, das ein zweiter, unabhängiger Blick für gut befunden hat. Haltet Antworten knapp und konkret.',
+    chats: [
+      {
+        key: 'autor',
+        name: 'Autor',
+        col: 0,
+        tier: 'medium',
+        permission: 'edits',
+        job: 'Setze die Aufgabe um. Kommt Kritik vom Gegenleser zurück, bessere genau die genannten Punkte nach und sag in einem Satz, was du geändert hast.',
+        role: 'Du bist der Autor. Liefere eine vollständige, konkrete Fassung. Bei Kritik änderst du nur, was genannt wurde, und lässt den Rest stehen.',
+      },
+      {
+        key: 'leser',
+        name: 'Gegenleser',
+        col: 1,
+        tier: 'heavy',
+        permission: 'readonly',
+        partner: true,
+        job: 'Prüfe die Fassung des Autors kritisch. Nenne jeden Mangel konkret, mit Ort und Grund. Letzte Zeile: PASS oder FAIL.',
+        role: 'Du bist der Gegenleser, eine andere KI als der Autor. Prüfe streng und ändere nichts selbst. Lob ist überflüssig, nenne nur, was fehlt oder falsch ist. Die letzte Zeile ist nur PASS (gut so) oder FAIL.',
+      },
+    ],
+    notes: [{ key: 'erg', name: 'Ergebnis', col: 2 }],
+    edges: [
+      { from: 'autor', to: 'leser' },
+      { from: 'leser', to: 'autor', when: 'FAIL', tries: 3 },
+      { from: 'leser', to: 'erg', when: 'PASS' },
+    ],
+  },
 ];
 
-export function listTemplates(routing: ModelRouting): FlowTemplate[] {
+export interface Partner {
+  provider: string;
+  model?: string;
+  /** For the role list, e.g. "Codex" or "opus". */
+  label: string;
+}
+
+const PREFERRED = ['codex', 'claude'];
+
+/**
+ * The second KI of "Zwei KIs im Wechsel": another available provider (Codex first, then Claude, then any other);
+ * failing that the same provider with another model from the routing. The demo agent is never the second KI of a
+ * real one, and a demo default stays on the demo agent (trying it out costs nothing).
+ */
+export function partnerFor(infos: ProviderInfo[], defaultProvider: string, routing: ModelRouting): Partner {
+  const others = defaultProvider === 'demo' ? [] : infos.filter((p) => p.available && p.id !== defaultProvider && p.id !== 'demo');
+  const rank = (id: string) => (PREFERRED.includes(id) ? PREFERRED.indexOf(id) : PREFERRED.length);
+  const pick = others.sort((a, b) => rank(a.id) - rank(b.id))[0];
+  if (pick) return { provider: pick.id, model: pick.id === 'claude' ? routing.heavy : undefined, label: pick.name };
+  const model = routing.heavy !== routing.medium ? routing.heavy : routing.light;
+  return { provider: defaultProvider, model, label: model };
+}
+
+export function listTemplates(routing: ModelRouting, partner?: Partner): FlowTemplate[] {
   return TEMPLATES.map((t) => ({
     id: t.id,
     name: t.name,
     description: t.description,
-    roles: [...t.chats.map((c) => `${c.name} (${routing[c.tier]})`), ...t.notes.map((n) => `${n.name} (Notiz)`)],
+    roles: [...t.chats.map((c) => `${c.name} (${c.partner && partner ? partner.label : routing[c.tier]})`), ...t.notes.map((n) => `${n.name} (Notiz)`)],
   }));
 }
 
@@ -302,6 +360,7 @@ export async function createFromTemplate(ctx: ServerContext, canvasPath: string,
   const folderParent = dirnameOf(canvasRel);
   const folder = (await vault.create(folderParent, 'folder', tpl.name)).path;
   const { routing, defaultProvider } = settings.get();
+  const partner = tpl.chats.some((c) => c.partner) ? partnerFor(await chats.providerInfos(), defaultProvider, routing) : undefined;
   const groupId = nodeId();
   const ids = new Map<string, string>();
   const nodes: CanvasNode[] = [];
@@ -314,8 +373,9 @@ export async function createFromTemplate(ctx: ServerContext, canvasPath: string,
     const entry = await vault.create(folder, it.kind, name);
     if (spec) {
       await chats.update(entry.path, (c) => {
-        c.provider = defaultProvider;
-        c.model = routing[spec.tier];
+        c.provider = spec.partner && partner ? partner.provider : defaultProvider;
+        c.model = spec.partner && partner ? partner.model : routing[spec.tier];
+        if (!c.model) delete c.model;
         c.permission = spec.permission;
         c.instructions = spec.role;
       });

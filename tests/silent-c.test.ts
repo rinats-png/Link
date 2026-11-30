@@ -83,11 +83,12 @@ describe('#19 codex: a transient error event does not fail a completed turn', ()
     const bin = path.join(dir, 'codex');
     const lines = [
       { type: 'thread.started', thread_id: 't1' },
-      { type: 'error', message: 'Verbindung kurz unterbrochen, neuer Versuch' },
+      // Real form (CLI 0.172.0, see tests/fixtures/codex-401.stdout.jsonl).
+      { type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion)' },
       { type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: 'Alles erledigt.' } },
       { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
     ];
-    await fs.writeFile(bin, `#!/usr/bin/env node\n${lines.map((l) => `console.log(${JSON.stringify(JSON.stringify(l))});`).join('\n')}\n`, { mode: 0o755 });
+    await fs.writeFile(bin, `#!/usr/bin/env node\nif (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }\n${lines.map((l) => `console.log(${JSON.stringify(JSON.stringify(l))});`).join('\n')}\n`, { mode: 0o755 });
     process.env.TESSERA_CODEX_PATH = bin;
     try {
       const p = await s.newChat('Codex', 'codex');

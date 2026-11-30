@@ -19,7 +19,8 @@ export interface Config {
 }
 
 export const APP_DIR_NAME = '.tessera';
-export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// TESSERA_APP_ROOT: set by the bundled server (dist/server/index.mjs) and the desktop app, where this file's own path says nothing.
+export const APP_ROOT = path.resolve(process.env.TESSERA_APP_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 
 export interface ConfigOverrides {
   root?: string;

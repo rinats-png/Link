@@ -8,10 +8,26 @@ export async function writeFileAtomic(file: string, data: string | Uint8Array): 
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.tmp`);
   try {
     await fs.writeFile(tmp, data);
-    await fs.rename(tmp, file);
+    await renameRetrying(tmp, file);
   } catch (err) {
     await fs.rm(tmp, { force: true });
     throw err;
+  }
+}
+
+/**
+ * Windows refuses to replace a file another process holds open for a moment (virus scanner, indexer, an editor,
+ * the watcher) with EPERM/EBUSY/EACCES. A few short retries ride that out; anything else fails at once.
+ */
+export async function renameRetrying(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fs.rename(from, to);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err;
+      await new Promise((r) => setTimeout(r, 20 * 2 ** attempt));
+    }
   }
 }
 

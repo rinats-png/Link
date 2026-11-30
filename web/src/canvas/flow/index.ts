@@ -6,6 +6,7 @@ import { registerGroupBar } from '../api';
 import { FlowBar } from './FlowBar';
 import './state';
 import './menus';
+import './connect';
 import './flow.css';
 
 registerGroupBar(FlowBar);

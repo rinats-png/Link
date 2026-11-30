@@ -1,0 +1,74 @@
+# Tessera desktop installers. Build: npm run desktop:dist (current platform) · npm run desktop:dist:win
+# Paths are relative to the repository root. Nothing is code-signed (no certificate): see docs/DESKTOP.md.
+appId: app.tessera.desktop
+productName: Tessera
+copyright: Tessera
+directories:
+  output: dist/desktop
+  buildResources: dist/icons
+
+# No asar archive: agents run bin/tessera-ctl.mjs with Electron's Node, and the server reads seed/, dist/web
+# and package.json from plain files.
+asar: false
+# node-pty uses N-API (prebuilds for Windows/macOS, a local build on Linux) and loads in Electron as it is;
+# a rebuild would need a compiler and cannot target Windows from Linux anyway.
+npmRebuild: false
+
+files:
+  - package.json
+  - dist/electron/**
+  - dist/server/**
+  - "!dist/server/*.map"
+  - dist/web/**
+  - dist/icons/**
+  - seed/**
+  - bin/**
+  # Production dependencies are added by electron-builder: only the Agent SDK and node-pty.
+  # The SDK's bundled Claude binaries (≈ 380 MB each) are not needed: Tessera starts the user's own `claude`.
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+  - "!node_modules/node-pty/{src,deps,third_party,scripts,typings,node-addon-api}/**"
+  - "!node_modules/node-pty/build/{Debug,deps}/**"
+  - "!node_modules/node-pty/build/Release/{obj.target,.deps}/**"
+  - "!node_modules/node-pty/build/*.{mk,gypi,Makefile}"
+  - "!node_modules/node-pty/build/Makefile"
+  - "!**/*.{pdb,map,md}"
+
+win:
+  icon: dist/icons/icon.ico
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+    - target: portable
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Tessera
+  # One installer per architecture instead of one that carries both.
+  buildUniversalInstaller: false
+  artifactName: Tessera-Setup-${version}-${arch}.${ext}
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: Tessera-${version}-portable-${arch}.${ext}
+
+mac:
+  icon: dist/icons/icon.icns
+  category: public.app-category.developer-tools
+  target: dmg
+  # Unsigned: no Developer ID. Users open it once with right click → Open.
+  identity: null
+  hardenedRuntime: false
+dmg:
+  artifactName: Tessera-${version}-${arch}.${ext}
+
+linux:
+  icon: dist/icons
+  category: Development
+  target: AppImage
+  executableName: tessera
+  synopsis: Mehrere KI-Agenten auf Canvases, alles als Dateien in einer Vault
+appImage:
+  artifactName: Tessera-${version}-${arch}.${ext}

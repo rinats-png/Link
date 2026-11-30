@@ -52,6 +52,7 @@ export interface Provider {
   readonly id: string;
   /** true: `systemAppend` goes into the CLI's system prompt; false: the runtime prepends it to the prompt. */
   readonly systemPrompt: boolean;
-  info(): Promise<ProviderInfo>;
+  /** `fresh`: check again now (login, CLI) instead of answering from a cache. */
+  info(opts?: { fresh?: boolean }): Promise<ProviderInfo>;
   run(turn: TurnInput, sink: TurnSink): TurnHandle;
 }

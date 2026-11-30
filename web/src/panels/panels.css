@@ -7,14 +7,16 @@
 }
 .panel {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  top: var(--s2);
+  right: var(--s2);
+  bottom: var(--s2);
   display: flex;
   flex-direction: column;
-  width: min(520px, 100vw);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  width: min(520px, calc(100vw - 2 * var(--s2)));
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
+  /* glass level 3: styles/glass.css */
   animation: panel-in var(--t-med) var(--ease);
 }
 @keyframes panel-in {

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CanvasGroupNode, CanvasNode, FlowConfig, FlowSchedule } from '@shared/types';
+import { api } from '../../lib/api';
 import { displayName } from '../../lib/paths';
+import { fetchChat, useChats } from '../../store/chats';
+import { toast } from '../../ui/overlays';
 import { formatShortcut } from '../../lib/commands';
 import { getCanvasStore } from '../api';
 import { flowMembers } from './state';
@@ -119,39 +122,98 @@ export function openRoles(canvas: string, groupId: string): void {
   mountOverlay((close) => <RolesDialog canvas={canvas} groupId={groupId} close={close} />);
 }
 
+type ChatMeta = { provider: string; model: string };
+
 function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
   const chats = flowMembers(canvas, groupId).filter((n): n is Extract<CanvasNode, { type: 'file' }> => n.type === 'file' && n.file.endsWith('.chat'));
   const [jobs, setJobs] = useState<Record<string, string>>(() => ({ ...(currentFlow(canvas, groupId).jobs ?? {}) }));
+  const providers = useChats((s) => s.providers);
+  // KI and model of each chat as they are now (`was`) and as chosen here (`meta`).
+  const [was, setWas] = useState<Record<string, ChatMeta>>({});
+  const [meta, setMeta] = useState<Record<string, ChatMeta>>({});
+  useEffect(() => {
+    void useChats.getState().loadProviders(true).catch(() => {});
+    for (const c of chats) {
+      void fetchChat(c.file)
+        .then((f) => {
+          const m = { provider: f.provider, model: f.model ?? 'default' };
+          setWas((w) => ({ ...w, [c.id]: m }));
+          setMeta((x) => (x[c.id] ? x : { ...x, [c.id]: m }));
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const save = () => {
+    const keep = new Set(chats.map((c) => c.id));
+    const clean = Object.fromEntries(Object.entries(jobs).filter(([id, t]) => t.trim() && (keep.has(id) || !chats.length)).map(([id, t]) => [id, t.trim()]));
+    setFlow(canvas, groupId, { jobs: Object.keys(clean).length ? clean : undefined });
+    for (const c of chats) {
+      const m = meta[c.id];
+      const w = was[c.id];
+      if (!m || !w || (m.provider === w.provider && m.model === w.model)) continue;
+      api.chats.setMeta(c.file, { provider: m.provider, model: m.model }).catch((err: Error) => toast(`${displayName(c.file)}: ${err.message}`));
+    }
+    close();
+  };
   return (
-    <Dialog
-      title="Rollen"
-      text="Was jeder Chat in diesem Flow tut. Die Rolle geht mit jeder Nachricht an diesen Chat mit."
-      wide
-      onClose={close}
-      onSave={() => {
-        const keep = new Set(chats.map((c) => c.id));
-        const clean = Object.fromEntries(Object.entries(jobs).filter(([id, t]) => t.trim() && (keep.has(id) || !chats.length)).map(([id, t]) => [id, t.trim()]));
-        setFlow(canvas, groupId, { jobs: Object.keys(clean).length ? clean : undefined });
-        close();
-      }}
-    >
+    <Dialog title="Rollen" text="Was jeder Chat in diesem Flow tut und mit welcher KI. Die Rolle geht mit jeder Nachricht an diesen Chat mit." wide onClose={close} onSave={save}>
       {chats.length === 0 ? (
         <p className="flow-dialog-empty">Im Rahmen liegt noch kein Chat.</p>
       ) : (
         <div className="flow-roles">
-          {chats.map((c) => (
-            <label key={c.id} className="flow-role">
-              <span className="flow-role-name">{displayName(c.file)}</span>
-              <textarea
-                className="input"
-                rows={2}
-                aria-label={`Rolle von ${displayName(c.file)}`}
-                placeholder="Was soll dieser Chat tun?"
-                value={jobs[c.id] ?? ''}
-                onChange={(e) => setJobs((j) => ({ ...j, [c.id]: e.target.value }))}
-              />
-            </label>
-          ))}
+          {chats.map((c) => {
+            const name = displayName(c.file);
+            const m = meta[c.id];
+            const p = providers.find((x) => x.id === m?.provider);
+            return (
+              <div key={c.id} className="flow-role">
+                <div className="flow-role-head">
+                  <span className="flow-role-name">{name}</span>
+                  {m ? (
+                    <span className="flow-role-ki">
+                      <span className="flow-role-tone" style={{ background: `var(--tone-${['claude', 'codex', 'demo'].includes(m.provider) ? m.provider : 'other'})` }} aria-hidden />
+                      <select
+                        className="input"
+                        aria-label={`KI von ${name}`}
+                        value={m.provider}
+                        onChange={(e) => setMeta((x) => ({ ...x, [c.id]: { provider: e.target.value, model: 'default' } }))}
+                      >
+                        {!p && <option value={m.provider}>{m.provider}</option>}
+                        {providers.map((x) => (
+                          <option key={x.id} value={x.id} disabled={!x.available && x.id !== m.provider}>
+                            {x.available ? x.name : `${x.name} – nicht verfügbar`}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="input"
+                        aria-label={`Modell von ${name}`}
+                        value={m.model}
+                        onChange={(e) => setMeta((x) => ({ ...x, [c.id]: { ...m, model: e.target.value } }))}
+                      >
+                        {!(p?.models ?? []).some((x) => x.id === m.model) && <option value={m.model}>{m.model === 'default' ? 'Standard' : m.model}</option>}
+                        {(p?.models ?? []).map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.label}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  ) : null}
+                </div>
+                {p && !p.available ? <p className="flow-role-hint">{p.hint ?? `${p.name} ist nicht verfügbar.`}</p> : null}
+                <textarea
+                  className="input"
+                  rows={2}
+                  aria-label={`Rolle von ${name}`}
+                  placeholder="Was soll dieser Chat tun?"
+                  value={jobs[c.id] ?? ''}
+                  onChange={(e) => setJobs((j) => ({ ...j, [c.id]: e.target.value }))}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
     </Dialog>

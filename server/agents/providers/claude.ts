@@ -6,7 +6,7 @@ import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, commandSummary, labelForTool, THINK_LABEL, truncate } from '../labels';
 import { AlwaysRules, describeRule, ruleFor } from '../always';
 import { EDIT_TOOLS, toolDecision, type ToolContext } from '../permissions';
-import { findExecutable } from './exec';
+import { findExecutable, shimTarget } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
@@ -51,7 +51,9 @@ export class ClaudeProvider implements Provider {
   }
 
   private cli(): string | undefined {
-    return process.env.TESSERA_CLAUDE_PATH || findExecutable('claude');
+    const cli = process.env.TESSERA_CLAUDE_PATH || findExecutable('claude');
+    // Windows: the SDK spawns this path without a shell, so `claude.cmd` must become the program it starts.
+    return cli && shimTarget(cli);
   }
 
   async info(): Promise<ProviderInfo> {

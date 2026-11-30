@@ -1,0 +1,72 @@
+/*
+ * Glas: Lichtgrund hinter der App und die drei Glas-Stufen. Regeln in docs/DESIGN.md („Flächen und Glas“).
+ * Selektoren mit :root davor, damit sie gegen gleich starke Regeln der Module gewinnen, die später geladen werden.
+ * Hier steht, welche Fläche welche Stufe trägt; die Werte kommen aus tokens.css.
+ * Canvas-Elemente und Canvas-Werkzeuge stehen in canvas/canvas.css (dort ohne echte Unschärfe, siehe dort).
+ */
+
+/* ── Grund ── */
+body {
+  background: var(--ground);
+  background-attachment: fixed;
+}
+/* Innerhalb der App sind Hover und Eingelassenes durchscheinend. <html> behält die deckenden Werte,
+   weil Karten-Brücke und Terminal sie als Farbwerte auslesen. */
+#root {
+  --surface-3: var(--glass-hover);
+  --surface: var(--glass-inset);
+}
+
+/* ── Stufe 1: Rahmen der App ── */
+:root .sidebar,
+:root .tabbar,
+:root .dock,
+:root .m-bar:not(.m-bar-home),
+:root .m-fab-bar {
+  background: var(--glass-1-bg);
+  -webkit-backdrop-filter: var(--glass-blur-1);
+  backdrop-filter: var(--glass-blur-1);
+  box-shadow: var(--glass-highlight);
+}
+
+/* ── Stufe 2: Inhalte ── */
+:root .focus-tile,
+:root .wall-tile,
+:root .composer,
+:root .chat-view .bubble {
+  background: var(--glass-2-bg);
+  -webkit-backdrop-filter: var(--glass-blur-2);
+  backdrop-filter: var(--glass-blur-2);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+
+/* ── Stufe 3: Schwebendes ── */
+:root .menu,
+:root .dialog,
+:root .palette,
+:root .toolbar,
+:root .toast,
+:root .panel,
+:root .pop,
+:root .ask,
+:root .jump,
+:root .wall-panel,
+:root .focus-compare,
+:root .dock-picker {
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+/* Die Rückfrage-Karte bleibt am Akzentrand erkennbar. */
+:root .ask {
+  border-color: var(--accent-line);
+  box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 22px -8px color-mix(in oklab, var(--accent) 55%, transparent);
+}
+
+/* Felder liegen eingelassen im Glas. */
+:root .input {
+  background: var(--glass-inset);
+}

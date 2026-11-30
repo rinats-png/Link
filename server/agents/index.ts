@@ -34,7 +34,7 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
   const r = express.Router();
 
   r.get('/providers', async (_req, res) => {
-    res.json(await Promise.all([...chats.providers.values()].map((p) => p.info())));
+    res.json(await Promise.all([...chats.providers.values()].map((p) => p.info({ fresh: true }))));
   });
 
   r.get('/activity', async (_req, res) => {

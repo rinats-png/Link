@@ -6,6 +6,8 @@ import { edgeEnds, edgePath, rectOf, type Rect } from './geometry';
 import { edgeVisual, useFlowVisuals } from './api';
 import { EDGE_MODE_LABEL } from './ops';
 import { colorVar } from './NodeView';
+import { kindOfPath } from '../lib/paths';
+import { roundsLabel } from './flow/connect';
 
 /** All arrows as SVG béziers, plus the temporary arrow and snap guides of a running gesture. */
 export const EdgeLayer = memo(function EdgeLayer() {
@@ -90,10 +92,15 @@ export const EdgeLabels = memo(function EdgeLabels() {
   const overrides = useStore(canvas.store, (s) => s.overrides);
   const selectedEdge = useStore(canvas.store, (s) => s.selectedEdge);
   const rect = (id: string): Rect | null => overrides[id] ?? (index[id] ? rectOf(index[id]!) : null);
+  const isChatNode = (id: string) => {
+    const n = index[id];
+    return n?.type === 'file' && kindOfPath(n.file) === 'chat';
+  };
   return (
     <>
-      {(edges ?? []).map((e) => {
-        const tag = [e.mode && e.mode !== 'always' ? EDGE_MODE_LABEL[e.mode] : null, e.when ? `bei ${e.when}` : null].filter(Boolean).join(' · ');
+      {(edges ?? []).map((e, _i, all) => {
+        const rounds = roundsLabel(all, e, isChatNode);
+        const tag = [e.mode && e.mode !== 'always' ? EDGE_MODE_LABEL[e.mode] : null, e.when ? `bei ${e.when}` : null, rounds].filter(Boolean).join(' · ');
         if (!e.label && !tag) return null;
         const a = rect(e.fromNode);
         const b = rect(e.toNode);

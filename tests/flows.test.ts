@@ -9,6 +9,7 @@ import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/t
 import { cardDataFile } from '../server/cards';
 import { flowEngineOf } from '../server/flows';
 import { verdictOf, splitDone } from '../server/flows/model';
+import { partnerFor } from '../server/flows/templates';
 import type { WaitingItem } from '../server/flows/engine';
 import { tmpDir } from './helpers';
 
@@ -358,13 +359,13 @@ describe('flow engine', () => {
     await settled(c, ['waiting']);
     expect(await userMsgs(b)).toHaveLength(3);
     let [item] = await waiting(c);
-    expect(item).toMatchObject({ kind: 'limit', text: 'Prüfer → Bauer: 2 Versuche' });
+    expect(item).toMatchObject({ kind: 'limit', text: '2 Runden zwischen Bauer und Prüfer' });
     expect(inputs.filter((i) => i.chatPath === b).at(-1)!.prompt).toContain('[flow done]');
     await decide(c, item.id, 'keep');
     await settled(c, ['waiting']);
     expect(await userMsgs(b)).toHaveLength(5);
     [item] = await waiting(c);
-    expect(item.text).toBe('Prüfer → Bauer: 4 Versuche');
+    expect(item.text).toBe('4 Runden zwischen Bauer und Prüfer');
     await decide(c, item.id, 'drop');
     await settled(c, ['done']);
     expect(await userMsgs(b)).toHaveLength(5);
@@ -525,7 +526,7 @@ describe('flow engine', () => {
 
   it('creates every template as a valid, non-overlapping canvas', async () => {
     const { body: tpls } = await call('GET', '/api/flows/templates');
-    expect(tpls.map((x: any) => x.id)).toEqual(['plan-build-review', 'council', 'team', 'pipeline', 'build-test-loop']);
+    expect(tpls.map((x: any) => x.id)).toEqual(['plan-build-review', 'council', 'team', 'pipeline', 'build-test-loop', 'ping-pong']);
     expect(tpls[0].roles).toEqual(['Planer (fable)', 'Bauer (sonnet)', 'Prüfer (opus)', 'Ergebnis (Notiz)']);
     const d = await folder();
     const c = `${d}/Vorlagen.canvas`;
@@ -584,6 +585,170 @@ describe('flow engine', () => {
     } finally {
       await call('PUT', '/api/settings', { defaultProvider: 'claude' });
     }
+  });
+});
+
+// ───────────── connecting agents (hand-drawn arrows, "Im Wechsel") ─────────────
+
+class OfflineProvider implements Provider {
+  readonly id = 'offline';
+  readonly systemPrompt = false;
+  async info() {
+    return { id: 'offline', name: 'Offline', available: false, hint: 'Offline ist nicht angemeldet: im Terminal `offline login` ausführen.', models: [] };
+  }
+  run(_turn: TurnInput, sink: TurnSink) {
+    queueMicrotask(() => sink.error('darf nie laufen'));
+    return { stop() {} };
+  }
+}
+
+describe('connecting agents', () => {
+  /** A ⇄ B as the toolbar's "Im Wechsel" draws it: a hand connection that was never started. */
+  async function pair(tries?: number) {
+    const d = await folder();
+    const a = await chat(d, 'A');
+    const b = await chat(d, 'B');
+    const back: Partial<CanvasEdge> = { id: 'ba', fromNode: 'b', toNode: 'a' };
+    if (tries !== undefined) back.tries = tries;
+    const c = await board(d, { a, b }, [{ id: 'ab', fromNode: 'a', toNode: 'b' }, back], { freshRuns: false });
+    return { d, a, b, c };
+  }
+  const typeIn = (p: string, text: string) => call('POST', '/api/chats/send', { path: p, text });
+
+  it('a hand connection carries a typed message without a start, and stops after N rounds', async () => {
+    const { a, b, c } = await pair(2);
+    expect(await state(c)).toMatchObject({ running: false, paused: false });
+    expect((await state(c)).runId).toBeUndefined();
+    await typeIn(a, 'Schlag einen Katzennamen vor');
+    await settled(c, ['waiting']);
+    // One round = A → B → A. Two rounds: B answered twice, A got two answers back.
+    const toB = await userMsgs(b);
+    expect(toB).toHaveLength(2);
+    expect(toB[0].via).toEqual({ kind: 'flow', from: 'A' });
+    const toA = await userMsgs(a);
+    expect(toA.map((m) => m.via?.kind ?? 'typed')).toEqual(['typed', 'flow', 'flow']);
+    const [item] = await waiting(c);
+    expect(item).toMatchObject({ kind: 'limit', text: '2 Runden zwischen A und B', edgeId: 'ab' });
+    // The conversation goes on (freshRuns: false): the follow-ups continue the session.
+    expect(inputs.filter((i) => i.chatPath === b).at(-1)!.sessionId).toBeDefined();
+    // Both know whom they alternate with, that a peer (not a person) reads it, and how to end.
+    const ctxB = inputs.filter((i) => i.chatPath === b).at(-1)!.prompt;
+    expect(ctxB).toContain('Du wechselst dich mit „A“ (script) ab');
+    expect(ctxB).toContain('nicht an einen Menschen');
+    expect(ctxB).toContain('höchstens 2 Runden');
+    expect(ctxB).toContain('[flow done]');
+    expect(ctxB).toContain('kommt über den Flow von „A“ (script)');
+    expect(inputs.filter((i) => i.chatPath === a).at(-1)!.prompt).toContain('Du wechselst dich mit „B“ (script) ab');
+
+    await decide(c, item.id, 'keep');
+    await settled(c, ['waiting']);
+    expect(await userMsgs(b)).toHaveLength(4);
+    const [again] = await waiting(c);
+    expect(again.text).toBe('4 Runden zwischen A und B');
+    await decide(c, again.id, 'drop');
+    await settled(c, ['done']);
+    expect(await userMsgs(b)).toHaveLength(4);
+  });
+
+  it('counts the same rounds when the user begins in B (the other arrow is the one back)', async () => {
+    const { a, b, c } = await pair(2);
+    await typeIn(b, 'Fang du an');
+    await settled(c, ['waiting']);
+    expect(await userMsgs(a)).toHaveLength(2);
+    expect((await userMsgs(b)).map((m) => m.via?.kind ?? 'typed')).toEqual(['typed', 'flow', 'flow']);
+    const [item] = await waiting(c);
+    expect(item).toMatchObject({ kind: 'limit', text: '2 Runden zwischen B und A', edgeId: 'ba' });
+  });
+
+  it('without a number it stops after 3 rounds; 0 means no round limit (the run budget still holds)', async () => {
+    const three = await pair();
+    await typeIn(three.a, 'los');
+    await settled(three.c, ['waiting']);
+    expect(await userMsgs(three.b)).toHaveLength(3);
+    expect((await waiting(three.c))[0].text).toBe('3 Runden zwischen A und B');
+
+    const free = await pair(0);
+    await typeIn(free.a, 'los');
+    await settled(free.c, ['waiting']);
+    const [item] = await waiting(free.c);
+    expect(item.kind).toBe('limit');
+    expect(item.text).toContain('24 Weitergaben');
+  });
+
+  it('a new message after a finished alternation starts with fresh rounds', async () => {
+    const { a, b, c } = await pair(1);
+    await typeIn(a, 'eins');
+    await settled(c, ['waiting']);
+    await decide(c, (await waiting(c))[0].id, 'drop');
+    await settled(c, ['done']);
+    expect(await userMsgs(b)).toHaveLength(1);
+    await typeIn(a, 'zwei');
+    await until(async () => (await userMsgs(b)).length === 2);
+    await settled(c, ['waiting']);
+    expect(await userMsgs(b)).toHaveLength(2);
+  });
+
+  it('[flow done] from either side ends the alternation', async () => {
+    const { a, b, c } = await pair(5);
+    scripts.set(a, (_t, n) => (n >= 2 ? 'Passt so.\n[flow done]' : `Vorschlag ${n}`));
+    try {
+      await typeIn(a, 'los');
+      await settled(c, ['done']);
+      expect(await userMsgs(b)).toHaveLength(1);
+      expect(await waiting(c)).toEqual([]);
+      expect((await flowLog(c)).some((l) => l.text.includes('A beendet den Lauf'))).toBe(true);
+    } finally {
+      scripts.delete(a);
+    }
+  });
+
+  it('a partner whose KI is not available fails visibly with what to do; the sender is not stuck', async () => {
+    (t.ctx.chats as ChatRuntime).registerProvider(new OfflineProvider());
+    const { a, b, c } = await pair();
+    await call('PATCH', '/api/chats/meta', { path: b, provider: 'offline' });
+    await typeIn(a, 'Hallo');
+    await settled(c, ['waiting']);
+    const [item] = await waiting(c);
+    expect(item.kind).toBe('failed');
+    expect(item.text).toContain('B: Fehler – Offline ist nicht angemeldet: im Terminal `offline login` ausführen.');
+    expect((await readChat(a)).messages.at(-1)!.status).toBe('done');
+    expect((t.ctx.chats as ChatRuntime).isBusy(a)).toBe(false);
+    expect((await readChat(b)).messages.at(-1)).toMatchObject({ status: 'error' });
+  });
+
+  it('the template "Zwei KIs im Wechsel" puts the reviewer on a second KI when there is one', async () => {
+    const rt = t.ctx.chats as ChatRuntime;
+    const real = rt.providers.get('codex')!;
+    rt.registerProvider({ id: 'codex', systemPrompt: false, info: async () => ({ id: 'codex', name: 'Codex', available: true, models: [] }), run: real.run.bind(real) });
+    try {
+      const { body: tpls } = await call('GET', '/api/flows/templates');
+      expect(tpls.find((x: any) => x.id === 'ping-pong').roles).toEqual(['Autor (sonnet)', 'Gegenleser (Codex)', 'Ergebnis (Notiz)']);
+      const d = await folder();
+      const c = `${d}/Wechsel.canvas`;
+      await fs.writeFile(path.join(root, c), JSON.stringify({ nodes: [], edges: [] }));
+      const { body } = await call('POST', '/api/flows/from-template', { canvas: c, templateId: 'ping-pong', x: 0, y: 0 });
+      const canvas = JSON.parse(await readText(c)) as CanvasFile;
+      expect(canvas.nodes.find((n) => n.id === body.groupId)).toMatchObject({ label: 'Zwei KIs im Wechsel' });
+      expect(await readChat(`${d}/Zwei KIs im Wechsel/Autor.chat`)).toMatchObject({ provider: 'claude', model: 'sonnet' });
+      const leser = await readChat(`${d}/Zwei KIs im Wechsel/Gegenleser.chat`);
+      expect(leser.provider).toBe('codex');
+      expect(leser.model).toBeUndefined();
+      expect(leser.instructions).toContain('PASS');
+      const back = canvas.edges.find((e) => e.when === 'FAIL')!;
+      expect(back).toMatchObject({ tries: 3 });
+      expect(canvas.edges.filter((e) => e.when === 'PASS')).toHaveLength(1);
+    } finally {
+      rt.registerProvider(real);
+    }
+  });
+
+  it('picks the second KI: Codex before Claude, never the demo agent; else another model', () => {
+    const routing = { planner: 'fable', heavy: 'opus', medium: 'sonnet', light: 'haiku' };
+    const p = (id: string, available = true) => ({ id, name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : id, available, models: [] });
+    expect(partnerFor([p('claude'), p('codex'), p('demo')], 'claude', routing)).toMatchObject({ provider: 'codex', label: 'Codex' });
+    expect(partnerFor([p('claude'), p('codex', false), p('demo')], 'claude', routing)).toEqual({ provider: 'claude', model: 'opus', label: 'opus' });
+    expect(partnerFor([p('claude'), p('codex')], 'codex', routing)).toEqual({ provider: 'claude', model: 'opus', label: 'Claude Code' });
+    expect(partnerFor([p('claude'), p('demo')], 'demo', routing)).toMatchObject({ provider: 'demo' });
   });
 });
 

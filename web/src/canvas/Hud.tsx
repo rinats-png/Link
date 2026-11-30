@@ -9,6 +9,7 @@ import {
   Columns3,
   Frame,
   LayoutGrid,
+  Link2,
   Maximize,
   Megaphone,
   Palette,
@@ -26,6 +27,7 @@ import { bounds, rectOf, type Rect } from './geometry';
 import { arrangeGrid, groupSelection, nodeLabel, openFocus, removeFromCanvas } from './ops';
 import type { CanvasStore } from './store';
 import { colorVar } from './NodeView';
+import { connectMenuItems } from './flow/connect';
 
 const I = { size: 15, strokeWidth: 1.75 } as const;
 
@@ -176,6 +178,15 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
           {chats.length >= 2 && (
             <>
               <span className="toolbar-sep" />
+              <button
+                className="icon-btn"
+                aria-label="Verbinden"
+                aria-haspopup="menu"
+                title="Verbinden"
+                onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), connectMenuItems(canvas, ids))}
+              >
+                <Link2 {...I} />
+              </button>
               <button className="icon-btn" aria-label="An alle senden" title="An alle senden" onClick={() => setBroadcast('')}>
                 <Megaphone {...I} />
               </button>

@@ -32,7 +32,8 @@ function loadPty(): PtyModule | null {
 }
 
 function shellCommand(): { file: string; args: string[] } {
-  if (process.platform === 'win32') return { file: process.env.COMSPEC && !process.env.SHELL ? 'powershell.exe' : (process.env.SHELL ?? 'powershell.exe'), args: [] };
+  // On Windows SHELL is only usable when it names an existing file (Git Bash exports `/usr/bin/bash`).
+  if (process.platform === 'win32') return { file: process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : 'powershell.exe', args: [] };
   const wanted = process.env.SHELL;
   if (wanted && fs.existsSync(wanted)) return { file: wanted, args: [] };
   return { file: fs.existsSync('/bin/bash') ? 'bash' : 'sh', args: [] };

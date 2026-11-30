@@ -4,8 +4,8 @@
   position: relative;
   height: 100%;
   overflow: hidden;
-  background-color: var(--bg);
-  background-image: radial-gradient(circle at 1px 1px, var(--bg-dot) 1px, transparent 1.2px);
+  /* Lies on the app's light ground (styles/glass.css); the dot grid stays, more quietly. */
+  background-image: radial-gradient(circle at 1px 1px, var(--canvas-dot) 1px, transparent 1.2px);
   touch-action: none;
   user-select: none;
   outline: none;
@@ -41,12 +41,20 @@
   top: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
+  /* Glass level 2 look without a real backdrop blur: 60 blurred layers that pan and zoom are too expensive.
+     The translucent fill, the edge and the top highlight over the calm ground already read as glass. */
+  border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
-  background: var(--surface-2);
+  background: var(--glass-2-bg);
+  box-shadow: var(--glass-highlight);
   outline: none;
   user-select: text;
   contain: layout style;
+}
+/* Real blur only for the one selected element, and never while the view pans or zooms. */
+.canvas-view:not([data-moving]) .canvas-node.is-selected {
+  -webkit-backdrop-filter: var(--glass-blur-2);
+  backdrop-filter: var(--glass-blur-2);
 }
 .canvas-node:focus-visible {
   box-shadow: var(--ring);
@@ -66,7 +74,7 @@
   flex: none;
   height: var(--titlebar-h);
   padding: 0 var(--s1) 0 var(--s3);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--glass-border);
   color: var(--text-2);
   font-size: var(--fs-sm);
   cursor: grab;
@@ -358,7 +366,7 @@
 }
 .canvas-group-bar:hover,
 .canvas-group.is-selected .canvas-group-bar {
-  background: var(--surface-2);
+  background: var(--glass-3-bg);
 }
 .canvas-group-bar:focus-visible {
   box-shadow: var(--ring);
@@ -559,10 +567,12 @@
 .canvas-minimap {
   display: block;
   max-width: none;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-1);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
   cursor: pointer;
 }
 .mm-node {
@@ -589,9 +599,12 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  box-shadow: var(--glass-highlight);
 }
 .canvas-zoom {
   min-width: 52px;
@@ -618,10 +631,12 @@
   width: 300px;
   height: 34px;
   padding: 0 var(--s1) 0 var(--s3);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
   color: var(--text-3);
 }
 .canvas-search input {
@@ -660,7 +675,6 @@
 .canvas-card {
   position: relative;
   height: 100%;
-  background: var(--bg);
 }
 .canvas-card-map {
   width: 100%;

@@ -5,7 +5,7 @@ import { Hub } from './hub';
 import { ProjectStore } from './vault/projects';
 import { SettingsStore } from './vault/settings';
 import { Vault } from './vault/vault';
-import type { AgentAnswer, Attachment, ChatFile, ChatMessage, RunStatus, SendResult } from '@shared/types';
+import type { AgentAnswer, Attachment, ChatFile, ChatMessage, ProviderInfo, RunStatus, SendResult } from '@shared/types';
 import { ChatRuntime } from './agents/runtime';
 
 /**
@@ -100,6 +100,8 @@ export interface ChatService {
   /** Worktree of the chat if it has one, else ctx.projects.workdirFor(path). */
   workdirFor(path: string): Promise<string>;
   onTurn(hooks: TurnHooks): void;
+  /** What every registered provider reports (from its cache; may be up to a few seconds old). */
+  providerInfos(): Promise<ProviderInfo[]>;
 }
 
 const closers = new WeakMap<ServerContext, (() => void | Promise<void>)[]>();

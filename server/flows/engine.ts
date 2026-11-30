@@ -5,7 +5,7 @@ import { nanoid } from 'nanoid';
 import type { CanvasEdge, FlowLogEntry, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
 import { RESTART_ERROR } from '../agents/runtime';
 import { updateCardData } from '../cards';
-import type { ServerContext } from '../context';
+import type { ServerContext, TurnInfo } from '../context';
 import { HttpError } from '../errors';
 import { corruptText } from '../health';
 import { exists, readJson, writeJson } from '../vault/fsutil';
@@ -20,6 +20,7 @@ import {
   hiddenContextFor,
   nextDue,
   outgoing,
+  pairOf,
   parseCanvas,
   prevDue,
   scheduleKey,
@@ -83,7 +84,7 @@ interface RunRec {
 
 type Payload =
   /** ask-first, limit: deliver `text` along `edgeIds` to `targetId`. */
-  | { t: 'deliver'; edgeIds: string[]; targetId: string; from: string; text: string; limit?: 'tries' | 'hops' | 'cost' }
+  | { t: 'deliver'; edgeIds: string[]; targetId: string; from: string; text: string; limit?: 'tries' | 'rounds' | 'hops' | 'cost' }
   /** no-route: route the answer of `nodeId` as one of its words. */
   | { t: 'route'; nodeId: string; text: string }
   /** failed: send the same input again. */
@@ -173,7 +174,7 @@ export class FlowEngine {
       if (paths.some((p) => p.endsWith('.canvas'))) return this.tick();
     });
     // Brief and role for every turn of a flow chat, also for messages the user types there.
-    ctx.chats.onTurn({ context: (info) => this.contextFor(info.path) });
+    ctx.chats.onTurn({ context: (info) => this.contextFor(info) });
     ctx.onClose?.(async () => {
       this.closed = true;
       if (this.timer) clearInterval(this.timer);
@@ -527,7 +528,8 @@ export class FlowEngine {
       const member = [...flow.members.values()].find((m) => m.kind === 'chat' && m.file === chatPath)!;
       const st = this.state(flow.canvas, flow.groupId);
       let run = this.current(st);
-      if (!run || run.stopped || run.ended) {
+      // A run at rest (done, or only waiting for the user) is not continued: its round and try counts are used up.
+      if (!run || run.stopped || run.ended || !this.active(st, run.id)) {
         run = this.newRun(st);
         this.log(st, run.id, 'start', `Lauf gestartet durch eine Nachricht an ${member.name}`, { to: member.name });
       }
@@ -537,12 +539,24 @@ export class FlowEngine {
     }
   }
 
-  /** Hidden context for a turn of `chatPath`: brief, role and where the answer goes, for every flow it is in. */
-  private async contextFor(chatPath: string): Promise<string | undefined> {
+  /**
+   * Hidden context for a turn of `chatPath`: brief, role, where the answer goes and who sent the message
+   * (name and KI), for every flow it is in.
+   */
+  private async contextFor(info: TurnInfo): Promise<string | undefined> {
     const parts: string[] = [];
-    for (const flow of await this.flowsWithChat(chatPath)) {
-      const member = [...flow.members.values()].find((m) => m.kind === 'chat' && m.file === chatPath);
-      if (member) parts.push(hiddenContextFor(flow, member.id));
+    const idx = info.chat.messages.findIndex((m) => m.id === info.messageId);
+    const via = idx > 0 ? info.chat.messages[idx - 1].via : undefined;
+    for (const flow of await this.flowsWithChat(info.path)) {
+      const member = [...flow.members.values()].find((m) => m.kind === 'chat' && m.file === info.path);
+      if (!member) continue;
+      const chats = new Map<string, { provider?: string; model?: string }>();
+      for (const m of flow.members.values()) {
+        if (m.kind !== 'chat' || !m.file || m.id === member.id) continue;
+        const c = await this.ctx.chats.read(m.file).catch(() => null);
+        if (c) chats.set(m.id, { provider: c.provider, model: c.model });
+      }
+      parts.push(hiddenContextFor(flow, member.id, { chats, sender: via?.kind === 'flow' ? via.from : undefined }));
     }
     return parts.join('\n\n') || undefined;
   }
@@ -781,7 +795,20 @@ export class FlowEngine {
     const toIdx = run.worked.indexOf(target.id);
     const backward = !!edge && toIdx >= 0 && (fromIdx < 0 || toIdx <= fromIdx);
     const tries = edge?.tries ?? DEFAULT_TRIES;
-    if (backward && tries > 0) {
+    // Two chats with an arrow each way count rounds (one round = there and back), whichever of them began.
+    const pair = edge ? pairOf(flow, edge) : undefined;
+    if (pair && pair.tries > 0) {
+      const allowed = run.edgeLimit[pair.key] ?? pair.tries;
+      // An alternation stops before the next round starts; a review loop (PASS/FAIL) only before sending back,
+      // so the last fix is still checked.
+      if ((run.edgeUses[pair.key] ?? 0) >= allowed && (pair.worded ? backward : !backward)) {
+        const [a, b] = backward ? [target.name, from] : [from, target.name];
+        const t = `${allowed} ${allowed === 1 ? 'Runde' : 'Runden'} zwischen ${a} und ${b}`;
+        this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge!.id, nodeId: target.id }, { ...payload, limit: 'rounds' });
+        this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
+        return;
+      }
+    } else if (!pair && backward && tries > 0) {
       const allowed = run.edgeLimit[edge!.id] ?? tries;
       if ((run.edgeUses[edge!.id] ?? 0) >= allowed) {
         const t = `${from} → ${target.name}: ${allowed} Versuche`;
@@ -805,7 +832,8 @@ export class FlowEngine {
       this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
       return;
     }
-    if (backward) run.edgeUses[edge!.id] = (run.edgeUses[edge!.id] ?? 0) + 1;
+    const useKey = pair ? pair.key : edge?.id;
+    if (backward && useKey) run.edgeUses[useKey] = (run.edgeUses[useKey] ?? 0) + 1;
     run.hops++;
     const ok = await this.sendToChat(st, flow, run, target, text, from);
     if (!ok) return;
@@ -1103,7 +1131,10 @@ export class FlowEngine {
         this.log(st, run.id, 'skipped', `${w.item.text}: Pfeil oder Ziel fehlt – übersprungen`);
         return;
       }
-      if (p.limit === 'tries' && edges[0]) {
+      const pair = p.limit === 'rounds' && edges[0] ? pairOf(flow, edges[0]) : undefined;
+      if (pair) {
+        run.edgeLimit[pair.key] = (run.edgeLimit[pair.key] ?? pair.tries) + pair.tries;
+      } else if (p.limit === 'tries' && edges[0]) {
         const tries = edges[0].tries ?? DEFAULT_TRIES;
         run.edgeLimit[edges[0].id] = (run.edgeLimit[edges[0].id] ?? tries) + tries;
       } else if (p.limit === 'hops') {

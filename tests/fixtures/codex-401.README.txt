@@ -1,0 +1,5 @@
+codex-cli 0.172.0, ohne Anmeldung, 30.11.2026
+Aufruf (in einem leeren Ordner, stdin = /dev/null):
+  codex exec --json --skip-git-repo-check -s read-only -- "Sag hallo"
+stdout: codex-401.stdout.jsonl · stderr: codex-401.stderr.txt · Exit-Code: codex-401.exit
+`codex login status`: stderr "Not logged in", Exit-Code 1

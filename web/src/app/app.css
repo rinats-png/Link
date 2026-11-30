@@ -3,7 +3,10 @@
 .app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto;
+  column-gap: var(--s2);
   height: 100%;
+  /* Glasflächen schweben über dem Grund: Abstand statt Trennlinie. */
+  padding: var(--s2);
 }
 .app.sidebar-hidden {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -14,6 +17,7 @@
 /* The canvas asks for the whole window (presentation mode). */
 :root[data-canvas-only='1'] .app {
   grid-template-columns: minmax(0, 1fr);
+  padding: 0;
 }
 :root[data-canvas-only='1'] .sidebar,
 :root[data-canvas-only='1'] .app > .dock,
@@ -36,9 +40,9 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  border-right: 1px solid var(--line);
-  /* Frame of the app = secondary colour; the workspace and canvas stay deep. */
-  background: var(--surface-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  /* Frame of the app = glass level 1 (styles/glass.css); the workspace and canvas lie on the ground. */
 }
 .sidebar-head {
   display: flex;
@@ -120,11 +124,11 @@
 
 .sidebar-resizer {
   position: absolute;
-  top: 0;
-  right: -3px;
-  bottom: 0;
+  top: var(--s3);
+  right: -9px;
+  bottom: var(--s3);
   z-index: 5;
-  width: 6px;
+  width: 10px;
   cursor: col-resize;
 }
 .sidebar-resizer::after {
@@ -132,8 +136,9 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 2px;
+  left: 4px;
   width: 2px;
+  border-radius: 2px;
   background: transparent;
   transition: background var(--t-fast) var(--ease);
 }
@@ -222,7 +227,7 @@
   top: 3px;
   right: 3px;
   display: none;
-  background: var(--surface-3);
+  background: var(--surface-3-solid);
 }
 .tree-row:hover .tree-more,
 .tree-row:focus-within .tree-more {
@@ -452,7 +457,6 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  background: var(--bg);
 }
 .pane {
   display: flex;
@@ -475,24 +479,24 @@
   position: relative;
   z-index: 3;
   flex: none;
-  width: 7px;
-  margin: 0 -3px;
+  /* Doubles as the gap between the two glass panes; the whole 10 px are grabbable. */
+  width: 10px;
+  margin: 0 -1px;
   cursor: col-resize;
 }
 .split-handle::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 1px;
-  background: var(--line);
+  top: var(--s3);
+  bottom: var(--s3);
+  left: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
   transition: background var(--t-fast) var(--ease);
 }
 .split-handle:hover::after,
 .split-handle.is-active::after {
-  left: 2px;
-  width: 3px;
   background: var(--accent-line);
 }
 .drop-zone {
@@ -527,8 +531,9 @@
   align-items: stretch;
   flex: none;
   height: var(--tabbar-h);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
 }
 .tabbar-sidebar {
   align-self: center;
@@ -552,7 +557,7 @@
   flex: 0 1 200px;
   min-width: 96px;
   padding: 0 var(--s1) 0 var(--s3);
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--glass-border);
   color: var(--text-3);
   font-size: var(--fs-md);
   cursor: default;
@@ -566,17 +571,8 @@
   color: var(--text-2);
 }
 .tab.is-active {
-  background: var(--bg);
+  background: var(--glass-hover);
   color: var(--text);
-}
-.tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 1px;
-  background: var(--bg);
 }
 .tabbar.is-focused .tab.is-active {
   color: var(--accent);
@@ -665,8 +661,8 @@
   gap: var(--s2);
   height: 26px;
   padding: 0 var(--s2);
-  background: var(--bg);
-  color: var(--text-3);
+  /* Lies directly on the ground: text-2 keeps 4.5:1 even over its brightest spot. */
+  color: var(--text-2);
   font-size: var(--fs-sm);
 }
 .pathbar-nav {
@@ -694,7 +690,7 @@
   padding: 1px 4px;
   overflow: hidden;
   border-radius: 4px;
-  color: var(--text-3);
+  color: var(--text-2);
   text-overflow: ellipsis;
 }
 .crumb:hover {
@@ -702,7 +698,7 @@
   color: var(--text);
 }
 .crumb.is-last {
-  color: var(--text-2);
+  color: var(--text);
 }
 .crumb-sep {
   flex: none;
@@ -803,10 +799,8 @@
   width: min(640px, calc(100vw - 32px));
   max-height: 68vh;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
 }
 .palette-input {
   display: flex;

@@ -5,6 +5,8 @@ import { promptDialog, toast, type MenuItem } from '../../ui/overlays';
 import { getCanvasStore, registerEdgeMenu, registerGroupMenu } from '../api';
 import { openBrief, openBudget, openRoles, openSchedule, scheduleLabel, setFlow } from './dialogs';
 import { flowEdges, flowMembers } from './state';
+import { reverseOf, roundsOf, roundsText } from './connect';
+import { kindOfPath } from '../../lib/paths';
 
 const icon = (C: LucideIcon) => <C size={14} strokeWidth={1.75} />;
 
@@ -58,8 +60,37 @@ const MODES: [EdgeMode, string][] = [
   ['ask-first', 'Erst mich fragen'],
 ];
 
-registerEdgeMenu(({ edge, group, update }) => {
+const ROUNDS = [1, 2, 3, 5, 10];
+
+/** "Runden: 3" for a pair of chats: the number goes on this arrow, the other one loses its own. */
+function roundsItem(canvas: string, edge: CanvasEdge, reverse: CanvasEdge): MenuItem {
+  const n = roundsOf(edge, reverse);
+  const set = (tries: number) =>
+    getCanvasStore(canvas).mutate((d) => {
+      for (const e of d.edges) {
+        if (e.id === edge.id) e.tries = tries;
+        if (e.id === reverse.id) delete e.tries;
+      }
+    });
+  return {
+    label: `Runden: ${n === 0 ? 'ohne Grenze' : n}`,
+    hint: 'hin und zurück',
+    submenu: [
+      ...ROUNDS.map((r): MenuItem => ({ label: roundsText(r), checked: n === r, onSelect: () => set(r) })),
+      'sep',
+      { label: 'Ohne Grenze', checked: n === 0, onSelect: () => set(0) },
+    ],
+  };
+}
+
+registerEdgeMenu(({ canvas, edge, group, update }) => {
   if (!group?.flow) return [];
+  const doc = getCanvasStore(canvas).state.doc;
+  const isChatNode = (id: string) => {
+    const n = doc?.nodes.find((x) => x.id === id);
+    return n?.type === 'file' && kindOfPath(n.file) === 'chat';
+  };
+  const reverse = doc ? reverseOf(doc.edges, edge, isChatNode) : undefined;
   const mode = edge.mode ?? 'always';
   const when = edge.when?.trim();
   const items: MenuItem[] = [{ label: 'Trägt', kind: 'label' }];
@@ -68,7 +99,7 @@ registerEdgeMenu(({ edge, group, update }) => {
   items.push('sep', { label: 'Nur wenn die Antwort endet mit', kind: 'label' });
   const custom = when && !/^(pass|fail)$/i.test(when) ? when : null;
   items.push(
-    { label: 'Immer', checked: !when, onSelect: () => update({ when: undefined, tries: undefined }) },
+    { label: 'Immer', checked: !when, onSelect: () => update(reverse ? { when: undefined } : { when: undefined, tries: undefined }) },
     { label: 'PASS', checked: when?.toUpperCase() === 'PASS', onSelect: () => update({ when: 'PASS' }) },
     { label: 'FAIL', checked: when?.toUpperCase() === 'FAIL', onSelect: () => update({ when: 'FAIL' }) },
     {
@@ -81,7 +112,8 @@ registerEdgeMenu(({ edge, group, update }) => {
         }),
     },
   );
-  if (when) {
+  if (reverse) items.push('sep', roundsItem(canvas, edge, reverse));
+  else if (when) {
     const tries = edge.tries ?? 3;
     items.push({
       label: tries === 0 ? 'Versuche: ohne Grenze' : `Höchstens ${tries} ${tries === 1 ? 'Versuch' : 'Versuche'}`,

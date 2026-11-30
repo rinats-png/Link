@@ -6,7 +6,6 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--bg);
 }
 
 /* ── top bar ── */
@@ -287,7 +286,7 @@
     border-color var(--t-fast) var(--ease);
 }
 .wall-tile:hover {
-  background: var(--surface-2);
+  background: var(--glass-3-bg);
 }
 .wall-tile.is-waiting {
   border-color: var(--accent-line);
@@ -426,10 +425,13 @@
 }
 .focus-drop span {
   padding: var(--s2) var(--s3);
+  border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
-  background: var(--surface-2);
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-blur-3);
+  backdrop-filter: var(--glass-blur-3);
   color: var(--text);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
   pointer-events: none;
 }
 

@@ -11,6 +11,7 @@ import {
   type ChatFile,
   type ChatMessage,
   type ChatStep,
+  type ProviderInfo,
   type RunStatus,
   type SendResult,
   type TurnUsage,
@@ -226,6 +227,10 @@ export class ChatRuntime implements ChatService {
 
   registerProvider(p: Provider): void {
     this.providers.set(p.id, p);
+  }
+
+  providerInfos(): Promise<ProviderInfo[]> {
+    return Promise.all([...this.providers.values()].map((p) => p.info()));
   }
 
   onTurn(hooks: TurnHooks): void {
@@ -486,7 +491,7 @@ export class ChatRuntime implements ChatService {
 
     const provider = this.providers.get(chat.provider);
     if (!provider) throw new Error(`Unbekannte KI „${chat.provider}“`);
-    const info = await provider.info();
+    const info = await provider.info({ fresh: true });
     if (!info.available) throw new Error(info.hint ?? `${info.name} ist auf diesem Rechner nicht verfügbar`);
 
     let model = run.opts.model ?? chat.model;

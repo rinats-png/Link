@@ -7,7 +7,8 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--surface-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
   color: var(--text);
   z-index: var(--z-dock);
 }
@@ -20,8 +21,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -3px;
-  width: 7px;
+  top: var(--s3);
+  bottom: var(--s3);
+  left: -10px;
+  width: 10px;
   cursor: col-resize;
   z-index: 2;
 }
@@ -30,8 +33,9 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 3px;
-  width: 1px;
+  left: 4px;
+  width: 2px;
+  border-radius: 2px;
   background: transparent;
   transition: background var(--t-fast) var(--ease);
 }
@@ -396,9 +400,8 @@
 }
 .dock-picker {
   width: min(520px, calc(100vw - 32px));
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
   overflow: hidden;
 }
 .dock-picker-input {

@@ -32,7 +32,7 @@
   /* Text */
   --text: #e9e5db;
   --text-2: #a8b4b1;
-  --text-3: #6d7f7d;
+  --text-3: #8fa09d; /* hell genug für 4,5:1 auf Glas (war #6d7f7d) */
 
   /* Akzent (vom Nutzer änderbar, wird per JS auf <html> gesetzt) */
   --accent: #e0956a;
@@ -86,7 +86,8 @@
   --r-lg: 16px;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-2: 0 12px 36px rgba(0, 0, 0, 0.45);
-  --ring: 0 0 0 2px var(--accent-line);
+  /* Akzent auf Glas: feiner Rand mit sehr weichem Schein. */
+  --ring: 0 0 0 1px var(--accent-line), 0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent), 0 0 18px -4px color-mix(in oklab, var(--accent) 45%, transparent);
 
   /* Ebenen */
   --z-node: 1;
@@ -101,9 +102,51 @@
   --tabbar-h: 38px;
   --titlebar-h: 30px; /* Kopfzeile eines Canvas-Elements */
 
+  --surface-3-solid: #23383b; /* Hover, wo darunter Text liegt und nichts durchscheinen darf */
+
+  /*
+   * Glas. Hinter der App liegt ein ruhiger Lichtgrund (--ground); darauf drei Glas-Stufen:
+   *   1  Rahmen der App   (Seitenleiste, Tab-Leiste, Dock, Handy-Leisten)   durchscheinend, mittlere Unschärfe
+   *   2  Inhalte          (Canvas-Elemente, Fokus-Kacheln, Karten, Eingabe)  deckender, damit Text ruhig bleibt
+   *   3  Schwebendes      (Menüs, Dialoge, Palette, Hinweise, Panels)        am deckendsten, stärkste Unschärfe, Schatten
+   * Innerhalb einer Glasfläche gelten --glass-hover und --glass-inset statt der deckenden --surface-3/--surface.
+   */
+  --ground:
+    radial-gradient(60% 70% at 30% 18%, rgba(46, 122, 124, 0.32), transparent 72%),
+    radial-gradient(45% 55% at 96% 6%, rgba(134, 197, 177, 0.13), transparent 70%),
+    radial-gradient(55% 60% at 82% 104%, rgba(224, 149, 106, 0.12), transparent 72%),
+    var(--bg);
+  --glass-1-bg: color-mix(in oklab, var(--surface-2) 56%, transparent);
+  --glass-2-bg: color-mix(in oklab, var(--surface-2) 74%, transparent);
+  --glass-3-bg: color-mix(in oklab, var(--surface-2) 86%, transparent);
+  --glass-blur-1: blur(18px) saturate(140%);
+  --glass-blur-2: blur(12px) saturate(130%);
+  --glass-blur-3: blur(28px) saturate(150%);
+  --glass-border: rgba(255, 255, 255, 0.075);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.18);
+  --glass-hover: rgba(233, 229, 219, 0.075);
+  --glass-inset: rgba(6, 12, 13, 0.34);
+  --canvas-dot: rgba(120, 160, 160, 0.13);
+  --r-xl: 20px;
+
+  /*
+   * Bewegung. Kurven nach Zweck, nicht nach Geschmack:
+   *   --ease-out     Hinein und Heraus (Menüs, Dialoge, Hinweise): startet sofort, landet weich
+   *   --ease-in-out  Bewegen auf dem Bildschirm (Kachel wechselt den Platz)
+   *   --ease-drawer  seitliche Panels (steiler Start, ruhiges Ankommen)
+   *   --ease         Farbe und Hover
+   * Dauern: --t-press 120 (Druck), --t-fast 120 (Hover, Farbe), --t-exit 150 (Heraus), --t-med 220 (Hinein), --t-panel 260.
+   */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 120ms;
   --t-fast: 120ms;
+  --t-exit: 150ms;
   --t-med: 220ms;
+  --t-panel: 260ms;
 }
 
 :root[data-theme='light'] {
@@ -118,12 +161,27 @@
   --line-strong: #c2cdc8;
   --text: #17211f;
   --text-2: #4a5957;
-  --text-3: #81908d;
+  --text-3: #5d6c69;
   --accent: #c0693a;
   --accent-2: #3f8f7a;
   --accent-ink: #ffffff;
   --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
   --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
+  --surface-3-solid: #e3e9e5;
+  --ground:
+    radial-gradient(60% 70% at 30% 18%, rgba(127, 185, 196, 0.38), transparent 72%),
+    radial-gradient(45% 55% at 96% 6%, rgba(134, 197, 177, 0.28), transparent 70%),
+    radial-gradient(55% 60% at 82% 104%, rgba(224, 149, 106, 0.20), transparent 72%),
+    var(--bg);
+  --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
+  --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
+  --glass-3-bg: color-mix(in oklab, var(--surface-2) 86%, transparent);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(23, 33, 31, 0.05);
+  --glass-shadow: 0 16px 40px rgba(20, 40, 40, 0.14), 0 2px 6px rgba(20, 40, 40, 0.06);
+  --glass-hover: rgba(23, 33, 31, 0.06);
+  --glass-inset: rgba(255, 255, 255, 0.5);
+  --canvas-dot: rgba(60, 90, 90, 0.16);
 }
 
 @media (prefers-color-scheme: light) {
@@ -139,18 +197,52 @@
     --line-strong: #c2cdc8;
     --text: #17211f;
     --text-2: #4a5957;
-    --text-3: #81908d;
+    --text-3: #5d6c69;
     --accent: #c0693a;
     --accent-2: #3f8f7a;
     --accent-ink: #ffffff;
     --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
     --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
+    --surface-3-solid: #e3e9e5;
+    --ground:
+      radial-gradient(60% 70% at 30% 18%, rgba(127, 185, 196, 0.38), transparent 72%),
+      radial-gradient(45% 55% at 96% 6%, rgba(134, 197, 177, 0.28), transparent 70%),
+      radial-gradient(55% 60% at 82% 104%, rgba(224, 149, 106, 0.20), transparent 72%),
+      var(--bg);
+    --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
+    --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
+    --glass-3-bg: color-mix(in oklab, var(--surface-2) 86%, transparent);
+    --glass-border: rgba(255, 255, 255, 0.75);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(23, 33, 31, 0.05);
+    --glass-shadow: 0 16px 40px rgba(20, 40, 40, 0.14), 0 2px 6px rgba(20, 40, 40, 0.06);
+    --glass-hover: rgba(23, 33, 31, 0.06);
+    --glass-inset: rgba(255, 255, 255, 0.5);
+    --canvas-dot: rgba(60, 90, 90, 0.16);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --t-fast: 0ms;
-    --t-med: 0ms;
+/* Ohne Unschärfe (alter Browser) oder auf Wunsch des Systems: deckende Flächen aus den bisherigen Tokens. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  :root[data-theme] {
+    --glass-1-bg: var(--surface-2);
+    --glass-2-bg: var(--surface-2);
+    --glass-3-bg: var(--surface-2);
+    --glass-hover: var(--surface-3);
+    --glass-inset: var(--surface);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root[data-theme] {
+    --ground: var(--bg);
+    --glass-1-bg: var(--surface-2);
+    --glass-2-bg: var(--surface-2);
+    --glass-3-bg: var(--surface-2);
+    --glass-blur-1: none;
+    --glass-blur-2: none;
+    --glass-blur-3: none;
+    --glass-hover: var(--surface-3);
+    --glass-inset: var(--surface);
   }
 }

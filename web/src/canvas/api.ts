@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { useStore } from 'zustand';
 import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode } from '@shared/types';
 import type { MenuItem } from '../ui/overlays';
-import { getCanvasStore } from './store';
+import { getCanvasStore, type CanvasStore } from './store';
 
 /**
  * Public surface of the canvas engine for other modules (flow UI, chat, shell).
@@ -68,6 +68,17 @@ export function registerGroupMenu(fn: GroupMenuProvider): () => void {
   return () => void groupMenus.splice(groupMenus.indexOf(fn), 1);
 }
 export const getGroupMenuItems = (ctx: GroupMenuContext) => groupMenus.flatMap((fn) => fn(ctx));
+
+// ───────────── drawing an arrow ─────────────
+
+type ConnectHandler = (canvas: CanvasStore, edge: CanvasEdge) => boolean;
+let connectHandler: ConnectHandler | null = null;
+
+/** Takes over a freshly drawn arrow (the flow UI turns a hand connection into a flow). Returns true when it added it. */
+export function registerConnectHandler(fn: ConnectHandler): void {
+  connectHandler = fn;
+}
+export const handleConnect = (canvas: CanvasStore, edge: CanvasEdge): boolean => connectHandler?.(canvas, edge) ?? false;
 
 // ───────────── group bar ─────────────
 

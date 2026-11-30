@@ -1,14 +1,14 @@
 import type { AgentAnswer, AgentRequest, PermissionMode } from '@shared/types';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { APP_ROOT } from '../config';
 import { isSecretPath } from '../secrets';
 import { truncate } from './labels';
 
 /** Commands that only read. Anything else is not on the positive list. */
 const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'git', 'pwd', 'echo']);
 /** Tessera's own command line; these subcommands only show things or place a card (no agent is started). */
-export const CTL_PATH = fileURLToPath(new URL('../../bin/tessera-ctl.mjs', import.meta.url));
+export const CTL_PATH = path.join(APP_ROOT, 'bin', 'tessera-ctl.mjs');
 const CTL_QUIET = new Set(['status', 'ls', 'results', 'place', 'help']);
 /** What may follow a pipe: filters that only read their input (and write nothing but standard output). */
 const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'grep', 'rg']);
@@ -136,9 +136,12 @@ function classifyFilter(part: string, ctx?: PathContext): CommandClass {
 function classifyPart(part: string, ctx?: PathContext): CommandClass {
   const words = part.split(/\s+/).filter(Boolean);
   const [head, ...args] = words;
-  if (head === 'node' && args[0] && unquote(args[0]) === CTL_PATH) {
-    if (!CTL_QUIET.has(args[1] ?? '')) return 'other';
-    return args.slice(2).some((a) => sensitiveArg(a, false, ctx)) ? 'sensitive' : 'tool';
+  // `node <CTL_PATH> …`, or the desktop app's wrapper (TESSERA_CTL_COMMAND, one path) followed by the subcommand.
+  const wrapper = process.env.TESSERA_CTL_COMMAND;
+  const ctlArgs = head === 'node' && args[0] && unquote(args[0]) === CTL_PATH ? args.slice(1) : wrapper && head && unquote(head) === wrapper ? args : null;
+  if (ctlArgs) {
+    if (!CTL_QUIET.has(ctlArgs[0] ?? '')) return 'other';
+    return ctlArgs.slice(1).some((a) => sensitiveArg(a, false, ctx)) ? 'sensitive' : 'tool';
   }
   // echo only prints; `$?` (the last exit code) is the one expansion it may show.
   if (head === 'echo') return args.some((a) => unquote(a).replace(/\$\?/g, '').includes('$')) ? 'sensitive' : 'read';

@@ -3,7 +3,7 @@ import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { normalizeVaultPath } from '../vault/paths';
 import { FlowEngine } from './engine';
-import { createFromTemplate, listTemplates } from './templates';
+import { createFromTemplate, listTemplates, partnerFor } from './templates';
 
 const engines = new WeakMap<ServerContext, FlowEngine>();
 
@@ -87,8 +87,9 @@ export function registerFlows(app: Express, ctx: ServerContext): void {
     res.json(await engine.emit(canvas, groupId, nodeId, text));
   });
 
-  r.get('/flows/templates', (_req, res) => {
-    res.json(listTemplates(ctx.settings.get().routing));
+  r.get('/flows/templates', async (_req, res) => {
+    const { routing, defaultProvider } = ctx.settings.get();
+    res.json(listTemplates(routing, partnerFor(await ctx.chats.providerInfos(), defaultProvider, routing)));
   });
 
   r.post('/flows/from-template', async (req, res) => {

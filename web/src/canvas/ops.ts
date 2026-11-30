@@ -6,6 +6,7 @@ import { useTabs } from '../store/tabs';
 import { toast } from '../ui/overlays';
 import { bounds, center, contains, groupMembers, rectOf, type Point, type Rect } from './geometry';
 import { newId, type CanvasStore } from './store';
+import { handleConnect } from './api';
 import { safeHttpUrl } from '../lib/urls';
 
 /** Default node sizes per kind (world px). */
@@ -447,6 +448,7 @@ export function connect(store: CanvasStore, from: string, fromSide: CanvasEdge['
   const doc = store.state.doc;
   if (doc?.edges.some((e) => e.fromNode === from && e.toNode === to)) return;
   const edge: CanvasEdge = { id: newId(), fromNode: from, fromSide, toNode: to, toSide };
+  if (handleConnect(store, edge)) return;
   store.mutate((d) => void d.edges.push(edge));
 }
 

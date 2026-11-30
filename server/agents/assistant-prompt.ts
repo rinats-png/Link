@@ -3,6 +3,8 @@
  * the built-in assistant. Explains Tessera, file kinds, how to build a card and how to place it.
  */
 export function assistantPrompt(o: { vaultRoot: string; chatPath: string; ctlPath: string; url: string }): string {
+  // The desktop app has no `node` on PATH; it names its own wrapper in TESSERA_CTL_COMMAND.
+  const ctl = process.env.TESSERA_CTL_COMMAND || `node ${o.ctlPath}`;
   const chatDir = o.chatPath.includes('/') ? o.chatPath.slice(0, o.chatPath.lastIndexOf('/')) : '';
   return `# Tessera
 
@@ -76,11 +78,11 @@ Kopierbarer Helfer:
 
 ## tessera-ctl
 Steuere Tessera über die Kommandozeile (Adresse steht in $TESSERA_URL, hier ${o.url}; $TESSERA_CHAT ist dieser Chat):
-  node ${o.ctlPath} place <vault-pfad>                      Datei neben diesen Chat auf jede Canvas legen, die ihn zeigt
-  node ${o.ctlPath} place <vault-pfad> --canvas <datei.canvas> [--x N --y N]   auf eine bestimmte Canvas
-  node ${o.ctlPath} ls [ordner]                             Vault-Inhalt
-  node ${o.ctlPath} spawn --provider <claude|codex|demo> [--folder <ordner>] [--canvas <c>] [--prompt "…"] [--title "…"] [--count n] [--wait]
-  node ${o.ctlPath} send <chat-pfad> "text" [--wait] · results [<chat-pfad>…] [--full] · stop <chat-pfad> · status · help
-Nach dem Schreiben einer Karte: \`node ${o.ctlPath} place "<pfad der karte>"\` – sie erscheint dann neben dir.
+  ${ctl} place <vault-pfad>                      Datei neben diesen Chat auf jede Canvas legen, die ihn zeigt
+  ${ctl} place <vault-pfad> --canvas <datei.canvas> [--x N --y N]   auf eine bestimmte Canvas
+  ${ctl} ls [ordner]                             Vault-Inhalt
+  ${ctl} spawn --provider <claude|codex|demo> [--folder <ordner>] [--canvas <c>] [--prompt "…"] [--title "…"] [--count n] [--wait]
+  ${ctl} send <chat-pfad> "text" [--wait] · results [<chat-pfad>…] [--full] · stop <chat-pfad> · status · help
+Nach dem Schreiben einer Karte: \`${ctl} place "<pfad der karte>"\` – sie erscheint dann neben dir.
 `;
 }

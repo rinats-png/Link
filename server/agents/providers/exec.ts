@@ -16,3 +16,24 @@ export function findExecutable(name: string): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * Node cannot start a `.cmd`/`.bat` without a shell (EINVAL on Windows), and a shell would have to quote every
+ * argument. npm's shim (`claude.cmd`) names the real program as `"%dp0%\…"`; returns that program (`.exe`, or
+ * `.js` to run with node) when it exists, otherwise `file` unchanged.
+ */
+export function shimTarget(file: string): string {
+  if (!/\.(cmd|bat)$/i.test(file)) return file;
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return file;
+  }
+  // The last match: the first ones are the shim's own `node.exe` lookup.
+  const targets = [...text.matchAll(/"%~?dp0%?\\([^"%]+?\.(?:exe|js|cjs|mjs))"/gi)].map((m) => m[1]!).filter((t) => !/^node\.exe$/i.test(t));
+  const rel = targets.at(-1);
+  if (!rel) return file;
+  const target = path.join(path.dirname(file), ...rel.split('\\'));
+  return fs.existsSync(target) ? target : file;
+}
