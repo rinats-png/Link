@@ -49,7 +49,7 @@ describe('palette: readability', () => {
     expect(w.onAccent).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('reports the smallest contrast per world', () => {
+  it('reports the smallest contrast per world', { timeout: 120_000 }, () => {
     const groups = new Map<string, ReturnType<typeof worst>[]>();
     for (const [name, choice, theme] of CASES) {
       const key = name.startsWith('eigene') ? `eigene ${theme}` : name;

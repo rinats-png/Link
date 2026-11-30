@@ -123,8 +123,8 @@
     radial-gradient(62% 50% at 52% 106%, rgba(96, 206, 154, 0.4) 0%, transparent 70%),
     radial-gradient(40% 40% at 97% 96%, rgba(244, 196, 116, 0.3) 0%, transparent 70%),
     linear-gradient(180deg, #06100f 0%, #0a1620 100%);
-  --glass-1-bg: rgba(37, 46, 45, 0.483);
-  --glass-2-bg: rgba(44, 53, 52, 0.552);
+  --glass-1-bg: rgba(36, 45, 44, 0.502);
+  --glass-2-bg: rgba(43, 51, 50, 0.579);
   --glass-3-bg: rgba(24, 34, 33, 0.677);
   --glass-blur-1: blur(30px) saturate(170%);
   --glass-blur-2: blur(24px) saturate(165%);
@@ -172,13 +172,13 @@
   --text: #17222a;
   --text-2: #3c4c56;
   --text-3: #4f5f6a;
-  --accent: #c75a3c;
+  --accent: #b5502f;
   --accent-2: #2a8069;
   --accent-ink: #ffffff;
   --ok: #2a8069;
-  --tone-claude: #c75a3c;
+  --tone-claude: #b5502f;
   --tone-demo: #4d7f96;
-  --c2: #c75a3c;
+  --c2: #b5502f;
   --c4: #2a8069;
   --ground:
     radial-gradient(60% 50% at 14% 8%, rgba(142, 204, 238, 0.95) 0%, transparent 70%),
@@ -216,13 +216,13 @@
     --text: #17222a;
     --text-2: #3c4c56;
     --text-3: #4f5f6a;
-    --accent: #c75a3c;
+    --accent: #b5502f;
     --accent-2: #2a8069;
     --accent-ink: #ffffff;
     --ok: #2a8069;
-    --tone-claude: #c75a3c;
+    --tone-claude: #b5502f;
     --tone-demo: #4d7f96;
-    --c2: #c75a3c;
+    --c2: #b5502f;
     --c4: #2a8069;
     --ground:
       radial-gradient(60% 50% at 14% 8%, rgba(142, 204, 238, 0.95) 0%, transparent 70%),
