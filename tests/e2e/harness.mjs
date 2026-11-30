@@ -11,6 +11,7 @@
 //   · E2E_SHOTS=<dir> (screenshots of stations, default scratch dir or test-results/shots).
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -33,6 +34,17 @@ process.on('exit', () => {
     } catch {}
   }
 });
+
+/** A temp directory that is removed when the process ends. */
+export async function tempDir(prefix) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  process.on('exit', () => {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {}
+  });
+  return dir;
+}
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -85,7 +97,7 @@ const asText = (content) => (typeof content === 'string' || Buffer.isBuffer(cont
 
 /**
  * Starts an isolated Tessera server.
- * @param {{ demoSpeed?: number, env?: Record<string,string>, seed?: Record<string, unknown> | ((app: object) => Promise<void>), vault?: string }} [opts]
+ * @param {{ demoSpeed?: number, port?: number, env?: Record<string,string>, seed?: Record<string, unknown> | ((app: object) => Promise<void>), vault?: string }} [opts]
  *   seed: files to put into the vault after the start (path → text | JSON value), or a function that does it.
  *   vault: reuse this vault directory (restart); the caller owns it.
  */
@@ -98,7 +110,7 @@ export async function startApp(opts = {}) {
   buildWeb();
   const tmp = opts.vault ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-e2e-'));
   const vault = opts.vault ?? path.join(tmp, 'Vault');
-  const port = await freePort();
+  const port = opts.port ?? (await freePort());
   const env = { ...process.env, TESSERA_VAULT: vault, PORT: String(port), TESSERA_DEV: '', TESSERA_DEMO_SPEED: String(opts.demoSpeed ?? 4), ...opts.env };
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit'] });
   children.add(child);
@@ -129,10 +141,10 @@ export async function startApp(opts = {}) {
         await stopServer();
         if (tmp) await fs.rm(tmp, { recursive: true, force: true });
       },
-      /** Stops the server and starts a new one on the same vault (new port). The returned app replaces this one. */
+      /** Stops the server and starts a new one on the same vault and port (so an open page can simply reload). The returned app replaces this one. */
       restart: async (more = {}) => {
         await stopServer();
-        return startApp({ ...opts, ...more, env: { ...opts.env, ...more.env }, seed: undefined, vault });
+        return startApp({ ...opts, ...more, env: { ...opts.env, ...more.env }, seed: undefined, vault, port });
       },
     },
     opts,
@@ -227,6 +239,16 @@ export async function runCommand(page, title) {
   await dialog.getByRole('option', { name: new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).first().click();
   await dialog.waitFor({ state: 'detached' });
 }
+
+/** For negative checks ("nothing happened"): lets pending requests and a couple of frames finish instead of sleeping a fixed time. */
+export async function settle(page) {
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+}
+
+/** Lets React and the browser finish pending work (a few animation frames); for client-only "nothing happened" checks. */
+export const frames = (page, n = 3) =>
+  page.evaluate((count) => new Promise((resolve) => { let i = 0; const tick = () => (++i >= count ? resolve() : requestAnimationFrame(tick)); requestAnimationFrame(tick); }), n);
 
 /** Screenshot of a station (1440×900) into E2E_SHOTS (default test-results/shots). */
 export async function shot(page, name) {

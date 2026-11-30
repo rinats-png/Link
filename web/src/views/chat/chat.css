@@ -618,6 +618,20 @@
 .changes-note {
   color: var(--text-3);
 }
+.changes-noundo {
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.changes-noundo:hover {
+  color: var(--text-2);
+}
+.changes-why {
+  padding: var(--s1) var(--s3) var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
 .diffstat {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);

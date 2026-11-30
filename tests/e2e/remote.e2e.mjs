@@ -1,33 +1,25 @@
-// Remote access and the phone layout, the real way: the server listens on the computer's LAN address, an iPhone-sized
-// browser pairs with the code, sees the waiting chat, answers its question and sends a message.
-// Needs a LAN address (any non-loopback IPv4); without one the script says so and exits 0.
-// Screenshots: E2E_SHOTS=<dir> (default: <tmp>/tessera-shots).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { createRequire } from 'node:module';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { RESULTS, SKIPPED, eventually, scenario } from './harness.mjs';
 
 const { devices } = createRequire(import.meta.url)('playwright');
 const lan = Object.values(os.networkInterfaces())
   .flat()
   .find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
 if (!lan) {
-  console.log('remote.e2e: no LAN address on this machine, skipped');
-  process.exit(0);
+  console.log('remote: no LAN address on this machine, skipped');
+  process.exit(SKIPPED);
 }
 
-process.env.TESSERA_DEMO_SPEED ??= '6';
-const SHOTS = process.env.E2E_SHOTS ?? path.join(os.tmpdir(), 'tessera-shots');
+const SHOTS = process.env.E2E_SHOTS ?? path.join(RESULTS, 'shots');
 await fs.mkdir(SHOTS, { recursive: true });
 
 const now = Date.now();
 const chatFile = (over) => ({ version: 1, id: 'c1', provider: 'demo', model: 'demo-schnell', permission: 'ask', messages: [], createdAt: now, updatedAt: now, ...over });
-
-const app = await startApp();
-const browser = await chromium.launch({ args: ['--no-proxy-server'] });
 
 // The phone's browser reaches the LAN listener through a tiny TCP relay on loopback. The server still sees a
 // connection from its own LAN address (not loopback), so every rule applies as for a real phone. Needed because
@@ -46,19 +38,28 @@ const phoneBase = async (lanUrl) => {
   relays.push(srv);
   return `http://127.0.0.1:${srv.address().port}`;
 };
-const api = (method, url, body) =>
-  fetch(app.baseUrl + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 
-try {
-  await fs.mkdir(path.join(app.vault, 'Projekte'), { recursive: true });
-  await fs.writeFile(path.join(app.vault, 'Projekte', 'Umbau.chat'), JSON.stringify(chatFile({ id: 'c1' })));
-  await fs.writeFile(path.join(app.vault, 'Projekte', 'Ruhig.chat'), JSON.stringify(chatFile({ id: 'c2' })));
-  await fs.writeFile(path.join(app.vault, 'Lose Gedanken.chat'), JSON.stringify(chatFile({ id: 'c3' })));
+await scenario(
+  'remote',
+  {
+    demoSpeed: 6,
+    launch: { args: ['--no-proxy-server'] },
+    seed: {
+      'Projekte/Umbau.chat': chatFile({ id: 'c1' }),
+      'Projekte/Ruhig.chat': chatFile({ id: 'c2' }),
+      'Lose Gedanken.chat': chatFile({ id: 'c3' }),
+    },
+  },
+  async ({ app, browser, step }) => {
+  const api = async (method, url, body) => {
+    const r = await app.api(method, url, body);
+    return { status: r.status, body: r.json ?? {} };
+  };
 
+  step('at the computer: switch it on');
   // ── at the computer: switch it on ──
   const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const pc = await desktop.newPage();
-  pc.on('pageerror', (err) => console.error('[pageerror pc]', err));
   await pc.goto(app.baseUrl);
   await pc.keyboard.press('Control+,');
   await pc.getByRole('button', { name: 'Fernzugriff' }).click();
@@ -74,12 +75,13 @@ try {
   await pc.getByRole('button', { name: 'Fernzugriff' }).waitFor();
   console.log('✓ settings: switch, QR, address, code');
 
+  step('the phone');
   // ── the phone ──
   const phone = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
   const m = await phone.newPage();
-  m.on('pageerror', (err) => console.error('[pageerror phone]', err));
   const base = await phoneBase(url);
 
+  step('Koppeln: falscher und richtiger Code');
   // not paired yet: the app is closed, the pairing page opens
   const apiNoCookie = await m.request.get(`${base}/api/vault/tree`);
   assert.equal(apiNoCookie.status(), 401);
@@ -113,6 +115,7 @@ try {
   assert.equal((await m.request.get(`${base}/api/fs/list`)).status(), 403);
   console.log('✓ terminal and folder listing are closed to the phone');
 
+  step('an agent needs the user');
   // ── an agent needs the user ──
   const send = await api('POST', '/api/chats/send', { path: 'Projekte/Umbau.chat', text: 'Lege bitte eine datei an' });
   assert.equal(send.status, 200, JSON.stringify(send.body));
@@ -159,6 +162,7 @@ try {
   }, 8000, 'message in the chat file');
   console.log('✓ message sent from the phone');
 
+  step('Suche, Telefon-Befehle, Zwei-Finger-Zoom');
   // search finds other files; phone-irrelevant commands are not offered; a canvas can be panned and zoomed by touch
   await m.getByRole('button', { name: 'Zurück' }).tap();
   await m.getByRole('button', { name: 'Suchen' }).tap();
@@ -169,7 +173,7 @@ try {
   await m.getByText('Board', { exact: true }).first().waitFor();
   await m.keyboard.press('Enter');
   await m.locator('.canvas-view').waitFor();
-  await m.waitForTimeout(800);
+  await m.locator('.canvas-node').first().waitFor();
   const view = () => m.evaluate(() => document.querySelector('.canvas-world')?.style.transform ?? '');
   const zoomOf = (t) => Number(/scale\(([\d.]+)\)/.exec(t)?.[1]);
   const cdp = await phone.newCDPSession(m);
@@ -178,22 +182,20 @@ try {
   await touch('touchStart', [[150, 400], [250, 400]]);
   for (let i = 1; i <= 8; i++) await touch('touchMove', [[150 - i * 10, 400], [250 + i * 10, 400]]);
   await touch('touchEnd', []);
-  await m.waitForTimeout(300);
-  assert.ok(zoomOf(await view()) > zoomOf(before) * 1.5, 'two fingers zoom the canvas');
+  await eventually(async () => zoomOf(await view()) > zoomOf(before) * 1.5, 3000, 'two fingers zoom the canvas');
   await m.screenshot({ path: path.join(SHOTS, 'remote-canvas-dark.png') });
   await m.getByRole('button', { name: 'Zurück' }).tap();
   console.log('✓ search, commands for the phone, canvas pinch');
   await m.getByRole('button', { name: /Umbau/ }).first().tap();
   await m.locator('.composer-input').waitFor();
 
+  step('Menü als Blatt, Verbindungsverlust');
   // menu as a sheet
   await m.getByRole('button', { name: 'Mehr' }).tap();
   const menu = m.getByRole('menu');
   await menu.waitFor();
-  await m.waitForTimeout(400); // the sheet slides in
-  const mb = await menu.boundingBox();
   const vw = await m.evaluate(() => window.innerWidth);
-  assert.ok(mb.width > vw - 24, 'menu spans the screen');
+  await eventually(async () => (await menu.boundingBox()).width > vw - 24, 3000, 'menu spans the screen (the sheet slid in)');
   await m.screenshot({ path: path.join(SHOTS, 'remote-menu-dark.png') });
   await m.keyboard.press('Escape');
 
@@ -206,6 +208,7 @@ try {
   await phone.setOffline(false);
   console.log('✓ connection lost shows the quiet line');
 
+  step('light, once');
   // ── light, once ──
   await desktop.request.put(`${app.baseUrl}/api/remote`, { data: { enabled: true } });
   await api('PUT', '/api/settings', { theme: 'light' });
@@ -214,8 +217,9 @@ try {
   await m2.locator('.composer-input').waitFor({ timeout: 10000 }); // the open chat is still open on this phone
   await m2.screenshot({ path: path.join(SHOTS, 'remote-chat-light.png') });
   await m2.getByRole('button', { name: 'Mehr' }).tap();
-  await m2.getByRole('menu').waitFor();
-  await m2.waitForTimeout(400);
+  const menu2 = m2.getByRole('menu');
+  await menu2.waitFor();
+  await eventually(async () => (await menu2.boundingBox()).width > (await m2.evaluate(() => window.innerWidth)) - 24, 3000, 'sheet slid in');
   await m2.screenshot({ path: path.join(SHOTS, 'remote-menu-light.png') });
   await m2.keyboard.press('Escape');
   await m2.getByRole('button', { name: 'Zurück' }).tap();
@@ -232,9 +236,6 @@ try {
   await pc.locator('svg.qr').waitFor();
   await pc.screenshot({ path: path.join(SHOTS, 'remote-settings-light.png') });
 
-  console.log('remote.e2e: ok');
-} finally {
-  await browser.close();
   for (const r of relays) r.close();
-  await app.stop();
-}
+  },
+);

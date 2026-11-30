@@ -1,66 +1,55 @@
-// Side panels: Verbrauch (numbers, chart, ranges), Zeitpläne (form, live list, delete + undo), Skills (create, edit, delete).
-// The panels are opened through window.__tesseraPanels. If the app does not mount <PanelHost /> yet, the script mounts it
-// itself (needs the Vite dev server: E2E_BASE_URL=http://127.0.0.1:5173 E2E_VAULT=<vault>).
+// Side panels in the real app: Verbrauch (numbers, chart, ranges), Zeitpläne (form, live list, delete + undo),
+// Skills (create, edit, delete). Opened like a user does: command palette, or "Später senden …" in a chat's menu.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, runCommand, scenario, tempDir, treeRow } from './harness.mjs';
 
-const claudeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-claude-skills-'));
+const claudeDir = await tempDir('tessera-claude-skills-');
 await fs.mkdir(path.join(claudeDir, 'pdf-tool'), { recursive: true });
 await fs.writeFile(path.join(claudeDir, 'pdf-tool', 'SKILL.md'), '---\nname: pdf-tool\ndescription: Arbeitet mit PDFs\n---\nMach etwas mit PDFs.\n');
-process.env.TESSERA_CLAUDE_SKILLS = claudeDir;
 
-const app = await startApp();
-const remote = !!process.env.E2E_BASE_URL;
-const browser = await chromium.launch();
-const api = async (method, url, body) => {
-  const res = await fetch(app.baseUrl + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  return res.json();
-};
-const chat = (messages) => JSON.stringify({ version: 1, id: 'x', provider: 'claude', permission: 'edits', createdAt: 0, updatedAt: 0, messages });
+const chat = (messages) => ({ version: 1, id: 'x', provider: 'claude', permission: 'edits', createdAt: 0, updatedAt: 0, messages });
 
-try {
+await scenario('panels', { env: { TESSERA_CLAUDE_SKILLS: claudeDir }, seed: { 'Ziel.chat': chat([]) } }, async ({ app, browser, step }) => {
+  const api = async (method, url, body) => (await app.api(method, url, body)).json;
   await fs.mkdir(path.join(app.vault, 'Verbrauch'), { recursive: true });
-  await fs.writeFile(path.join(app.vault, 'Ziel.chat'), chat([]));
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (err) => errors.push(String(err)));
   await page.goto(app.baseUrl);
-  // The rest of the app can be unavailable while others work on it: fall back to the stand-alone panel page (Vite dev only).
-  if (!(await page.waitForSelector('.app', { timeout: 8000 }).catch(() => null)) && remote) await page.goto(`${app.baseUrl}/src/panels/dev.html`);
+  await page.locator('.app').waitFor();
 
-  const hook = (fn, arg) => page.evaluate(fn, arg);
-  const open = (kind, target) => hook(({ kind, target }) => window.__tesseraPanels.openPanel(kind, target ? { target } : {}), { kind, target });
+  const COMMANDS = { usage: 'Verbrauch zeigen', schedules: 'Zeitpläne zeigen', skills: 'Skills verwalten' };
+  const open = async (kind, target) => {
+    if (kind === 'schedules' && target) {
+      // The chat's own menu pre-selects the chat in the form.
+      await treeRow(page, target).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /Später senden/ }).click();
+    } else await runCommand(page, COMMANDS[kind]);
+    await page.waitForSelector('[data-panel-host]');
+  };
 
-  // Mount the host ourselves when the app has not wired it up yet.
-  if (!(await hook(() => !!window.__tesseraPanels))) await page.evaluate(() => import('/src/panels/dev-mount.ts').then((m) => m.mountPanelHost()));
-  await eventually(() => hook(() => !!window.__tesseraPanels), 5000, 'panel hook');
+  step('Panel öffnet über die Befehlspalette und schließt mit Esc');
   await open('usage');
-  if (!(await page.waitForSelector('[data-panel-host]', { timeout: 1500 }).catch(() => null))) {
-    await page.evaluate(() => import('/src/panels/dev-mount.ts').then((m) => m.mountPanelHost()));
-    await page.waitForSelector('[data-panel-host]', { timeout: 3000 });
-  }
   await page.keyboard.press('Escape');
   await page.waitForSelector('[data-panel-host]', { state: 'detached' });
 
+  step('Verbrauch: Zahlen, Diagramm, Zeitraum, Listen');
   // ── Verbrauch ──
-  await fs.rm(path.join(app.vault, 'Verbrauch', 'Zahlen.chat'), { force: true }); // reruns against a long-lived vault
   const before = await api('GET', '/api/usage?days=30');
+  assert.equal(before.total.turns, 0, 'fresh vault has no turns');
   await open('usage');
-  if (before.total.turns === 0) {
-    await page.waitForSelector('[data-testid=usage-empty]');
-    console.log('ok  Verbrauch: leerer Zustand');
-    await page.keyboard.press('Escape');
-  }
+  await page.waitForSelector('[data-testid=usage-empty]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-panel-host]', { state: 'detached' });
   const now = Date.now();
   const turn = (i, ago, usage) => ({ id: `a${i}`, role: 'assistant', text: 'ok', status: 'done', startedAt: now - ago - 1000, endedAt: now - ago, usage });
   const day = 86_400_000;
-  await fs.writeFile(
-    path.join(app.vault, 'Verbrauch', 'Zahlen.chat'),
+  await app.put(
+    'Verbrauch/Zahlen.chat',
     chat([
       turn(1, 0, { inputTokens: 1200, outputTokens: 800, costUsd: 0.05, model: 'sonnet' }),
       turn(2, 2 * day, { inputTokens: 3000, outputTokens: 1000, costUsd: 0.11, model: 'opus' }),
@@ -89,7 +78,6 @@ try {
   assert.ok((await page.locator('.breakdown').count()) === 3, 'drei Listen');
   assert.match(await page.locator('.breakdown').nth(2).innerText(), /Zahlen/);
   assert.match(await page.locator('.panel-foot').innerText(), /manche melden keine/);
-  console.log('ok  Verbrauch: Zahlen, Diagramm, Zeitraum, Listen');
 
   // Chat in der Liste: Klick schließt das Panel.
   await page.locator('.breakdown').nth(2).getByText('Zahlen').click();
@@ -100,10 +88,9 @@ try {
   await page.waitForSelector('.panel');
   await page.mouse.click(200, 400);
   await page.waitForSelector('[data-panel-host]', { state: 'detached' });
-  console.log('ok  Esc und Klick daneben schließen');
 
+  step('Zeitpläne: Formular, live, Löschen mit Rückgängig');
   // ── Zeitpläne ──
-  for (const s of await api('GET', '/api/schedules')) await api('DELETE', `/api/schedules?id=${s.id}`); // long-lived vault
   await open('schedules', 'Ziel.chat');
   await page.waitForSelector('[data-testid=schedules-empty]');
   assert.equal(await page.locator('#sched-target').inputValue(), 'Ziel.chat');
@@ -131,7 +118,7 @@ try {
   // Live: a schedule created elsewhere shows up without reload.
   await api('POST', '/api/schedules', { target: { kind: 'chat', path: 'Ziel.chat' }, text: 'Täglicher Bericht', every: { unit: 'days', n: 1 } });
   await eventually(async () => (await page.locator('[data-testid=schedule-row]').count()) === 2, 5000, 'Live-Zeile');
-  assert.match(await page.locator('[data-testid=schedule-row]').filter({ hasText: 'Täglicher Bericht' }).innerText(), /täglich \d\d:\d\d/);
+  assert.match(await page.locator('[data-testid=schedule-row]').filter({ hasText: 'Täglicher Bericht' }).innerText(), /täglich um \d\d:\d\d/);
 
   // Delete with undo.
   const row = page.locator('[data-testid=schedule-row]').filter({ hasText: 'Fasse den Stand zusammen' });
@@ -142,15 +129,15 @@ try {
   await eventually(async () => (await page.locator('[data-testid=schedule-row]').count()) === 2, 5000, 'Rückgängig');
   for (const s of await api('GET', '/api/schedules')) await api('DELETE', `/api/schedules?id=${s.id}`);
   await eventually(async () => (await page.locator('[data-testid=schedules-empty]').count()) === 1, 5000, 'leer');
-  console.log('ok  Zeitpläne: Formular, live, Löschen mit Rückgängig');
   await page.keyboard.press('Escape');
 
+  step('Skills: anlegen, ändern, löschen mit Rückgängig');
   // ── Skills ──
   await open('skills');
   await page.waitForSelector('[data-testid=skill-row]');
   const names = await page.locator('[data-testid=skill-row] .skill-name').allTextContents();
   for (const n of ['/review', '/erklaeren', '/modell-vergleich']) assert.ok(names.includes(n), `mitgelieferter Skill ${n}: ${names}`);
-  if (!remote) {
+  {
     assert.equal(await page.locator('[data-testid=skill-row-claude]').count(), 1);
     await page.locator('[data-testid=skill-row-claude]').click();
     assert.equal(await page.locator('#skill-text').getAttribute('readonly'), '');
@@ -179,12 +166,6 @@ try {
   await page.locator('.toast').getByRole('button', { name: 'Rückgängig' }).click();
   await eventually(async () => (await api('GET', '/api/skills')).some((s) => s.name === 'mein-skill'), 5000, 'Skill zurück');
   await api('DELETE', '/api/skills?name=mein-skill');
-  console.log('ok  Skills: anlegen, ändern, löschen mit Rückgängig');
 
   assert.deepEqual(errors, [], 'keine Seitenfehler');
-  console.log('panels.e2e: alles grün');
-} finally {
-  await browser.close();
-  await app.stop();
-  await fs.rm(claudeDir, { recursive: true, force: true });
-}
+});

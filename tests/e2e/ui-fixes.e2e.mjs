@@ -4,11 +4,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, frames, scenario, settle } from './harness.mjs';
 
-const app = await startApp();
-const browser = await chromium.launch();
-const file = (p) => path.join(app.vault, p);
 const now = Date.now();
 const chatFile = (over) => ({ version: 1, id: 'c', provider: 'demo', permission: 'ask', messages: [], createdAt: now, updatedAt: now, ...over });
 const longChat = chatFile({
@@ -34,14 +31,20 @@ const canvasDoc = {
   owner: { keep: true },
 };
 
-try {
-  await fs.mkdir(file('UI'), { recursive: true });
-  await fs.writeFile(file('UI/Lang.chat'), JSON.stringify(longChat));
-  await fs.writeFile(file('UI/Frage.chat'), JSON.stringify(chatFile({ id: 'ask', messages: [{ id: 'm1', role: 'user', text: 'Hallo' }] })));
-  await fs.writeFile(file('UI/Null.chat'), JSON.stringify(chatFile({ id: 'null', messages: [null, { id: 'ok', role: 'user', text: 'Ich bin noch da' }] })));
-  await fs.writeFile(file('UI/Kaputt.chat'), JSON.stringify(chatFile({ id: 'bad', messages: [{ id: 'x', role: 'assistant', status: 'done', text: 'kaputt', steps: 7 }] })));
-  await fs.writeFile(file('UI/Notiz.md'), '# Notiz\n\nText\n');
-  await fs.writeFile(file(CANVAS), JSON.stringify(canvasDoc, null, 2));
+await scenario(
+  'ui-fixes',
+  {
+    seed: {
+      'UI/Lang.chat': longChat,
+      'UI/Frage.chat': chatFile({ id: 'ask', messages: [{ id: 'm1', role: 'user', text: 'Hallo' }] }),
+      'UI/Null.chat': chatFile({ id: 'null', messages: [null, { id: 'ok', role: 'user', text: 'Ich bin noch da' }] }),
+      'UI/Kaputt.chat': chatFile({ id: 'bad', messages: [{ id: 'x', role: 'assistant', status: 'done', text: 'kaputt', steps: 7 }] }),
+      'UI/Notiz.md': '# Notiz\n\nText\n',
+      [CANVAS]: canvasDoc,
+    },
+  },
+  async ({ app, browser, step }) => {
+  const file = (p) => path.join(app.vault, p);
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await ctx.addInitScript(() => localStorage.setItem('tessera.debug', '1'));
@@ -61,6 +64,7 @@ try {
   await page.goto(app.baseUrl);
   await page.locator('.sidebar').waitFor();
 
+  step('Dialogs');
   // ── 1. Dialogs: focus trap, danger starts on "Abbrechen", Enter only confirms where it should, stacking ──
   const dlg = page.locator('.overlay .dialog');
   let result = page.evaluate(() => window.__tesseraOverlays.confirmDialog({ title: 'Wirklich löschen?', danger: true, confirmLabel: 'Löschen' }));
@@ -88,8 +92,8 @@ try {
   await page.keyboard.type('er Wert');
   await page.keyboard.press('Enter');
   assert.equal(await second, 'neuer Wert', 'Enter in the field confirms');
-  console.log('✓ dialogs');
 
+  step('Canvas');
   // ── 2. Canvas: tolerant reading, text as Markdown, menu by keyboard, frame click, group scaling ──
   await open(CANVAS);
   const view = page.locator('.canvas-view');
@@ -169,14 +173,14 @@ try {
   assert.equal(after.edges.length, canvasDoc.edges.length);
   assert.deepEqual(after.owner, { keep: true });
   assert.ok(after.nodes.some((n) => n?.mood === 'froh'));
-  console.log('✓ canvas');
 
+  step('Scroll position of a chat survives leaving the view');
   // ── 3. Scroll position of a chat survives leaving the view ──
   const thread = page.locator('.canvas-node[data-id="chat"] .thread-scroll');
   await thread.waitFor();
   await thread.evaluate((el) => (el.scrollTop = 300));
   await thread.dispatchEvent('scroll');
-  await page.waitForTimeout(100);
+  await frames(page);
   await view.focus();
   await page.keyboard.press('Escape');
   const pan = (dx) => page.evaluate((d) => {
@@ -188,16 +192,16 @@ try {
   for (let i = 0; i < 8; i++) await pan(-800);
   await thread.waitFor();
   await eventually(async () => Math.abs((await thread.evaluate((el) => el.scrollTop)) - 300) < 2, 3000, 'scroll position restored');
-  console.log('✓ scroll memory');
 
+  step('Reveal a message');
   // ── 4. Reveal a message: older ones load, the message is marked ──
   await open('UI/Lang.chat');
   await page.locator('.chat-view.mode-tab .thread-scroll').waitFor();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('tessera:reveal-message', { detail: { path: 'UI/Lang.chat', messageId: 'a2' } })));
   await page.locator('[data-mid="a2"].is-revealed').waitFor({ timeout: 4000 });
   assert.ok(await page.locator('[data-mid="a2"]').isVisible());
-  console.log('✓ reveal message');
 
+  step('The approval card');
   // ── 5. The approval card: a stray Enter never allows ──
   await open('UI/Frage.chat');
   const P = 'UI/Frage.chat';
@@ -211,7 +215,7 @@ try {
   await eventually(() => page.evaluate(() => document.activeElement?.classList.contains('ask')), 2000, 'card has focus in the active tab');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
+  await settle(page);
   assert.equal(answers.length, 0, 'Enter on the card does not allow');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Erlauben');
@@ -229,24 +233,25 @@ try {
     window.__tesseraChats.applyServerEvent({ type: 'chat.updated', path: 'UI/Lang.chat', chat });
   });
   await page.locator('.canvas-node[data-id="chat"] .ask').waitFor();
-  await page.waitForTimeout(200);
+  await settle(page);
   assert.ok(!(await page.evaluate(() => !!document.activeElement?.closest('.ask'))), 'unselected canvas element: no focus grab');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(200);
+  await settle(page);
   assert.equal(answers.length, 1, 'still only the one deliberate answer');
-  console.log('✓ approval card');
 
+  step('Broken chat files do not blank the app');
   // ── 6. Broken chat files do not blank the app ──
   // messages: [null] — the client drops the entry (if the server delivers the file at all, it may refuse it).
   await open('UI/Null.chat');
   await page.locator('.pane-body').getByText(/Ich bin noch da|Cannot read|konnte nicht/).first().waitFor();
   assert.ok(await page.locator('.sidebar').isVisible(), 'the shell stays');
   await open('UI/Kaputt.chat');
-  await page.getByText('Diese Datei konnte nicht angezeigt werden').waitFor();
+  // `steps: 7` is no list: the chat is sanitised (server and client) and the message still shows, instead of an error page.
+  await page.locator('.pane-body').getByText('kaputt', { exact: true }).waitFor();
   assert.ok(await page.locator('.sidebar').isVisible(), 'the shell stays');
-  assert.ok(await page.locator('.error-boundary').getByRole('button', { name: 'Neu laden' }).isVisible());
-  console.log('✓ error boundary');
+  assert.equal(await page.locator('.error-boundary').count(), 0, 'no error page for a chat that can be repaired');
 
+  step('Ctrl+K opens the palette from the note editor and the chat input');
   // ── 7. Ctrl+K opens the palette from the note editor and the chat input ──
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
   const palette = page.locator('.palette-overlay');
@@ -264,21 +269,19 @@ try {
   await page.keyboard.press('Escape');
   await palette.waitFor({ state: 'detached' });
 
-  // Terminal (if the dock offers one in this build).
+  // Terminal in the dock.
   await page.keyboard.press(`${mod}+j`);
   const termTab = page.locator('.dock-tab[title="Terminal"]');
-  if (await termTab.isVisible().catch(() => false)) {
-    await termTab.click();
-    const termInput = page.locator('.dock-term:not([hidden]) .xterm-helper-textarea');
-    await termInput.waitFor({ state: 'attached', timeout: 8000 });
-    await termInput.focus();
-    await page.keyboard.press(`${mod}+k`);
-    await palette.waitFor();
-    await page.keyboard.press('Escape');
-    await palette.waitFor({ state: 'detached' });
-  } else console.log('  (no terminal in the dock, skipped)');
-  console.log('✓ Ctrl+K');
+  await termTab.click();
+  const termInput = page.locator('.dock-term:not([hidden]) .xterm-helper-textarea');
+  await termInput.waitFor({ state: 'attached', timeout: 8000 });
+  await termInput.focus();
+  await page.keyboard.press(`${mod}+k`);
+  await palette.waitFor();
+  await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'detached' });
 
+  step('Esc closes the topmost layer first');
   // ── 8. Esc closes the topmost layer first: menu → dialog → panel → enlarged tile ──
   await open('Beispiel/Zwei nebeneinander.focus');
   const head = page.locator('.focus-tile .ft-head').first();
@@ -301,16 +304,7 @@ try {
   assert.ok(await page.locator('.focus-max').isVisible(), 'panel closed, enlarged tile stays');
   await page.keyboard.press('Escape');
   await page.locator('.focus-max').waitFor({ state: 'detached' });
-  console.log('✓ Esc order');
 
   assert.deepEqual(errors.filter((e) => !/steps|not a function|kaputt/i.test(e)), [], 'no page errors');
-  console.log('ui-fixes ok');
-} catch (err) {
-  const shot = path.join(process.env.E2E_SHOTS ?? '/tmp', 'ui-fixes-failure.png');
-  await browser.contexts()[0]?.pages()[0]?.screenshot({ path: shot }).catch(() => undefined);
-  console.error(`(screenshot: ${shot})`);
-  throw err;
-} finally {
-  await browser.close();
-  await app.stop();
-}
+  },
+);

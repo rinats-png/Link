@@ -3,20 +3,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, scenario, settle } from './harness.mjs';
 
-const app = await startApp();
-const browser = await chromium.launch();
-const open = (page, p) => page.goto(`${app.baseUrl}/?open=${encodeURIComponent(p)}`);
-try {
+await scenario('security', async ({ app, browser, step }) => {
+  const open = (page, p) => page.goto(`${app.baseUrl}/?open=${encodeURIComponent(p)}`);
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  page.on('pageerror', (err) => console.error('[pageerror]', err));
 
+  step('M6: die App lässt sich nicht einrahmen');
   // ── M6: the app refuses to be framed ──
   const res = await page.goto(app.baseUrl);
   assert.equal(res.headers()['x-frame-options'], 'DENY');
   assert.equal(res.headers()['content-security-policy'], "frame-ancestors 'none'");
 
+  step('K1: javascript:-Links auf einer Canvas laufen nicht');
   // ── K1: a canvas link node with javascript: runs nothing ──
   const evil = "javascript:parent.__pwned=1;top.__pwned=1;fetch('/api/vault/tree').then(()=>top.__pwnedFetch=1)";
   await fs.writeFile(
@@ -33,7 +32,7 @@ try {
   );
   await open(page, 'Angriff.canvas');
   await page.getByText('Diese Adresse wird nicht geladen').first().waitFor();
-  await page.waitForTimeout(1500);
+  await settle(page);
   assert.equal(await page.evaluate(() => window.__pwned ?? null), null, 'javascript: link ran');
   assert.equal(await page.evaluate(() => window.__pwnedFetch ?? null), null, 'javascript: link reached the API');
   // the app's own address is not framed either, only the https link, and only sandboxed
@@ -41,6 +40,7 @@ try {
   const frames = await page.locator('iframe.cn-frame').evaluateAll((els) => els.map((e) => ({ src: e.getAttribute('src'), sandbox: e.getAttribute('sandbox'), ref: e.getAttribute('referrerpolicy') })));
   assert.deepEqual(frames, [{ src: 'https://example.com/', sandbox: 'allow-scripts allow-forms allow-same-origin allow-popups', ref: 'no-referrer' }]);
 
+  step('M1: Karten haben kein Netz, Kartendaten gehen');
   // ── M1: a card cannot reach the network; data get/set still work ──
   await fs.writeFile(
     path.join(app.vault, 'Netz.html'),
@@ -60,6 +60,7 @@ try {
   const stored = await (await fetch(`${app.baseUrl}/api/cards/data?path=Netz.html`)).json();
   assert.deepEqual(stored.data, { https: 'blockiert', local: 'blockiert', img: 'blockiert' });
 
+  step('Beispielkarte lädt und speichert');
   // ── seed card works: loads its data and saves a click ──
   await open(page, 'Beispiel/Gewohnheiten.html');
   const seed = page.frameLocator('iframe[title="Gewohnheiten"]').first();
@@ -70,6 +71,7 @@ try {
     return d.data !== null;
   }, 8000, 'seed card saved its data');
 
+  step('H1: eine Karte bereitet eine Nachricht nur vor');
   // ── H1: tessera.send only prepares the message ──
   const chatFile = path.join(app.vault, 'Assistent.chat');
   const before = JSON.parse(await fs.readFile(chatFile, 'utf8')).messages.length;
@@ -77,11 +79,7 @@ try {
   await open(page, 'Sender.html');
   await page.getByText('Sender hat eine Nachricht vorbereitet').waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'Senden' }).waitFor();
-  await page.waitForTimeout(2000);
+  await settle(page);
   assert.equal(JSON.parse(await fs.readFile(chatFile, 'utf8')).messages.length, before, 'card sent a message without a click');
 
-  console.log('security e2e ok');
-} finally {
-  await browser.close();
-  await app.stop();
-}
+});

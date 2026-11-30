@@ -37,44 +37,38 @@ const history = chatFile({
   ],
 });
 
-const app = await startApp();
-const browser = await chromium.launch();
-try {
-  await fs.mkdir(path.join(app.vault, 'Chats'), { recursive: true });
-  await fs.writeFile(path.join(app.vault, 'Chats', 'Verlauf.chat'), JSON.stringify(history));
-  await fs.writeFile(path.join(app.vault, 'Chats', 'Zweiter.chat'), JSON.stringify(chatFile({ id: 'c2', messages: [] })));
-
+await scenario('chat', { demoSpeed: 4, seed: { 'Chats/Verlauf.chat': history, 'Chats/Zweiter.chat': chatFile({ id: 'c2', messages: [] }) } }, async ({ app, browser, step }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx.addInitScript(() => localStorage.setItem('tessera.debug', '1'));
+  await ctx.addInitScript(() => {
+    try {
+      localStorage.setItem('tessera.debug', '1');
+    } catch {} // sandboxed frames have no storage
+  });
   const page = await ctx.newPage();
-  page.on('pageerror', (err) => console.error('[pageerror]', err));
 
-  // Record chat calls; answer them like a server would.
+  // Isolated on purpose: the answer to a pending request the test made up, /clear (would wipe the history the
+  // later steps use) and the provider list (a greyed-out Codex). Every other route is the real server.
   const calls = [];
   await page.route('**/api/providers', (r) => r.fulfill({ json: PROVIDERS }));
-  await page.route('**/api/skills', (r) => r.fulfill({ json: [{ name: 'release-notes', description: 'Notizen schreiben', instructions: 'Schreibe Release-Notizen.' }] }));
-  await page.route('**/api/chats/**', async (r) => {
-    const req = r.request();
-    if (req.method() === 'GET') return r.fallback(); // GET /api/chats/get is the real read route
-    const body = req.postDataJSON?.() ?? null;
-    calls.push({ method: req.method(), url: new URL(req.url()).pathname, body });
-    if (req.url().includes('/chats/meta')) return r.fulfill({ json: { ...history, ...body, path: undefined } });
-    if (req.url().includes('/chats/clear')) return r.fulfill({ json: { ...history, clearedAt: 2 } });
-    return r.fulfill({ json: { messageId: 'srv1' } });
-  });
+  for (const [pattern, reply] of [
+    ['**/api/chats/answer', () => ({})],
+    ['**/api/chats/clear', () => ({ ...history, clearedAt: 2 })],
+  ]) {
+    await page.route(pattern, async (r) => {
+      calls.push({ url: new URL(r.request().url()).pathname, body: r.request().postDataJSON?.() ?? null });
+      return r.fulfill({ json: reply() });
+    });
+  }
   const lastCall = (u) => [...calls].reverse().find((c) => c.url.endsWith(u));
 
   await page.goto(app.baseUrl);
   const tree = page.getByRole('tree', { name: 'Dateien' });
-  const folder = tree.getByRole('treeitem', { name: /^Chats/ });
-  await folder.waitFor();
-  await folder.click();
-  await tree.getByRole('treeitem', { name: /Verlauf/ }).click();
+  await openTab(page, 'Chats/Verlauf.chat');
 
   const P = 'Chats/Verlauf.chat';
   const play = (events) => page.evaluate(([p, evs]) => evs.forEach((e) => window.__tesseraChats.applyServerEvent({ ...e, path: p })), [P, events]);
 
-  // 1. History: bubble, markdown, code, table, safe link, footer, changes line.
+  step('Verlauf: Blase, Markdown, Code, Tabelle, Link, Fußzeile, Änderungszeile');
   await page.getByText('Wie geht das?').waitFor();
   assert.equal(await page.locator('.md h2').innerText(), 'Ergebnis');
   assert.ok(await page.locator('.md table td').count());
@@ -89,11 +83,13 @@ try {
   assert.match(foot, /0,04 \$/);
   assert.match(foot, /sonnet/);
   assert.match(await page.locator('.changes-main').innerText(), /2 Dateien geändert\s+\+14 −1/);
-  // No diff view registered here: the row unfolds a plain file list.
+  // The row opens the change panel (the diff view is part of the app); Esc closes it.
   await page.locator('.changes-main').click();
-  await page.locator('.changes-list').waitFor();
+  await page.locator('.dv-panel').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.dv-panel').waitFor({ state: 'detached' });
 
-  // 2. Steps fold into one line and unfold.
+  step('Schritte falten sich zu einer Zeile und klappen auf');
   const fold = page.locator('.fold-row');
   assert.match(await fold.innerText(), /2 gelesen · 1 ausgeführt/);
   await fold.click();
@@ -101,7 +97,7 @@ try {
   await page.locator('.step-row', { hasText: 'liest app.ts' }).click();
   await page.getByText('export const app = 1;').waitFor();
 
-  // 3. Simulated live turn: user message, running step with timer, streamed text, finished.
+  step('Gespielter Zug: laufender Schritt mit Zeitgeber, Text strömt, Scroll bleibt stehen');
   const t0 = Date.now();
   await play([
     {
@@ -131,7 +127,7 @@ try {
   await page.locator('.jump').waitFor();
   const before = await scroller.evaluate((el) => el.scrollTop);
   await play([{ type: 'chat.delta', messageId: 'a2', text: '\n\nNoch ein langer Absatz.\n\n- eins\n- zwei\n- drei\n- vier' }]);
-  await page.waitForTimeout(150);
+  await page.locator('.msg-ai[data-mid="a2"] .md li', { hasText: 'vier' }).waitFor(); // the new text is rendered
   assert.equal(await scroller.evaluate((el) => el.scrollTop), before, 'scroll position holds');
   await page.locator('.jump').click();
   await eventually(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 4), 3000, 'back at the bottom');
@@ -140,7 +136,7 @@ try {
   await page.locator('.msg-ai[data-mid="a2"] .foot').waitFor();
   assert.equal(await page.locator('.chat-head .dot').getAttribute('data-status'), 'done');
 
-  // 4. Approval card.
+  step('Freigabe-Karte: Erlauben, Esc verweigert');
   await play([
     {
       type: 'chat.updated',
@@ -163,7 +159,7 @@ try {
   await ask.waitFor({ state: 'detached' });
   assert.equal(lastCall('/chats/answer').body.answer.decision, 'deny');
 
-  // 5. Questions: single choice sends at once, several need "Antworten senden".
+  step('Fragen: eine Auswahl sendet sofort, mehrere brauchen „Antworten senden“');
   const q1 = { question: 'Welcher Zweig?', options: [{ label: 'main' }, { label: 'dev' }] };
   await play([{ type: 'chat.updated', chat: { ...history, pending: [{ id: 'r3', kind: 'question', questions: [q1], at: t0 }], messages: history.messages } }]);
   await ask.getByRole('radio', { name: 'dev' }).click();
@@ -181,23 +177,23 @@ try {
   await ask.waitFor({ state: 'detached' });
   assert.deepEqual(lastCall('/chats/answer').body.answer, { kind: 'question', answers: [['main'], ['Name', 'Pfad']] });
 
-  // 6. Model menu patches the chat; rights submenu; rights chip shows once they differ from the default.
+  step('Modell-Menü: Modell, Rechte, KI landen in der .chat-Datei (echter Server)');
   await page.getByRole('button', { name: 'Modell und Rechte' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Opus' }).click();
-  await eventually(() => lastCall('/chats/meta')?.body?.model === 'opus', 3000, 'PATCH meta model');
+  await eventually(async () => (await app.readJson(P)).model === 'opus', 5000, 'model opus on disk');
   await page.getByRole('button', { name: 'Modell und Rechte' }).click();
   await page.getByRole('menuitem', { name: /^Rechte/ }).click();
   await page.getByRole('menuitemcheckbox', { name: /Alles erlaubt/ }).click();
-  await eventually(() => lastCall('/chats/meta')?.body?.permission === 'full', 3000, 'PATCH meta permission');
+  await eventually(async () => (await app.readJson(P)).permission === 'full', 5000, 'permission full on disk');
   await page.getByRole('button', { name: 'Rechte: Alles erlaubt' }).waitFor();
   await page.getByRole('button', { name: 'Modell und Rechte' }).click();
   await page.getByRole('menuitem', { name: /^KI/ }).click();
   assert.ok(await page.getByRole('menuitemcheckbox', { name: /Codex/ }).isDisabled(), 'unavailable provider is greyed out');
   await page.getByRole('menuitemcheckbox', { name: /^Demo/ }).click();
-  await eventually(() => lastCall('/chats/meta')?.body?.provider === 'demo', 3000, 'PATCH meta provider');
+  await eventually(async () => (await app.readJson(P)).provider === 'demo', 5000, 'provider demo on disk');
   await page.getByText('Gewechselt zu Demo · deine nächste Nachricht nimmt den Verlauf mit').waitFor();
 
-  // 7. Slash menu and sending; Enter sends, Shift+Enter does not.
+  step('Schrägstrich-Menü; Enter sendet, Umschalt+Enter macht eine Zeile; echte Antwort des Demo-Agenten');
   const box = page.getByRole('textbox', { name: 'Nachricht' });
   await box.click();
   await box.fill('/');
@@ -210,6 +206,7 @@ try {
   await box.fill('/cl');
   await page.keyboard.press('Enter');
   await eventually(() => lastCall('/chats/clear'), 3000, 'POST clear');
+  assert.deepEqual(lastCall('/chats/clear').body, { path: P });
   assert.equal(await box.inputValue(), '');
 
   await box.fill('Hallo');
@@ -217,23 +214,42 @@ try {
   await box.pressSequentially('Welt');
   assert.equal(await box.inputValue(), 'Hallo\nWelt');
   await box.press('Enter');
-  await eventually(() => lastCall('/chats/send'), 3000, 'POST send');
-  assert.equal(lastCall('/chats/send').body.text, 'Hallo\nWelt');
+  const hello = await app.waitChat(P, (c) => c.messages.some((m) => m.role === 'user' && m.text === 'Hallo\nWelt') && c.messages.at(-1).status === 'done', 'demo answered "Hallo Welt"');
+  assert.match(hello.messages.at(-1).text, /Demo-Agent/);
   await eventually(async () => (await box.inputValue()) === '', 3000, 'box cleared after send');
+  await page.locator('.msg-ai', { hasText: 'Demo-Agent' }).last().waitFor();
 
-  // 8. Working chat: text turns the stop button into "Einreihen"; queued rows can be removed.
-  await play([{ type: 'chat.updated', chat: { ...history, messages: [...history.messages, { id: 'a4', role: 'assistant', status: 'working', text: 'x', startedAt: Date.now() }], queue: [{ id: 'q1', text: 'danach das', at: t0 }] } }]);
-  await page.getByText('danach das').waitFor();
+  step('Läuft ein Zug: Text macht aus Stopp „Einreihen“; Eingereihtes lässt sich herausnehmen');
+  await box.fill('lang bitte');
+  await box.press('Enter');
+  await app.waitStatus(P, 'working');
   await box.fill('noch etwas');
-  await page.getByRole('button', { name: 'Einreihen' }).waitFor();
-  await page.getByRole('button', { name: 'Aus der Warteschlange nehmen' }).click();
-  assert.deepEqual(lastCall('/chats/queue/remove').body, { path: P, id: 'q1' });
-  await page.getByText('danach das').waitFor({ state: 'detached' });
-  await box.fill('');
-  await page.getByRole('button', { name: 'Stopp' }).waitFor();
-  await play([{ type: 'chat.status', status: 'done', messageId: 'a4' }]);
+  await page.getByRole('button', { name: 'Einreihen' }).click();
+  const queued = page.getByRole('list', { name: 'Eingereiht' });
+  await queued.getByText('noch etwas').waitFor();
+  assert.deepEqual((await app.chat(P)).queue.map((q) => q.text), ['noch etwas']);
+  await queued.getByRole('button', { name: 'Aus der Warteschlange nehmen' }).click();
+  await queued.waitFor({ state: 'detached' });
+  assert.equal(((await app.chat(P)).queue ?? []).length, 0, 'queue is empty on the server');
 
-  // 9. Draft stays per chat across a tab switch.
+  step('Stopp beendet nur den laufenden Zug, die Warteschlange läuft weiter');
+  await box.fill('danach das');
+  await page.getByRole('button', { name: 'Einreihen' }).click();
+  await queued.getByText('danach das').waitFor();
+  await box.fill('');
+  await page.getByRole('button', { name: 'Stopp' }).click();
+  const afterStop = await app.waitChat(
+    P,
+    (c) => {
+      const i = c.messages.findIndex((m) => m.role === 'user' && m.text === 'danach das');
+      return i >= 0 && c.messages.at(-1).role === 'assistant' && c.messages.at(-1).status === 'done' && c.messages.some((m) => m.role === 'assistant' && m.status === 'stopped');
+    },
+    'stopped turn, then the queued message ran',
+  );
+  assert.equal((afterStop.queue ?? []).length, 0);
+  await queued.waitFor({ state: 'detached' });
+
+  step('Der Entwurf bleibt je Chat über einen Tab-Wechsel');
   await box.fill('Entwurf bleibt');
   await tree.getByRole('treeitem', { name: /Zweiter/ }).click();
   await page.getByText(/Woran arbeiten wir/).waitFor();
@@ -241,19 +257,17 @@ try {
   await tree.getByRole('treeitem', { name: /Verlauf/ }).click();
   await eventually(async () => (await page.getByRole('textbox', { name: 'Nachricht' }).inputValue()) === 'Entwurf bleibt', 3000, 'draft restored');
 
-  // 10. Empty chat: start screen suggestion fills the box without sending.
+  step('Leerer Chat: Vorschlag füllt das Feld, ohne zu senden');
   await tree.getByRole('treeitem', { name: /Zweiter/ }).click();
-  const before2 = calls.length;
   await page.getByRole('button', { name: 'Führ mich durch dieses Projekt' }).click();
   await eventually(async () => (await page.getByRole('textbox', { name: 'Nachricht' }).inputValue()).startsWith('Führ mich'), 3000, 'suggestion in box');
-  assert.equal(calls.length, before2, 'nothing sent');
+  assert.equal((await app.readJson('Chats/Zweiter.chat')).messages.length, 0, 'nothing sent');
 
-  // 11. Back in the first chat: ↑ brings the last message, @ tags a vault entry, a skill becomes a chip,
-  // an attachment is uploaded into <chat folder>/Anhänge, /model switches, fill requests land in the box.
+  step('↑ holt die letzte Nachricht, @ verweist, Skill wird Chip, Anhang wird hochgeladen, /model wechselt');
   await tree.getByRole('treeitem', { name: /Verlauf/ }).click();
   await box.fill('');
   await box.press('ArrowUp');
-  assert.equal(await box.inputValue(), 'Wie geht das?', 'last own message comes back');
+  assert.equal(await box.inputValue(), 'danach das', 'last own message comes back');
   await box.fill('Schau in @Zwei');
   const at = page.getByRole('listbox', { name: 'Vault' });
   await at.getByText('Zweiter', { exact: true }).waitFor();
@@ -261,10 +275,10 @@ try {
   assert.equal(await box.inputValue(), 'Schau in @Zweiter ');
   await box.press('End');
   await box.press('Shift+Enter');
-  await box.pressSequentially('/rel');
-  await page.getByRole('listbox', { name: 'Befehle' }).getByText('/release-notes').waitFor();
+  await box.pressSequentially('/erkl');
+  await page.getByRole('listbox', { name: 'Befehle' }).getByText('/erklaeren').waitFor();
   await page.keyboard.press('Enter');
-  await page.locator('.skill-chip', { hasText: '/release-notes' }).waitFor();
+  await page.locator('.skill-chip', { hasText: '/erklaeren' }).waitFor();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Datei anhängen' }).click();
   await (await chooser).setFiles({ name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('Hallo Anhang') });
@@ -272,23 +286,18 @@ try {
   await eventually(async () => (await fs.readdir(path.join(app.vault, 'Chats', 'Anhänge'))).some((f) => f.startsWith('notiz')), 5000, 'attachment uploaded');
   await eventually(async () => !(await page.locator('.composer .tile[data-busy]').count()), 5000, 'upload finished');
   await box.press('Enter');
-  await eventually(() => calls.filter((c) => c.url.endsWith('/chats/send')).length >= 2, 3000, 'second send');
-  const sent = lastCall('/chats/send').body.text;
-  assert.match(sent, /^Schau in @Zweiter/);
-  assert.match(sent, /<skill name="release-notes">\nSchreibe Release-Notizen\.\n<\/skill>/);
+  const second = await app.waitChat(P, (c) => c.messages.some((m) => m.role === 'user' && m.text.startsWith('Schau in @Zweiter')), 'message with reference, skill and attachment');
+  const sent = second.messages.find((m) => m.role === 'user' && m.text.startsWith('Schau in @Zweiter')).text;
+  assert.match(sent, /<skill name="erklaeren">\n[\s\S]+\n<\/skill>/);
   assert.match(sent, /Anhang: Chats\/Anhänge\/notiz[^\n]*\.txt/);
   assert.match(sent, /Bezug: Chat Chats\/Zweiter\.chat/);
 
+  await app.waitStatus(P, 'done');
   await eventually(async () => (await box.inputValue()) === '', 3000, 'box cleared after second send');
-  await box.fill('/model opus');
+  await box.fill('/model gründlich');
   await box.press('Enter');
-  await eventually(() => lastCall('/chats/meta')?.body?.model === 'opus', 3000, 'PATCH meta via /model');
+  await eventually(async () => (await app.readJson(P)).model === 'demo-gruendlich', 5000, 'model switched by /model');
 
   await page.evaluate((p) => window.__tesseraChats.store.getState().fillComposer(p, 'Von außen gefüllt'), P);
   await eventually(async () => (await box.inputValue()).includes('Von außen gefüllt'), 3000, 'fill-composer');
-
-  console.log('chat: ok');
-} finally {
-  await browser.close();
-  await app.stop();
-}
+});

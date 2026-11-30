@@ -6,9 +6,11 @@ Bereich, keine Menüleisten, keine Dialogfluten.
 
 ## Farbe
 
-Verteilung als Orientierung: **~65 % Hauptfarbe** (tiefes Petrol: `--bg`, `--surface`), **~25 % Sekundär**
-(Schiefer-Petrol: `--surface-2`, `--surface-3`, Linien), **~10 % Akzent** (Kupfer `--accent`; Seegrün `--accent-2`
-als stiller zweiter Akzent).
+Verteilung als Orientierung: **~65 % Hauptfarbe** (tiefes Petrol: `--bg` als Grund der Canvas und der
+Arbeitsfläche, `--surface` für eingelassene Flächen wie Suchfeld, Codeblöcke, Segmentwahl), **~25 % Sekundär**
+(Schiefer-Petrol: `--surface-2` als Rahmen der App — Seitenleiste, Tab-Leiste, Dock, Panels — sowie für
+Canvas-Elemente, Felder, Menüs und Dialoge; `--surface-3` für Hover und Gedrücktes; Linien), **~10 % Akzent**
+(Kupfer `--accent`; Seegrün `--accent-2` als stiller zweiter Akzent).
 
 - Nur Tokens aus `web/src/styles/tokens.css`. Nie feste Farbwerte, nie eigene Grautöne.
 - `--accent` (Kupfer) ist knapp: primäre Aktion, aktive Auswahl, „braucht dich“. Höchstens ein Akzent-Knopf je Ansicht.
@@ -16,8 +18,9 @@ als stiller zweiter Akzent).
 - Provider erkennt man an `--tone-claude | --tone-codex | --tone-demo | --tone-other` — nur als kleiner Punkt oder
   feine Linie, nie als Flächenfarbe.
 - Zustände: `--ok`, `--warn`, `--danger`. Rot nur für Zerstörendes und Fehler.
-- Keine Verläufe, kein Glühen, keine farbigen Schatten. Tiefe entsteht durch die Flächenstufen
-  `--bg` → `--surface` → `--surface-2` → `--surface-3` und durch 1-px-Linien (`--line`).
+- Keine Verläufe, kein Glühen, keine farbigen Schatten. Tiefe entsteht durch die Flächenstufen und durch
+  1-px-Linien (`--line`): Der Inhalt liegt tief (`--bg`), der Rahmen der App und alles, was darauf liegt, eine
+  Stufe höher (`--surface-2`); Eingelassenes innerhalb einer Fläche nimmt `--surface`, Hover `--surface-3`.
 - Hell und Dunkel müssen beide stimmen. Prüfe beides.
 
 ## Form und Raum

@@ -10,18 +10,18 @@
 
   /*
    * Farbverteilung (Orientierung, keine starre Regel):
-   *   ~65 %  Hauptfarbe   tiefes Petrol-Tintenschwarz   --bg, --surface
-   *   ~25 %  Sekundär     gedecktes Schiefer-Petrol     --surface-2, --surface-3, Linien
+   *   ~65 %  Hauptfarbe   tiefes Petrol-Tintenschwarz   --bg (Canvas, Arbeitsfläche), --surface (eingelassene Flächen)
+   *   ~25 %  Sekundär     gedecktes Schiefer-Petrol     --surface-2 (Rahmen der App, Elemente), --surface-3, Linien
    *   ~10 %  Akzent       warmes Kupfer                 --accent  (+ Seegrün als zweiter, stiller Akzent)
    */
 
   /* Hauptfarbe */
-  --bg: #0b1415; /* Canvas-Grund */
+  --bg: #0b1415; /* Grund der Canvas und der Arbeitsfläche (Chat, Notiz) */
   --bg-dot: #1c2c2e; /* Punktraster der Canvas */
-  --surface: #111d1f; /* Seitenleiste, Tabs */
+  --surface: #111d1f; /* eingelassen: Suchfeld, Codeblöcke, Segmentwahl, Kacheln, Diff-Fenster */
 
   /* Sekundärfarbe */
-  --surface-2: #192a2d; /* Karten, Eingabefelder */
+  --surface-2: #192a2d; /* Rahmen der App (Seitenleiste, Tab-Leiste, Dock, Panels), Canvas-Elemente, Felder, Menüs, Dialoge */
   --surface-3: #23383b; /* Hover, gedrückt */
   --overlay: rgba(5, 9, 10, 0.66);
 

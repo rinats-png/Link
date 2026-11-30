@@ -170,7 +170,8 @@
 .dv-file-more:focus-visible {
   opacity: 1;
 }
-.dv-files li:hover .dv-file .dv-stat {
+.dv-files li:hover .dv-file .dv-stat,
+.dv-files li:hover .dv-file .dv-mark {
   visibility: hidden;
 }
 .dv-letter {
@@ -226,6 +227,11 @@
 }
 .dv-stat .minus {
   color: var(--dv-danger-ink);
+}
+.dv-mark {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 .dv-ccount {
   display: inline-flex;

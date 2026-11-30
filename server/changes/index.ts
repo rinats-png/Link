@@ -7,7 +7,7 @@ import type { ChatFile, ChatMessage, FileChange, TurnChanges, TurnDiff } from '@
 import type { ServerContext, TurnInfo } from '../context';
 import { HttpError, requireString } from '../errors';
 import { displayName } from '../vault/paths';
-import { Checkpoints, LIMITS, type CheckpointMeta, type SkipReason, type Snapshot, type Store } from './checkpoints';
+import { Checkpoints, LIMITS, secretChanges, type CheckpointMeta, type SkipReason, type Snapshot, type Store } from './checkpoints';
 import { formatReview, parseComments } from './review';
 import { isSecretPath } from '../secrets';
 import { applyWorktree, createWorktree, removeWorktree, worktreeView, WorktreeRegistry } from './worktree';
@@ -210,6 +210,8 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
           else {
             const store = state.store;
             const files = await cp.files(store, state.before.tree, snap.tree, { ignored: state.before.ignored });
+            // Secret files are not in the copy: listed by fingerprint, their content stays hidden.
+            files.push(...secretChanges(state.before.secrets ?? {}, snap.secrets ?? {}).filter((f) => !files.some((x) => x.path === f.path)));
             if (!files.length) return;
             const concurrent = own ? concurrentWith(store.key, own) : [];
             const meta: CheckpointMeta = {
@@ -334,6 +336,8 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     if (!now || 'skip' in now || !paths.size) return inexact([...merged.values()]);
     const list = [...paths];
     const files = await cp.files(store, first.meta.before, now.tree, { paths: list, ignored: first.meta.ignored });
+    // Secret files the turns named (they are not in the copies): listed, content hidden.
+    for (const f of merged.values()) if (isSecretPath(f.path) && !files.some((x) => x.path === f.path)) files.push(f);
     const concurrent = [...new Set(metas.flatMap((x) => x.meta.concurrent ?? []))];
     return {
       files,

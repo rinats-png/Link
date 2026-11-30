@@ -45,6 +45,12 @@ führendes „Verdict:“/„Urteil:“ – genau dieses Wort ist. `FAIL`, `**Pa
 In eine **Notiz** wird angehängt (`**Absender** · 30.11.2026 14:05`, darunter die Antwort). Eine **Karte** bekommt
 in ihren Kartendaten `inbox: [{ from, text, at, runId }]` (die letzten 50) und ein `vault.changed`.
 
+**Karten als Absender.** Hat eine Karte in einem Flow ausgehende Pfeile, geht ihr `tessera.send` entlang dieser Pfeile
+wie die Antwort eines Chats (im laufenden Lauf, sonst in einem neuen) — aber nie von selbst: Die Oberfläche zeigt
+„<Karte> will an den Flow <Name> senden · Senden“, erst der Klick sendet. Ohne solche Pfeile füllt `tessera.send` wie
+bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?path=<karte>` →
+`[{ canvas, groupId, nodeId, flow }]`, `POST /api/flows/emit { canvas, groupId, nodeId, text }` → `{ runId }`.
+
 ## Grenzen
 - **Rückwärtspfeil** (zu einem Chat, der in diesem Lauf vor dem Absender gearbeitet hat): höchstens `tries` Mal je
   Lauf (Standard 3, `0` = ohne Grenze).

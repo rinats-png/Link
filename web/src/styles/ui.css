@@ -76,7 +76,7 @@ button.chip:hover {
   font-size: var(--fs-xs);
 }
 
-/* Statuspunkt: data-status="working|waiting|done|error|stopped|idle" */
+/* Statuspunkt: data-status="working|waiting|done|warn|error|stopped|idle" */
 .dot {
   flex: none;
   width: 7px;
@@ -94,6 +94,9 @@ button.chip:hover {
 }
 .dot[data-status='done'] {
   background: var(--ok);
+}
+.dot[data-status='warn'] {
+  background: var(--warn);
 }
 .dot[data-status='error'] {
   background: var(--danger);

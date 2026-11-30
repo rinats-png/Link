@@ -3,13 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, scenario, settle } from './harness.mjs';
 
-const app = await startApp();
-const browser = await chromium.launch();
 const stamp = Date.now();
-const read = (name) => fs.readFile(path.join(app.vault, name), 'utf8');
-const write = (name, text) => fs.writeFile(path.join(app.vault, name), text);
 
 // A "dev server" on another port for the web view.
 const devServer = http.createServer((_req, res) => {
@@ -19,9 +15,10 @@ const devServer = http.createServer((_req, res) => {
 await new Promise((r) => devServer.listen(0, '127.0.0.1', r));
 const devPort = devServer.address().port;
 
-try {
+await scenario('views', async ({ app, browser, step }) => {
+  const read = (name) => fs.readFile(path.join(app.vault, name), 'utf8');
+  const write = (name, text) => fs.writeFile(path.join(app.vault, name), text);
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  page.on('pageerror', (err) => console.error('[pageerror]', err));
   await page.goto(app.baseUrl);
   const tree = page.getByRole('tree', { name: 'Dateien' });
   const open = async (file) => {
@@ -29,6 +26,7 @@ try {
     await tree.locator(`[data-path="${file}"]`).click();
   };
 
+  step('Notizen: tippen, Listen, Aufgaben, Änderungen von außen');
   // ───────── Notes ─────────
   const note = `Views-Notiz-${stamp}.md`;
   await write(note, '- [ ] eins\n- [ ] zwei\n\n**fett** Text\n');
@@ -59,7 +57,7 @@ try {
 
   // Outside change while not typing shows up in place.
   await page.keyboard.press('Control+End');
-  await page.waitForTimeout(700);
+  await settle(page); // the typed text is saved and the editor counts as clean
   const current = await read(note);
   await write(note, current + '\nvon einem Agenten\n');
   await eventually(async () => (await editor.innerText()).includes('von einem Agenten'), 6000, 'outside change shown');
@@ -70,19 +68,20 @@ try {
   await page.keyboard.type('X');
   await write(note, 'KOMPLETT ANDERS\n');
   await page.locator('.note-banner').getByText('Die Datei wurde von außen geändert').waitFor({ timeout: 5000 });
-  await page.waitForTimeout(900);
+  await settle(page); // longer than the save delay: a wrongly aimed save would have landed by now
   assert.equal(await read(note), 'KOMPLETT ANDERS\n', 'disk keeps the outside text until the user decides');
   await page.getByRole('button', { name: 'Neu laden' }).first().click();
   await eventually(async () => (await editor.innerText()).includes('KOMPLETT ANDERS'), 4000, 'reloaded outside text');
   await page.keyboard.type('Z');
   await write(note, 'ZWEITE VERSION\n');
-  await page.waitForTimeout(100);
-  await page.locator('.note-banner').waitFor({ timeout: 5000 }).catch(() => {});
-  if (await page.locator('.note-banner').count()) {
+  // Either the banner asks (the typing was still unsaved) or the editor already follows the outside text (it was saved first).
+  const asked = await eventually(async () => (await page.locator('.note-banner').count()) > 0 || (await editor.innerText()).includes('ZWEITE VERSION') ? ((await page.locator('.note-banner').count()) > 0 ? 'banner' : 'followed') : null, 6000, 'banner or followed text');
+  if (asked === 'banner') {
     await page.getByRole('button', { name: 'Meine behalten' }).click();
     await eventually(async () => (await read(note)).includes('Z'), 4000, 'keep mine writes the editor text');
   }
 
+  step('Karten: Brücke, Datenspeicher, Sandbox');
   // ───────── Card ─────────
   const card = `Views-Karte-${stamp}.html`;
   const cardHtml = (probe) => `<!doctype html><html><head><title>Test-Karte</title></head><body>
@@ -117,6 +116,7 @@ ${probe}
   await write(card, cardHtml('').replace('id="out">leer', 'id="out">NEU'));
   await frame.locator('#out').getByText(/daten|NEU/).waitFor({ timeout: 8000 });
 
+  step('Karten-Sandbox: was erreicht eine Karte?');
   // Sandbox probe: what can a card reach? The probe card reports through its own saved data.
   const origin = app.baseUrl;
   const probeCard = `Views-Probe-${stamp}.html`;
@@ -164,9 +164,16 @@ async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name,
     webSocketFromCard: probeResult.webSocket,
   };
   console.log('server findings:', JSON.stringify(findings));
+  // Cross-site requests are refused by the server (403) and cards have connect-src 'none': nothing lands, no socket opens.
+  assert.equal(findings.uploadViaSimplePost, false, 'a card cannot upload through a simple cross-site POST');
+  assert.equal(findings.jsonPostNoCorsCreatedNote, false, 'a card cannot create a note through a no-cors POST');
+  assert.equal(findings.webSocketFromCard, 'error', 'a card cannot open the app WebSocket');
+  assert.match(probeResult.postJsonNoCors, /^blocked/, 'no-cors JSON POST is blocked by the card CSP');
+  assert.match(probeResult.uploadSimple, /^blocked/, 'no-cors upload POST is blocked by the card CSP');
   await fs.rm(path.join(app.vault, `hacked-upload-${stamp}.md`), { force: true });
   await fs.rm(path.join(app.vault, 'hacked-json.md'), { force: true });
 
+  step('Bild: einpassen, 100 %, schwenken');
   // ───────── Image ─────────
   const image = `Views-Bild-${stamp}.svg`;
   await write(image, '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#2a4a4d"/><circle cx="800" cy="450" r="200" fill="#e0956a"/></svg>');
@@ -190,6 +197,7 @@ async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name,
   await img.dblclick();
   await eventually(async () => (await page.locator('.image-meta').innerText()).includes('%') === false, 3000, 'double click returns to fit');
 
+  step('Webseite: Adresse, Einbetten');
   // ───────── Web page ─────────
   const web = `Views-Seite-${stamp}.url`;
   await write(web, JSON.stringify({ url: `http://127.0.0.1:${devPort}/` }));
@@ -216,10 +224,5 @@ async function t(name, fn){ try { note(name, await fn()); } catch(e){ note(name,
   await write(web, JSON.stringify({ url: `/vault-raw/${card}` }));
   await page.locator('iframe.web-frame').waitFor({ timeout: 6000 });
 
-  console.log('views: ok');
-} finally {
-  for (const n of await fs.readdir(app.vault)) if (n.includes(String(stamp))) await fs.rm(path.join(app.vault, n), { force: true });
-  await browser.close();
   devServer.close();
-  await app.stop();
-}
+});

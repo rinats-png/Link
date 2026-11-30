@@ -17,17 +17,20 @@ import './chat.css';
 
 /** Nearest linked working folder above the chat file, else the vault folder it sits in. */
 function useWorkdir(path: string): { name: string; full: string } {
-  const index = useVault((s) => s.index);
+  // Selects one string, not the index: a tree refresh for other files does not re-render the chat.
+  const linked = useVault((s) => {
+    for (let dir = dirname(path); ; dir = dirname(dir)) {
+      const p = s.index[dir]?.project;
+      if (p) return p.workdir;
+      if (!dir) return undefined;
+    }
+  });
   const vaultName = useVault((s) => s.info?.name);
   return useMemo(() => {
-    for (let dir = dirname(path); ; dir = dirname(dir)) {
-      const p = index[dir]?.project;
-      if (p) return { name: basename(p.workdir.replace(/[\\/]+$/, '')) || p.workdir, full: p.workdir };
-      if (!dir) break;
-    }
+    if (linked) return { name: basename(linked.replace(/[\\/]+$/, '')) || linked, full: linked };
     const d = dirname(path);
     return { name: d ? basename(d) : (vaultName ?? 'Vault'), full: d || 'Vault-Ordner' };
-  }, [index, path, vaultName]);
+  }, [linked, path, vaultName]);
 }
 
 const SUGGESTIONS = [

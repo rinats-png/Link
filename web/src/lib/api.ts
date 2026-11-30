@@ -25,9 +25,19 @@ import type {
   Skill,
   TurnChanges,
   TurnDiff,
+  UndoResult,
   UsageReport,
   WorktreeApplyResult,
 } from '@shared/types';
+
+/** A flow in which a card has outgoing arrows (where its "Senden" goes). */
+export interface CardRoute {
+  canvas: string;
+  groupId: string;
+  nodeId: string;
+  /** Name of the flow frame. */
+  flow: string;
+}
 
 /** Typed client for every REST route in shared/types.ts. Errors throw ApiError. */
 
@@ -145,8 +155,8 @@ export const api = {
     branch: (path: string, messageId: string) => request<{ path: string }>('POST', '/api/chats/branch', { path, messageId }),
     removeQueued: (path: string, id: string) => request<object>('POST', '/api/chats/queue/remove', { path, id }),
     changes: (path: string, messageId?: string) => request<TurnDiff>('GET', '/api/chats/changes' + q(messageId ? { path, messageId } : { path })),
-    undo: (path: string, messageId: string, file?: string) => request<TurnChanges>('POST', '/api/chats/undo', { path, messageId, file }),
-    redo: (path: string, messageId: string) => request<TurnChanges>('POST', '/api/chats/redo', { path, messageId }),
+    undo: (path: string, messageId: string, file?: string) => request<UndoResult>('POST', '/api/chats/undo', { path, messageId, file }),
+    redo: (path: string, messageId: string) => request<UndoResult>('POST', '/api/chats/redo', { path, messageId }),
     review: (path: string, messageId: string, comments: ReviewComment[], note?: string) =>
       request<{ messageId: string }>('POST', '/api/chats/review', { path, messageId, comments, note }),
     worktree: (path: string, action: 'create' | 'apply' | 'remove') =>
@@ -166,6 +176,9 @@ export const api = {
     waiting: (canvas: string, groupId: string) => request<FlowWaitingItem[]>('GET', '/api/flows/waiting' + q({ canvas, groupId })),
     decide: (canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback', text?: string) =>
       request<object>('POST', '/api/flows/decide', { canvas, groupId, itemId, decision, text }),
+    // TODO Vertrag: GET /api/flows/card-routes?path= and POST /api/flows/emit { canvas, groupId, nodeId, text } → { runId }.
+    cardRoutes: (path: string) => request<CardRoute[]>('GET', '/api/flows/card-routes' + q({ path })),
+    emit: (canvas: string, groupId: string, nodeId: string, text: string) => request<{ runId: string }>('POST', '/api/flows/emit', { canvas, groupId, nodeId, text }),
   },
   schedules: {
     list: () => request<Schedule[]>('GET', '/api/schedules'),

@@ -34,7 +34,7 @@ Regeln:
 - Die Karte läuft in einer Sandbox (eigener Origin, kein Zugriff auf die App oder Dateien). Reden kann sie nur über postMessage mit window.parent:
   Karte → App:  { type: 'tessera.data.get', requestId }          liest den eigenen Datenspeicher
                 { type: 'tessera.data.set', requestId, data }    speichert (beliebiges JSON)
-                { type: 'tessera.send', requestId?, text }       legt Text ins Eingabefeld des Assistenten; gesendet wird erst, wenn der Nutzer auf „Senden“ klickt
+                { type: 'tessera.send', requestId?, text }       legt Text ins Eingabefeld des Assistenten (hat die Karte in einem Flow ausgehende Pfeile: geht entlang dieser Pfeile); gesendet wird erst, wenn der Nutzer auf „Senden“ klickt
                 { type: 'tessera.fill', requestId?, text }       legt Text nur ins Eingabefeld
   App → Karte:  { type: 'tessera.data.result', requestId, ok, data?, error? }
                 { type: 'tessera.theme', theme: 'dark' | 'light', accent }

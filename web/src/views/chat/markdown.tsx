@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useMemo, type MouseEvent } from 'react';
+import { memo, useDeferredValue, useMemo, useSyncExternalStore, type MouseEvent } from 'react';
 import { Marked, type Token, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/core';
@@ -39,6 +39,8 @@ md.use({
       return `<div class="md-code"><div class="md-code-bar"><span>${esc(l)}</span><button type="button" class="md-copy">Kopieren</button></div><pre><code class="hljs">${html}</code></pre></div>`;
     },
     image({ href, title, text }: Tokens.Image) {
+      const url = safeHttpUrl(href ?? '');
+      if (url && allowedImages.has(url)) return `<img src="${esc(url)}" alt="${esc(text ?? '')}"${title ? ` title="${esc(title)}"` : ''}>`;
       return imageHtml(href ?? '', title, text ?? '');
     },
   },
@@ -55,7 +57,8 @@ purify.addHook('afterSanitizeAttributes', (node) => {
   // Raw <img> in the text: an outside image does not load by itself (see imageHtml).
   if (node.tagName === 'IMG') {
     const src = node.getAttribute('src') ?? '';
-    if (!autoLoadImage(src)) {
+    const allowed = safeHttpUrl(src);
+    if (!autoLoadImage(src) && !(allowed && allowedImages.has(allowed))) {
       node.removeAttribute('src');
       node.removeAttribute('srcset');
       const url = safeHttpUrl(src);
@@ -87,24 +90,30 @@ const Block = memo(function Block({ html }: { html: string }) {
   return <div className="md-block" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-/** Loads an outside image the user clicked ("Bild von … laden"). */
-function loadImage(el: HTMLElement): void {
-  const url = safeHttpUrl(el.dataset.src);
-  if (!url) return;
-  const img = el instanceof HTMLImageElement ? el : document.createElement('img');
-  img.referrerPolicy = 'no-referrer';
-  img.alt = el.dataset.alt ?? img.alt;
-  img.removeAttribute('class');
-  img.removeAttribute('data-src');
-  img.src = url;
-  if (img !== el) el.replaceWith(img);
+/**
+ * Outside images the user chose to load ("Bild von … laden"), for this page session. The rendered HTML depends on
+ * this set, so a change empties the block cache and re-renders every message: the image stays when the message
+ * is rendered again (scrolling, another tab, the next delta), not only in the clicked DOM node.
+ */
+const allowedImages = new Set<string>();
+let imageVersion = 0;
+const imageListeners = new Set<() => void>();
+const subscribeImages = (fn: () => void) => (imageListeners.add(fn), () => void imageListeners.delete(fn));
+
+export function allowImage(raw: string | undefined): void {
+  const url = safeHttpUrl(raw);
+  if (!url || allowedImages.has(url)) return;
+  allowedImages.add(url);
+  clearBlockCache();
+  imageVersion++;
+  imageListeners.forEach((fn) => fn());
 }
 
 function onClick(e: MouseEvent<HTMLDivElement>) {
   const pending = (e.target as HTMLElement).closest<HTMLElement>('.md-img-load, .md-img-blocked');
   if (pending) {
     e.preventDefault();
-    loadImage(pending);
+    allowImage(pending.dataset.src);
     return;
   }
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.md-copy');
@@ -118,7 +127,9 @@ function onClick(e: MouseEvent<HTMLDivElement>) {
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const deferred = useDeferredValue(text);
-  const blocks = useMemo(() => renderBlocks(deferred), [deferred]);
+  const images = useSyncExternalStore(subscribeImages, () => imageVersion);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `images` invalidates the rendering (see allowImage)
+  const blocks = useMemo(() => renderBlocks(deferred), [deferred, images]);
   return (
     <div className="md" onClick={onClick}>
       {blocks.map((html, i) => (

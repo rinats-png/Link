@@ -3,6 +3,7 @@ import { request } from '../actions';
 import { toast } from '../../ui/overlays';
 import { useVault } from '../../store/vault';
 import { displayName } from '../../lib/paths';
+import { api } from '../../lib/api';
 
 /** Token values handed to cards (CSS variable → field name in `tessera.theme.tokens`). */
 const TOKEN_VARS = {
@@ -50,9 +51,22 @@ export async function findAssistantChat(): Promise<string | null> {
 /**
  * Single place where text from a card reaches an agent. A card never sends by itself: `tessera.send` and
  * `tessera.fill` only put the text into the assistant's composer, and a toast offers "Senden" — that click is the
- * user's. Routing along a card's flow arrows (not built yet) must hook in behind the same click.
+ * user's. A card with outgoing arrows in a flow (`flow: true`, i.e. `tessera.send`) sends along them instead,
+ * behind the same click.
  */
-export async function deliverFromCard(cardPath: string, text: string): Promise<boolean> {
+export async function deliverFromCard(cardPath: string, text: string, flow = false): Promise<boolean> {
+  const routes = flow ? await api.flows.cardRoutes(cardPath).catch(() => []) : [];
+  if (routes.length) {
+    const target = routes.length === 1 ? `den Flow ${routes[0]!.flow || ''}`.trimEnd() : `${routes.length} Flows`;
+    toast(`${displayName(cardPath)} will an ${target} senden`, {
+      action: {
+        label: 'Senden',
+        onSelect: () =>
+          void Promise.all(routes.map((r) => api.flows.emit(r.canvas, r.groupId, r.nodeId, text))).catch((err: Error) => toast(`Nicht gesendet: ${err.message}`)),
+      },
+    });
+    return true;
+  }
   const chat = await findAssistantChat();
   if (!chat) {
     toast('Kein Assistent-Chat gefunden');

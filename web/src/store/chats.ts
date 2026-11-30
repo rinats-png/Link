@@ -10,8 +10,10 @@ import type {
   RunStatus,
   ServerEvent,
   TurnChanges,
+  UndoResult,
 } from '@shared/types';
-import { api, type ChatMetaPatch, type ChatVia, type SendResult } from '../lib/api';
+import { api, ApiError, type ChatMetaPatch, type ChatVia, type SendResult } from '../lib/api';
+import { saneChat } from '../views/chat/sane';
 import { subscribe } from '../lib/ws';
 import { remapPath } from '../lib/paths';
 import { onVaultEvent } from './vault';
@@ -52,8 +54,9 @@ interface ChatsState {
   branch(path: string, messageId: string): Promise<string>;
   removeQueued(path: string, id: string): Promise<void>;
   broadcast(paths: string[], text: string): Promise<{ sent: string[]; queued: string[] }>;
-  undo(path: string, messageId: string, file?: string): Promise<void>;
-  redo(path: string, messageId: string): Promise<void>;
+  /** Resolves to the server's answer (`kept`: files changed since the turn, left as they are). */
+  undo(path: string, messageId: string, file?: string): Promise<UndoResult>;
+  redo(path: string, messageId: string): Promise<UndoResult>;
   fillComposer(path: string, text: string, send?: boolean): void;
   takeFill(path: string): FillRequest | undefined;
   loadProviders(force?: boolean): Promise<void>;
@@ -64,19 +67,33 @@ const EMPTY: ChatLive = { chat: null, status: 'idle', loading: false };
 
 /** Status shown for a chat: open requests win, then the last assistant message, else what the live events said. */
 function deriveStatus(chat: ChatFile, live: RunStatus): RunStatus {
-  if (chat.pending?.length) return 'waiting';
-  const last = chat.messages.at(-1);
+  if (Array.isArray(chat.pending) && chat.pending.length) return 'waiting';
+  const last = Array.isArray(chat.messages) ? chat.messages.at(-1) : undefined;
   if (last?.role === 'assistant' && last.status) return last.status === 'waiting' ? 'working' : last.status;
   return live === 'working' ? 'working' : 'idle';
 }
 
 let nonce = 0;
 
+/**
+ * Per path: `live` counts every live event (updated, delta, step, status), `full` only `chat.updated`, `load`
+ * the load calls. A load answer that is older than events which arrived meanwhile is dropped or fetched again.
+ */
+const seq = { live: new Map<string, number>(), full: new Map<string, number>(), load: new Map<string, number>() };
+const bump = (m: Map<string, number>, path: string) => {
+  const n = (m.get(path) ?? 0) + 1;
+  m.set(path, n);
+  return n;
+};
+const LOAD_TRIES = 3;
+
 export const useChats = create<ChatsState>()((set, get) => {
   const patch = (path: string, fn: (c: ChatLive) => ChatLive) =>
     set((s) => ({ byPath: { ...s.byPath, [path]: fn(s.byPath[path] ?? EMPTY) } }));
-  const setChat = (path: string, chat: ChatFile) =>
+  const setChat = (path: string, raw: ChatFile) => {
+    const chat = saneChat(raw);
     patch(path, (c) => ({ ...c, chat, status: deriveStatus(chat, c.status) }));
+  };
 
   return {
     byPath: {},
@@ -89,12 +106,23 @@ export const useChats = create<ChatsState>()((set, get) => {
     async load(path, force = false) {
       const cur = get().byPath[path];
       if (cur && (cur.chat || cur.loading) && !force) return;
+      const mine = bump(seq.load, path);
       patch(path, (c) => ({ ...c, loading: true }));
       try {
-        const chat = await fetchChat(path);
-        patch(path, (c) => ({ ...c, chat, status: deriveStatus(chat, c.status), loading: false, error: undefined }));
+        for (let attempt = 1; ; attempt++) {
+          const live = seq.live.get(path) ?? 0;
+          const full = seq.full.get(path) ?? 0;
+          const chat = await fetchChat(path);
+          if (seq.load.get(path) !== mine) return; // a newer load owns the result
+          // A complete state arrived while we waited: it is newer than this answer.
+          if ((seq.full.get(path) ?? 0) !== full && get().byPath[path]?.chat) return patch(path, (c) => ({ ...c, loading: false }));
+          // Deltas or steps arrived: this answer may lack them (or they were dropped while nothing was loaded).
+          if ((seq.live.get(path) ?? 0) !== live && attempt < LOAD_TRIES) continue;
+          patch(path, (c) => ({ ...c, chat, status: deriveStatus(chat, c.status), loading: false, error: undefined }));
+          return;
+        }
       } catch (err) {
-        patch(path, (c) => ({ ...c, loading: false, error: (err as Error).message }));
+        if (seq.load.get(path) === mine) patch(path, (c) => ({ ...c, loading: false, error: (err as Error).message }));
       }
     },
 
@@ -151,10 +179,14 @@ export const useChats = create<ChatsState>()((set, get) => {
     broadcast: (paths, text) => api.chats.broadcast(paths, text),
 
     async undo(path, messageId, file) {
-      setChanges(path, messageId, await api.chats.undo(path, messageId, file));
+      const res = await api.chats.undo(path, messageId, file);
+      setChanges(path, messageId, res);
+      return res;
     },
     async redo(path, messageId) {
-      setChanges(path, messageId, await api.chats.redo(path, messageId));
+      const res = await api.chats.redo(path, messageId);
+      setChanges(path, messageId, res);
+      return res;
     },
 
     fillComposer(path, text, send) {
@@ -183,21 +215,21 @@ export const useChats = create<ChatsState>()((set, get) => {
  * (GET /api/chats/get; falls back to the file for servers without that route).
  */
 export async function fetchChat(path: string): Promise<ChatFile> {
-  const res = await fetch(`/api/chats/get?path=${encodeURIComponent(path)}`);
-  if (res.ok) return (await res.json()) as ChatFile;
-  if (res.status !== 404) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error || `HTTP ${res.status}`);
+  try {
+    return saneChat(await api.chats.get(path));
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 404) throw err;
   }
   const { content } = await api.vault.read(path);
-  return JSON.parse(content) as ChatFile;
+  return saneChat(JSON.parse(content) as ChatFile);
 }
 
-function setChanges(path: string, messageId: string, changes: TurnChanges) {
+function setChanges(path: string, messageId: string, result: UndoResult) {
+  const { kept: _kept, undoneFiles: _undone, ...changes } = result;
   useChats.setState((s) => {
     const c = s.byPath[path];
     if (!c?.chat) return s;
-    const messages = c.chat.messages.map((m) => (m.id === messageId ? { ...m, changes } : m));
+    const messages = c.chat.messages.map((m) => (m.id === messageId ? { ...m, changes: changes as TurnChanges } : m));
     return { byPath: { ...s.byPath, [path]: { ...c, chat: { ...c.chat, messages } } } };
   });
 }
@@ -236,10 +268,17 @@ export function applyServerEvent(event: ServerEvent): void {
   const set = (path: string, fn: (c: ChatLive) => ChatLive) =>
     useChats.setState((s) => ({ byPath: { ...s.byPath, [path]: fn(s.byPath[path] ?? EMPTY) } }));
 
+  if (event.type === 'chat.updated' || event.type === 'chat.delta' || event.type === 'chat.step' || event.type === 'chat.step.update' || event.type === 'chat.status') {
+    bump(seq.live, event.path);
+    if (event.type === 'chat.updated') bump(seq.full, event.path);
+  }
+
   switch (event.type) {
-    case 'chat.updated':
-      set(event.path, (c) => ({ ...c, chat: event.chat, status: deriveStatus(event.chat, c.status), loading: false, error: undefined }));
+    case 'chat.updated': {
+      const chat = saneChat(event.chat);
+      set(event.path, (c) => ({ ...c, chat, status: deriveStatus(chat, c.status), loading: false, error: undefined }));
       break;
+    }
     case 'chat.delta':
       if (!st.byPath[event.path]?.chat) return;
       set(event.path, (c) => ({

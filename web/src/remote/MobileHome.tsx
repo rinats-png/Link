@@ -1,3 +1,4 @@
+import { HealthLine } from '../app/HealthLine';
 import { useMemo, useState } from 'react';
 import { ChevronRight, Plus, Search, Settings } from 'lucide-react';
 import type { ActivityItem, VaultEntry } from '@shared/types';
@@ -90,6 +91,7 @@ export function MobileHome() {
       </header>
 
       <div className="m-scroll">
+        <HealthLine className="m-health" />
         {waiting.length > 0 && (
           <section className="m-section is-needs" aria-label="Braucht dich">
             <h2 className="section-title">

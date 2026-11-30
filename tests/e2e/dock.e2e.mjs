@@ -1,57 +1,23 @@
-// Dock: Dateibaum mit Git-Status, Betrachter/Editor (Speichern, Änderungen von außen), Terminal (Sitzung überlebt Neuladen).
-// Das Dock hängt (noch) nicht in der App: getestet wird die Testseite web/dock-test.html.
-//   - ohne E2E_BASE_URL: startet Server und einen eigenen Vite-Dev-Server für die Testseite
-//   - mit E2E_BASE_URL (Vite-URL einer laufenden Instanz, deren /api durchgereicht wird): nutzt diese
-// Bilder: E2E_SHOTS=<Ordner> legt dock-*.png (1440×900) dort ab.
+// Dock in the real app: file tree with git status, viewer/editor (saving, changes from outside), terminal (session survives reload).
+// Opened like a user does: the dock button in the tab bar, Ctrl+J, and a project-file hit of the full-text search.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { ROOT, chromium, eventually, startApp } from './harness.mjs';
-
-const freePort = () =>
-  new Promise((resolve) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-
-let vite = null;
-let webUrl = process.env.E2E_BASE_URL;
-if (!webUrl) process.env.E2E_SKIP_BUILD = '1';
-const app = await startApp();
-if (!webUrl) {
-  const port = await freePort();
-  vite = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), '--config', 'vite.config.ts', '--logLevel', 'warn', '--bypass-lock'], {
-    cwd: ROOT,
-    env: { ...process.env, PORT: new URL(app.baseUrl).port, VITE_PORT: String(port) },
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
-  webUrl = `http://127.0.0.1:${port}`;
-  await eventually(async () => (await fetch(webUrl + '/dock-test.html')).ok, 30000, 'vite');
-}
-const api = async (method, url, body) => {
-  const res = await fetch(app.baseUrl + url, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
-  return { status: res.status, json: await res.json().catch(() => null) };
-};
-const shot = async (page, name) => process.env.E2E_SHOTS && (await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `dock-${name}.png`) }));
+import { eventually, scenario, shot, tempDir } from './harness.mjs';
 
 /** Visible text of the active terminal (rows are separate divs, so use innerText). */
 const termText = (page) => page.evaluate(() => document.querySelector('.dock-term:not([hidden]) .xterm-rows')?.innerText ?? '');
 const waitTerm = (page, re, ms = 8000) => eventually(async () => re.test(await termText(page)), ms, `terminal ${re}`);
 const repoRe = (repo, tail = '') => new RegExp(repo.replace(/[/\\.]/g, (c) => '\\' + c) + tail, 'm');
 
-const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-dock-'));
+const tmp = await tempDir('tessera-dock-');
 const repo = path.join(tmp, 'dock-demo');
 const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: repo, stdio: 'pipe' });
-const browser = await chromium.launch();
-let page;
 
-try {
+await scenario('dock', async ({ app, browser, step }) => {
+  const api = app.api;
+  let page;
   // A small repository with every git state the tree shows.
   await fs.mkdir(path.join(repo, 'src', 'components'), { recursive: true });
   await fs.mkdir(path.join(repo, 'docs'), { recursive: true });
@@ -74,20 +40,23 @@ try {
   await fs.writeFile(path.join(repo, 'docs/new.md'), 'neu\n');
   await fs.rm(path.join(repo, 'docs/style.css'));
 
-  await api('POST', '/api/vault/create', { folder: '', kind: 'folder', name: 'Demo' });
+  await app.folder('Demo');
   assert.equal((await api('PUT', '/api/projects', { folder: 'Demo', workdir: repo })).status, 200);
-  await api('POST', '/api/vault/create', { folder: 'Demo', kind: 'note', name: 'Notiz' });
+  await app.apiOk('POST', '/api/vault/create', { folder: 'Demo', kind: 'note', name: 'Notiz' });
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
   page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${webUrl}/dock-test.html?tab=Demo/Notiz.md`);
+  // `?open=` shows just this note in an isolated window; the project is the note's folder.
+  await page.goto(`${app.baseUrl}/?open=${encodeURIComponent('Demo/Notiz.md')}`);
+  await page.getByRole('tab', { name: /Notiz/ }).waitFor();
 
-  // ── Dock opens with Ctrl+J, shows the tree with git letters ──
+  step('Dock opens with the tab bar button, shows the tree with git letters');
+  // ── Dock opens with the tab bar button, shows the tree with git letters ──
   assert.equal(await page.locator('.dock').isVisible(), false, 'dock starts closed');
-  await page.keyboard.press('Control+j');
+  await page.getByRole('button', { name: 'Dock: Dateien, Terminal, Betrachter' }).click();
   await page.locator('.dock').waitFor({ state: 'visible' });
   await page.locator('.dock-title', { hasText: 'Demo' }).waitFor();
   await page.locator('.dock-row', { hasText: 'README.md' }).waitFor();
@@ -116,13 +85,14 @@ try {
   });
   assert.deepEqual(JSON.parse(payload.json), { folder: 'Demo', path: 'README.md' });
   assert.equal(payload.plain, path.join(repo, 'README.md'));
-  await shot(page, 'files');
+  await shot(page, 'dock-files');
 
+  step('Viewer: open, edit, autosave');
   // ── Viewer: open, edit, autosave ──
   await page.locator('.dock-row', { hasText: 'README.md' }).click();
-  await page.locator('.cm-content').waitFor();
-  assert.match(await page.locator('.cm-content').innerText(), /Ein kleines Repo/);
-  await page.locator('.cm-content').click();
+  await page.locator('.dock .cm-content').waitFor();
+  assert.match(await page.locator('.dock .cm-content').innerText(), /Ein kleines Repo/);
+  await page.locator('.dock .cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('Zeile aus dem Test\n');
   await eventually(async () => (await fs.readFile(path.join(repo, 'README.md'), 'utf8')).includes('Zeile aus dem Test'), 6000, 'autosave');
@@ -132,51 +102,61 @@ try {
   await page.keyboard.press('Control+s');
   await eventually(async () => (await fs.readFile(path.join(repo, 'README.md'), 'utf8')).includes('sofort'), 1500, 'Ctrl+S');
 
+  step('a change from outside shows up in place');
   // ── a change from outside shows up in place ──
   await fs.writeFile(path.join(repo, 'README.md'), '# Von außen geändert\n');
-  await eventually(async () => (await page.locator('.cm-content').innerText()).includes('Von außen geändert'), 9000, 'external change');
+  await eventually(async () => (await page.locator('.dock .cm-content').innerText()).includes('Von außen geändert'), 9000, 'external change');
   assert.equal(await page.locator('.dock-changed').count(), 0);
 
+  step('unsaved text + outside change → bar');
   // ── unsaved text + outside change → bar ──
   await page.route('**/api/project/file', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
-  await page.locator('.cm-content').click();
+  await page.locator('.dock .cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('meins');
   await page.locator('.dock-save', { hasText: /Fehler|Ungespeichert/ }).waitFor({ timeout: 5000 });
   await fs.writeFile(path.join(repo, 'README.md'), '# Schon wieder\n');
   await page.locator('.dock-changed', { hasText: 'Die Datei wurde geändert' }).waitFor({ timeout: 9000 });
-  await shot(page, 'viewer-changed');
+  await shot(page, 'dock-viewer-changed');
   await page.unroute('**/api/project/file');
   await page.locator('.dock-changed button', { hasText: 'Neu laden' }).click();
-  await eventually(async () => (await page.locator('.cm-content').innerText()).includes('Schon wieder'), 3000, 'reload');
-  assert.ok(!(await page.locator('.cm-content').innerText()).includes('meins'));
+  await eventually(async () => (await page.locator('.dock .cm-content').innerText()).includes('Schon wieder'), 3000, 'reload');
+  assert.ok(!(await page.locator('.dock .cm-content').innerText()).includes('meins'));
 
-  // ── open at a line (request from other modules, here via the store) ──
-  assert.equal(await page.evaluate(() => window.__request('open-project-file', { folder: 'Demo/Unterordner', path: 'src/index.ts', line: 5 })), true);
-  await page.locator('.cm-content', { hasText: 'console.log' }).waitFor();
-  await page.locator('.cm-flash').waitFor({ timeout: 3000 });
-  assert.match(await page.locator('.cm-flash').innerText(), /console\.log/);
+  step('open at a line: a project-file hit of the full-text search opens the viewer there');
+  // ── open at a line: a project-file hit of the full-text search opens the viewer there ──
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Befehlspalette' });
+  await palette.getByRole('combobox', { name: 'Suchen' }).fill('console.log');
+  await page.keyboard.press('Shift+Enter');
+  await palette.getByRole('option').filter({ hasText: 'index.ts' }).first().click();
+  await palette.waitFor({ state: 'detached' });
+  await page.locator('.dock .cm-content', { hasText: 'console.log' }).waitFor();
+  await page.locator('.dock .cm-flash').waitFor({ timeout: 3000 });
+  assert.match(await page.locator('.dock .cm-flash').innerText(), /console\.log/);
   assert.equal(await page.locator('.dock-filetab').count(), 2, 'second file tab');
   await page.locator('.dock-filetab[data-active] .icon-btn').click();
-  await page.locator('.cm-content', { hasText: 'Schon wieder' }).waitFor();
+  await page.locator('.dock .cm-content', { hasText: 'Schon wieder' }).waitFor();
   // search in file
-  await page.locator('.cm-content').click();
+  await page.locator('.dock .cm-content').click();
   await page.keyboard.press('Control+f');
-  await page.locator('.cm-search input[name=search]').waitFor();
+  await page.locator('.dock .cm-search input[name=search]').waitFor();
   await page.keyboard.press('Escape');
 
   // code file with syntax colours
   await page.locator('.dock-tab[title="Dateien"]').click();
   await page.locator('.dock-row', { hasText: /^src/ }).click();
   await page.locator('.dock-row', { hasText: 'index.ts' }).click();
-  await page.locator('.cm-content', { hasText: 'greet' }).waitFor();
-  await page.locator('.cm-gutters').waitFor();
-  assert.ok((await page.locator('.cm-lineNumbers .cm-gutterElement').count()) >= 9, 'line numbers');
-  await shot(page, 'viewer');
+  await page.locator('.dock .cm-content', { hasText: 'greet' }).waitFor();
+  await page.locator('.dock .cm-gutters').waitFor();
+  assert.ok((await page.locator('.dock .cm-lineNumbers .cm-gutterElement').count()) >= 9, 'line numbers');
+  await shot(page, 'dock-viewer');
 
+  step('binary / image / secret');
   // ── binary / image / secret ──
   assert.equal((await fetch(`${app.baseUrl}/api/project/file?folder=Demo&path=.env`)).status, 403);
 
+  step('Terminal');
   // ── Terminal ──
   await page.locator('.dock-tab[title="Terminal"]').click();
   await page.locator('.xterm').waitFor();
@@ -188,7 +168,7 @@ try {
   await page.keyboard.type('cd src && pwd');
   await page.keyboard.press('Enter');
   await waitTerm(page, repoRe(repo, '/src$'));
-  await shot(page, 'terminal');
+  await shot(page, 'dock-terminal');
 
   // second terminal and switching keeps both
   await page.locator('.dock-termtabs button[title="Neues Terminal"]').click();
@@ -206,6 +186,7 @@ try {
   await page.keyboard.press('Control+j');
   await waitTerm(page, /^tessera-ok$/m);
 
+  step('reload: sessions survive');
   // ── reload: sessions survive ──
   await page.reload();
   await page.locator('.dock').waitFor({ state: 'visible' });
@@ -224,26 +205,20 @@ try {
   await waitTerm(page, /dock-demo[#$] /);
   assert.ok(!/Beendet/.test(await termText(page)), 'fresh shell after restart');
 
+  step('light theme');
   // ── light theme ──
-  await page.goto(`${webUrl}/dock-test.html?tab=Demo/Notiz.md&theme=light`);
+  await app.apiOk('PUT', '/api/settings', { theme: 'light' });
+  await page.reload();
+  await page.locator('html[data-theme="light"]').waitFor();
   await page.locator('.dock-tab[title="Dateien"]').click();
   await page.locator('.dock-row', { hasText: 'README.md' }).waitFor();
   await page.locator('.dock-row', { hasText: /^src/ }).click();
   await page.locator('.dock-row', { hasText: 'greet.ts' }).click();
-  await page.locator('.cm-content', { hasText: 'farewell' }).waitFor();
-  await shot(page, 'light');
+  await page.locator('.dock .cm-content', { hasText: 'farewell' }).waitFor();
+  await shot(page, 'dock-light');
   await page.locator('.dock-tab[title="Terminal"]').click();
   await waitTerm(page, /dock-demo[#$] /);
-  await shot(page, 'terminal-light');
+  await shot(page, 'dock-terminal-light');
 
   assert.deepEqual(errors, [], 'no page errors: ' + errors.join(' | '));
-  console.log('dock e2e passed');
-} catch (err) {
-  if (page && process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, 'dock-FAIL.png') }).catch(() => undefined);
-  throw err;
-} finally {
-  await browser.close();
-  vite?.kill('SIGTERM');
-  await app.stop();
-  await fs.rm(tmp, { recursive: true, force: true });
-}
+});

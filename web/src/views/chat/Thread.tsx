@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { ChatFile, ChatMessage, ChatStep, RunStatus, StepKind } from '@shared/types';
+import type { ChatFile, ChatMessage, ChatStep, RunStatus, StepKind, UndoResult } from '@shared/types';
 import { api } from '../../lib/api';
 import { displayName } from '../../lib/paths';
 import { toast } from '../../ui/overlays';
@@ -235,10 +235,12 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
   if (!ch || ch.files.length === 0) return null;
   const add = ch.files.reduce((n, f) => n + f.added, 0);
   const rem = ch.files.reduce((n, f) => n + f.removed, 0);
-  const act = async (fn: () => Promise<void>, what: string) => {
+  const [why, setWhy] = useState(false);
+  const act = async (fn: () => Promise<UndoResult>, what: string) => {
     setBusy(true);
     try {
-      await fn();
+      const res = await fn();
+      if (res.kept?.length) toast(`${what === 'Rückgängig' ? 'Zug rückgängig gemacht' : 'Wiederhergestellt'}. Unberührt, weil seitdem geändert: ${res.kept.join(', ')}`, { ms: 9000 });
     } catch (err) {
       toast(`${what} geht gerade nicht: ${(err as Error).message}`);
     } finally {
@@ -268,12 +270,18 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
               <Redo2 size={13} strokeWidth={1.75} /> Wiederherstellen
             </button>
           </>
+        ) : !ch.checkpoint ? (
+          // No shadow copy: nothing to undo. Say so quietly, the reason one click away.
+          <button className="changes-note changes-noundo" aria-expanded={why} title={ch.skipped} onClick={() => setWhy((v) => !v)}>
+            ohne Rückgängig
+          </button>
         ) : (
           <button className="btn ghost sm" disabled={busy} onClick={() => void act(() => useChats.getState().undo(path, m.id), 'Rückgängig')}>
             <Undo2 size={13} strokeWidth={1.75} /> Rückgängig
           </button>
         )}
       </div>
+      {why && !ch.checkpoint ? <div className="changes-why">{ch.skipped ?? 'Für diesen Zug gibt es keine Schattenkopie.'}</div> : null}
       {open && (
         <ul className="changes-list">
           {ch.files.map((f) => (

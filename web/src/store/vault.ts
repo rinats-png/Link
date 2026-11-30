@@ -79,6 +79,36 @@ function markEcho(from: string, to: string) {
 
 const saveTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; content: string }>();
 const inflight = new Map<string, Promise<CachedFile>>();
+/** Per path: bumped by every read and every save, so an answer to an older read never lands over newer text. */
+const readSeq = new Map<string, number>();
+const bumpRead = (path: string) => {
+  const n = (readSeq.get(path) ?? 0) + 1;
+  readSeq.set(path, n);
+  return n;
+};
+
+/**
+ * Kinds whose views read `mtime`/`size` from the tree entry (images and cards reload by mtime). For every other
+ * file a pure content change (a chat writing its next delta) keeps the old entry, so nothing re-renders.
+ */
+const MTIME_KINDS = new Set<EntryKind>(['image', 'card']);
+
+/**
+ * `next` with every entry that did not change replaced by the one from `prev`, so unchanged subtrees keep
+ * their identity; returns `prev` itself when nothing changed at all.
+ */
+export function shareTree(prev: VaultEntry | undefined, next: VaultEntry): VaultEntry {
+  if (!prev || prev.path !== next.path || prev.kind !== next.kind || prev.name !== next.name) return next;
+  if (JSON.stringify(prev.project ?? null) !== JSON.stringify(next.project ?? null)) return next;
+  if (next.kind !== 'folder') {
+    const same = MTIME_KINDS.has(next.kind) ? prev.mtime === next.mtime && prev.size === next.size : true;
+    return same ? prev : next;
+  }
+  const before = new Map((prev.children ?? []).map((c) => [c.path, c]));
+  const children = (next.children ?? []).map((c) => shareTree(before.get(c.path), c));
+  const same = children.length === (prev.children ?? []).length && children.every((c, i) => c === prev.children![i]);
+  return same ? prev : { ...next, children };
+}
 
 function indexTree(root: VaultEntry): Record<string, VaultEntry> {
   const out: Record<string, VaultEntry> = {};
@@ -100,8 +130,12 @@ export const useVault = create<VaultState>()((set, get) => ({
 
   async refresh() {
     try {
-      const [tree, info] = await Promise.all([api.vault.tree(), get().info ? Promise.resolve(get().info!) : api.vault.info()]);
-      set({ tree, info, index: indexTree(tree), error: null });
+      const [fresh, info] = await Promise.all([api.vault.tree(), get().info ? Promise.resolve(get().info!) : api.vault.info()]);
+      const prev = get();
+      const tree = shareTree(prev.tree ?? undefined, fresh);
+      // Only a real change of the structure (names, kinds, projects, mtime of images/cards) re-renders anything.
+      if (tree === prev.tree && info === prev.info && prev.error === null) return;
+      set({ tree, info, index: tree === prev.tree ? prev.index : indexTree(tree), error: null });
     } catch (err) {
       set({ error: (err as Error).message });
     }
@@ -111,18 +145,28 @@ export const useVault = create<VaultState>()((set, get) => ({
     const cached = get().files[path];
     if (cached && !force) return Promise.resolve(cached);
     const running = inflight.get(path);
-    if (running) return running;
-    const p = api.vault
+    // A forced load always reads again: the running read may have started before the change it is meant to see.
+    if (running && !force) return running;
+    const seq = bumpRead(path);
+    const p: Promise<CachedFile> = api.vault
       .read(path)
       .then(({ content, mtime }) => {
         const current = get().files[path];
+        // A newer read or a save started after this one: its answer is stale.
+        if (readSeq.get(path) !== seq) {
+          const newer = inflight.get(path);
+          return newer && newer !== p ? newer : (current ?? { content, mtime, dirty: false });
+        }
         if (current?.dirty) return current;
+        if (current && mtime < current.mtime) return current;
         // An unresolved conflict stays until the view has seen it.
         const next: CachedFile = { content, mtime, dirty: false, ...(current?.conflict ? { conflict: true, mine: current.mine } : {}) };
         if (!current || current.content !== content || current.mtime !== mtime) set({ files: { ...get().files, [path]: next } });
         return next;
       })
-      .finally(() => inflight.delete(path));
+      .finally(() => {
+        if (inflight.get(path) === p) inflight.delete(path);
+      });
     inflight.set(path, p);
     return p;
   },
@@ -131,6 +175,7 @@ export const useVault = create<VaultState>()((set, get) => ({
     const pending = saveTimers.get(path);
     if (pending) clearTimeout(pending.timer);
     saveTimers.delete(path);
+    bumpRead(path); // reads that started before this save must not put the old text back
     const before = get().files[path];
     // Only overwrite the version this client has seen (mtime 0 = never loaded, e.g. a fresh copy).
     const ifMtime = before?.mtime || undefined;
@@ -141,7 +186,7 @@ export const useVault = create<VaultState>()((set, get) => ({
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) return onConflict(path);
       const current = get().files[path];
-      if (current) set({ files: { ...get().files, [path]: { ...current, saveError: (err as Error).message || 'Speichern fehlgeschlagen' } } });
+      if (current) set({ files: { ...get().files, [path]: { ...current, saveError: saveErrorText(err) } } });
       throw err;
     }
     const current = get().files[path];
@@ -277,6 +322,12 @@ export const useVault = create<VaultState>()((set, get) => ({
   },
 }));
 
+/** Why a save failed, for the user: an unreachable server says so instead of "HTTP 502". */
+function saveErrorText(err: unknown): string {
+  if (err instanceof ApiError ? err.status === 502 || err.status === 503 || err.status === 504 : err instanceof TypeError) return 'Server nicht erreichbar';
+  return (err as Error)?.message || 'Speichern fehlgeschlagen';
+}
+
 /**
  * A save met a newer version on disk: take the disk version into the cache and mark the conflict.
  * Pending local saves of that path are dropped (they would overwrite the disk text before the view decided).
@@ -341,7 +392,12 @@ subscribe((event: ServerEvent) => {
     scheduleRefresh();
   } else if (event.type === 'hello') {
     scheduleRefresh();
-    for (const p of Object.keys(useVault.getState().files)) void useVault.getState().loadFile(p, true).catch(() => undefined);
+    const { files, loadFile, retrySave } = useVault.getState();
+    for (const [p, f] of Object.entries(files)) {
+      // Back in touch with the server: a save that failed meanwhile goes out again (a conflict still shows as one).
+      if (f.saveError && f.dirty) void retrySave(p).catch(() => undefined);
+      else void loadFile(p, true).catch(() => undefined);
+    }
   } else if (event.type === 'vault.changed') {
     scheduleRefresh();
     const { files, loadFile } = useVault.getState();

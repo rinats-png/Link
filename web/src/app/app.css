@@ -327,6 +327,34 @@
 .needs .foot-title {
   color: var(--accent);
 }
+.health .foot-head .dot {
+  margin-right: 2px;
+}
+.health-item {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  column-gap: var(--s2);
+  align-items: baseline;
+  padding: 5px var(--s2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.health-item .dot {
+  transform: translateY(-1px);
+}
+.health-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.health-file {
+  grid-column: 2 / 4;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .foot-list {
   min-height: 0;
   max-height: 176px;

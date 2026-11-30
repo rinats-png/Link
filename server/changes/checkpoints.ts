@@ -77,6 +77,25 @@ export interface Snapshot {
   ignored: string[];
   /** Files skipped for size. */
   large: string[];
+  /**
+   * Secret files (never in the copy) by workdir-relative path → fingerprint, so a turn that changed `.env`
+   * can still say so (listed as changed, content hidden; undo leaves them alone).
+   */
+  secrets: Record<string, string>;
+}
+
+/** How many secret files a snapshot fingerprints at most. */
+const MAX_SECRETS = 200;
+
+/** Compares two secret fingerprint maps: what was added, changed or removed (content never read beyond a hash). */
+export function secretChanges(before: Record<string, string>, after: Record<string, string>): FileChange[] {
+  const out: FileChange[] = [];
+  for (const [p, h] of Object.entries(after)) {
+    if (!(p in before)) out.push({ path: p, status: 'added', added: 0, removed: 0 });
+    else if (before[p] !== h) out.push({ path: p, status: 'modified', added: 0, removed: 0 });
+  }
+  for (const p of Object.keys(before)) if (!(p in after)) out.push({ path: p, status: 'deleted', added: 0, removed: 0 });
+  return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 export type SkipReason = 'no-git' | 'too-big' | 'timeout' | 'error';
@@ -274,6 +293,18 @@ export class Checkpoints {
         await this.g(store, ['add', '-A', '--ignore-errors', '--', ...spec], { timeout: left(), ok: [0, 1] });
         // Secrets never go into a shadow copy (also drops ones an older version had taken in).
         await this.g(store, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...secrets], { timeout: left(), ok: [0, 1, 128] });
+        const secretFiles = splitZ(
+          // Only our own exclude rules (node_modules …), not the project's .gitignore: an ignored `.env` that a turn
+          // changes is worth naming too, and a turn that edits .gitignore must not make an untouched one look new.
+          (await this.g(store, ['ls-files', '-z', '-o', `--exclude-from=${path.join(store.dir, 'info', 'exclude')}`, '--', ...secrets], { timeout: left(), ok: [0, 1, 128] })).stdout,
+        ).slice(0, MAX_SECRETS);
+        const prints: Record<string, string> = Object.create(null);
+        for (const rel of secretFiles) {
+          const abs = path.join(store.workdir, rel);
+          const st = await fs.lstat(abs).catch(() => null);
+          if (!st?.isFile()) continue;
+          prints[rel] = st.size > LIMITS.maxFileBytes ? `${st.size}:${st.mtimeMs}` : crypto.createHash('sha256').update(await fs.readFile(abs)).digest('hex');
+        }
         let tree = EMPTY_TREE;
         try {
           const args = store.prefix ? ['write-tree', `--prefix=${store.prefix}/`] : ['write-tree'];
@@ -282,7 +313,7 @@ export class Checkpoints {
           // Prefix not in the index: the folder is empty (for us).
           await this.g(store, ['hash-object', '-t', 'tree', '-w', '--stdin'], { input: '' });
         }
-        return { tree, ignored, large };
+        return { tree, ignored, large, secrets: prints };
       } catch (err) {
         const timedOut = (err as { timedOut?: boolean }).timedOut || (err as Error).message === 'timeout';
         if (!timedOut) console.error('[changes] snapshot failed:', (err as Error).message);

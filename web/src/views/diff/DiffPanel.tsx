@@ -38,7 +38,9 @@ function PathLabel({ path }: { path: string }) {
 
 function fileMenu(file: FileChange): MenuItem[] {
   const s = useDiff.getState();
-  const canUndo = s.scope === 'turn' && !!s.messageId && s.data?.exact && !s.data.undone && !s.data.undoneFiles?.includes(file.path);
+  // Secret files are not in the shadow copy: nothing to put back.
+  const hidden = s.data?.patches.find((p) => p.path === file.path)?.hidden;
+  const canUndo = s.scope === 'turn' && !!s.messageId && s.data?.exact && !s.data.undone && !s.data.undoneFiles?.includes(file.path) && !hidden;
   return [
     {
       label: 'Diese Datei zurücksetzen',
@@ -57,6 +59,7 @@ function fileMenu(file: FileChange): MenuItem[] {
 
 function FileList() {
   const files = useDiff((s) => s.data?.files ?? []);
+  const patches = useDiff((s) => s.data?.patches);
   const selected = useDiff((s) => s.selected);
   const undoneFiles = useDiff((s) => s.data?.undoneFiles);
   const comments = useDiff((s) => s.comments);
@@ -80,6 +83,7 @@ function FileList() {
       {files.map((f) => {
         const st = STATUS[f.status];
         const undone = undoneFiles?.includes(f.path);
+        const p = patches?.find((x) => x.path === f.path);
         return (
           <li key={f.path}>
             <button
@@ -95,6 +99,15 @@ function FileList() {
                 {st.letter}
               </span>
               <PathLabel path={f.path} />
+              {p?.hidden ? (
+                <span className="dv-mark" title="Geheimnis-Datei: Inhalt wird nicht gezeigt">
+                  verborgen
+                </span>
+              ) : p?.truncated ? (
+                <span className="dv-mark" title="Der Vergleich ist zu groß und wurde gekürzt">
+                  gekürzt
+                </span>
+              ) : null}
               {counts.get(f.path) ? (
                 <span className="dv-ccount" title="Anmerkungen">
                   <MessageSquare size={11} strokeWidth={1.75} />
@@ -267,7 +280,8 @@ function FileView() {
   const undone = data?.undoneFiles?.includes(file.path);
 
   let body;
-  if (patch?.hidden) body = <p className="dv-empty">Geändert (Inhalt verborgen): diese Datei kann Geheimnisse enthalten.</p>;
+  if (patch?.hidden)
+    body = <p className="dv-empty">Inhalt verborgen: Geheimnis-Datei. Sie wurde geändert; ihr Inhalt wird weder gesichert noch gezeigt, „Rückgängig“ lässt sie unberührt.</p>;
   else if (patch?.binary) body = <p className="dv-empty">Binärdatei, kein Textvergleich.</p>;
   else if (patch?.truncated && !patch.patch) body = <p className="dv-empty">Der Vergleich ist zu groß, um ihn hier zu zeigen.</p>;
   else if (!patch?.patch) body = <p className="dv-empty">{data?.exact ? 'Für diese Datei gibt es keinen Textvergleich.' : 'Ohne Schattenkopie gibt es hier keinen Textvergleich.'}</p>;
@@ -320,14 +334,23 @@ function FileView() {
 function Hints() {
   const data = useDiff((s) => s.data);
   const scope = useDiff((s) => s.scope);
+  const chat = useDiff((s) => s.chat);
+  const messageId = useDiff((s) => s.messageId);
+  // Why the turn has no shadow copy (stored with the turn's changes in the chat).
+  const skipped = useChats((s) => (scope === 'turn' && messageId ? s.byPath[chat]?.chat?.messages.find((m) => m.id === messageId)?.changes?.skipped : undefined));
   if (!data) return null;
   const lines: string[] = [];
-  if (!data.exact) lines.push('Für diesen Zug gibt es keine Schattenkopie mehr; gezeigt wird, was der Agent gemeldet hat.');
+  if (!data.exact)
+    lines.push(
+      skipped
+        ? `Für diesen Zug gibt es keine Schattenkopie (${skipped}); gezeigt wird, was der Agent gemeldet hat, und Rückgängig ist nicht möglich.`
+        : 'Für diesen Zug gibt es keine Schattenkopie mehr; gezeigt wird, was der Agent gemeldet hat.',
+    );
   if (data.undone && scope === 'turn') lines.push('Dieser Zug ist rückgängig gemacht. „Wiederherstellen“ bringt seine Änderungen zurück.');
   if (data.worktree) lines.push('Alles, was die eigene Kopie seit dem Anlegen bzw. der letzten Übernahme geändert hat.');
   if (data.concurrent?.length)
     lines.push(
-      `Gleichzeitig hat auch ${data.concurrent.map((c) => `„${displayName(c)}“`).join(', ')} in diesem Ordner gearbeitet; manche Änderungen können von dort stammen.`,
+      `Währenddessen arbeiteten auch: ${data.concurrent.map((c) => `„${displayName(c)}“`).join(', ')} – ihre Änderungen können hier enthalten sein.`,
     );
   if (!lines.length) return null;
   return (

@@ -1,27 +1,16 @@
 // Shell: sidebar context menu, rename, delete + undo, drag-and-drop, project dialog, command palette,
 // settings (theme/accent survive reload), split view, "Braucht dich" / "Weiter" with simulated activity.
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, scenario, tempDir } from './harness.mjs';
 
-const app = await startApp();
-const browser = await chromium.launch();
-const exists = (rel) =>
-  fs.access(path.join(app.vault, rel)).then(
-    () => true,
-    () => false,
-  );
-const api = async (method, url, body) => {
-  const res = await fetch(app.baseUrl + url, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
-  return { status: res.status, json: await res.json().catch(() => null) };
-};
-let page;
-const workdir = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-shell-work-'));
+const workdir = await tempDir('tessera-shell-work-');
 
-try {
-  // A chat that the page will see as "waiting" and one as "working" (the stub server reports no activity).
+await scenario('shell', async ({ app, browser, step }) => {
+  const exists = (rel) => app.exists(rel);
+  const api = app.api;
+  let page;
+  // A chat that the page will see as "waiting" and one as "working" (the activity route is replaced by a fixed list below).
   const waitingChat = (await api('POST', '/api/vault/create', { folder: '', kind: 'chat', name: 'Wartender Chat' })).json.path;
   const workingChat = (await api('POST', '/api/vault/create', { folder: '', kind: 'chat', name: 'Arbeitender Chat' })).json.path;
   const now = Date.now();
@@ -77,10 +66,12 @@ try {
   };
   await row('Willkommen.md').waitFor();
 
+  step('Start view without tabs');
   // ── Start view without tabs ──
   await page.locator('.start-view').waitFor();
   await page.getByRole('button', { name: 'Projekt anlegen' }).waitFor();
 
+  step('Braucht dich / Weiter');
   // ── Braucht dich / Weiter ──
   const needs = page.getByRole('region', { name: 'Braucht dich' });
   await needs.waitFor();
@@ -97,6 +88,7 @@ try {
   await page.getByRole('button', { name: 'Tab schließen' }).first().click();
   await page.locator('.start-view').waitFor();
 
+  step('Context menu of the empty area → Neu → Notiz');
   // ── Context menu of the empty area → Neu → Notiz ──
   await rightClickEmpty();
   await page.getByRole('menuitem', { name: /^Neu ›/ }).hover();
@@ -106,6 +98,7 @@ try {
   await row('Notiz.md').waitFor();
   assert.ok((await page.locator('.pathbar').innerText()).includes('Notiz'), 'path bar shows the note');
 
+  step('Rename in place (context menu)');
   // ── Rename in place (context menu) ──
   await row('Notiz.md').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Umbenennen' }).click();
@@ -126,6 +119,7 @@ try {
   assert.equal(await exists('Nicht.md'), false);
   await row('Umbenannt.md').waitFor();
 
+  step('Delete without asking, then undo');
   // ── Delete without asking, then undo ──
   await row('Umbenannt.md').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Löschen' }).click();
@@ -142,6 +136,7 @@ try {
   await page.locator('.toast', { hasText: 'arbeitet gerade' }).waitFor();
   assert.ok(await exists(workingChat), 'working chat still there');
 
+  step('Drag and drop: move into a folder');
   // ── Drag and drop: move into a folder ──
   await rightClickEmpty();
   await page.getByRole('menuitem', { name: /^Neu ›/ }).hover();
@@ -169,6 +164,7 @@ try {
   await eventually(async () => (await order()).join() === 'Zweite,Umbenannt', 5000, 'reordered');
   assert.ok(target);
 
+  step('Link a working folder through the dialog');
   // ── Link a working folder through the dialog ──
   await row('Ziel').click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Arbeitsordner verknüpfen/ }).click();
@@ -192,6 +188,7 @@ try {
   await page.getByRole('menuitem', { name: 'Verknüpfung lösen' }).click();
   await eventually(async () => !(await api('GET', '/api/projects')).json.some((p) => p.folder === 'Ziel'), 5000, 'unlinked');
 
+  step('Command palette: open a file, run a command, restore something deleted');
   // ── Command palette: open a file, run a command, restore something deleted ──
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Befehlspalette' });
@@ -218,14 +215,12 @@ try {
   await eventually(() => exists('Ziel/Zweite.md'), 5000, 'restored from the palette');
   await page.getByRole('tab', { name: /Zweite/ }).waitFor();
 
-  // Search everywhere: either results or the "not available yet" line, never an error page.
+  // Search everywhere finds the note's text (full-text search over notes and chats).
   await page.keyboard.press('Control+k');
-  await palette.getByRole('combobox').fill('Willkommen');
+  await palette.getByRole('combobox').fill('Willkommen in Tessera');
   await page.keyboard.press('Shift+Enter');
-  await eventually(async () => {
-    const text = await palette.locator('.palette-list').innerText();
-    return /noch nicht verfügbar|Nichts gefunden|Willkommen/.test(text) && !/Suche läuft/.test(text);
-  }, 8000, 'full-text search outcome');
+  await palette.getByRole('option').filter({ hasText: 'Willkommen' }).first().waitFor();
+  assert.ok(!/noch nicht verfügbar|Suche fehlgeschlagen/.test(await palette.locator('.palette-list').innerText()));
   await page.keyboard.press('Escape');
 
   // Shortcut list
@@ -235,12 +230,14 @@ try {
   await palette.getByRole('option', { name: /Seitenleiste/ }).waitFor();
   await page.keyboard.press('Escape');
 
+  step('Sidebar toggle');
   // ── Sidebar toggle ──
   await page.keyboard.press('Control+b');
   await page.locator('.sidebar').waitFor({ state: 'hidden' });
   await page.keyboard.press('Control+b');
   await page.locator('.sidebar').waitFor();
 
+  step('Sidebar width: drag the edge, it is remembered; collapse all');
   // ── Sidebar width: drag the edge, it is remembered; collapse all ──
   const widthBefore = (await page.locator('.sidebar').boundingBox()).width;
   const edge = await page.getByRole('separator', { name: 'Breite der Seitenleiste' }).boundingBox();
@@ -254,6 +251,7 @@ try {
   await eventually(async () => (await row('Ziel/Zweite.md').count()) === 0, 3000, 'folders collapsed');
   await row('Ziel').click(); // opens again
 
+  step('Sidebar filter');
   // ── Sidebar filter ──
   const filter = page.getByRole('searchbox', { name: 'Vault filtern' });
   await filter.fill('zweite');
@@ -262,6 +260,7 @@ try {
   await filter.press('Escape');
   await row('Willkommen.md').waitFor();
 
+  step('Settings: theme and accent apply at once and survive a reload');
   // ── Settings: theme and accent apply at once and survive a reload ──
   await page.getByRole('button', { name: 'Einstellungen' }).click();
   await settings.getByRole('button', { name: 'Hell', exact: true }).click();
@@ -305,6 +304,7 @@ try {
   await settings.getByRole('button', { name: 'Dunkel', exact: true }).click();
   await page.keyboard.press('Escape');
 
+  step('Tabs and split view');
   // ── Tabs and split view ──
   await row('Willkommen.md').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Rechts daneben öffnen' }).click();
@@ -383,12 +383,4 @@ try {
   await popup.close();
 
   assert.deepEqual(errors, [], `page errors: ${errors.join('; ')}`);
-  console.log('shell: ok');
-} catch (err) {
-  if (process.env.E2E_FAIL_SHOT && page) await page.screenshot({ path: process.env.E2E_FAIL_SHOT }).catch(() => {});
-  throw err;
-} finally {
-  await browser.close();
-  await app.stop();
-  await fs.rm(workdir, { recursive: true, force: true });
-}
+});

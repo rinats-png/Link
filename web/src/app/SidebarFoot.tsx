@@ -9,6 +9,7 @@ import { displayName } from '../lib/paths';
 import { useShellActivity, waitingLine } from './inbox';
 import { formatAge, openPalette, openSettings, useNow, useShell } from './shell';
 import { PATH_TYPE } from './SidebarTree';
+import { HealthLine } from './HealthLine';
 
 const MORE_STEP = 5;
 const MORE_MAX = 20;
@@ -65,6 +66,7 @@ export function SidebarFoot() {
 
   return (
     <div className="sidebar-foot">
+      <HealthLine />
       {waiting.length > 0 && (
         <section className="foot-section needs" aria-label="Braucht dich">
           <button className="foot-head" aria-expanded={needsOpen} onClick={() => useShell.setState({ needsOpen: !needsOpen })}>

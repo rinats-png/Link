@@ -12,11 +12,12 @@ const web = (p: string): Promise<any> => import(/* @vite-ignore */ p);
 let useVault: any;
 let flushOnPageHide: () => void;
 let useChats: any;
+let applyServerEvent: (e: unknown) => void;
 let CanvasStore: any;
 let toast: any;
 beforeAll(async () => {
   ({ useVault, flushOnPageHide } = await web('../web/src/store/vault'));
-  ({ useChats } = await web('../web/src/store/chats'));
+  ({ useChats, applyServerEvent } = await web('../web/src/store/chats'));
   ({ CanvasStore } = await web('../web/src/canvas/store'));
   ({ toast } = await web('../web/src/ui/overlays'));
 });
@@ -27,7 +28,7 @@ interface Req {
   body?: any;
   keepalive?: boolean;
 }
-type Handler = (r: Req) => { status?: number; body?: unknown } | undefined;
+type Handler = (r: Req) => { status?: number; body?: unknown; wait?: Promise<unknown> } | undefined;
 
 let requests: Req[] = [];
 let handler: Handler = () => undefined;
@@ -40,6 +41,7 @@ beforeEach(() => {
     const r: Req = { method: init.method ?? 'GET', url: String(input), body: init.body ? JSON.parse(String(init.body)) : undefined, keepalive: init.keepalive };
     requests.push(r);
     const out = handler(r) ?? { status: 404, body: { error: 'Unbekannte Route' } };
+    if (out.wait) await out.wait;
     return new Response(JSON.stringify(out.body ?? {}), { status: out.status ?? 200, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 });
@@ -169,5 +171,102 @@ describe('#4 canvas: a conflict keeps the disk version and re-applies safe moves
     expect(JSON.parse(files['D.canvas'].content).nodes.map((n: { id: string }) => n.id)).toEqual(['a', 'b']);
     expect(cs.state.doc!.nodes.map((n: any) => n.id)).toEqual(['a', 'b']);
     expect(vi.mocked(toast).mock.calls.some(([text]: [string]) => text.includes('von außen'))).toBe(true);
+  });
+});
+
+/** A promise to hold a fake response back until the test lets it go. */
+function gate() {
+  let open!: () => void;
+  const wait = new Promise<void>((r) => (open = r));
+  return { wait, open };
+}
+
+describe('React review #3: a forced load reads again, an old answer never overwrites a save', () => {
+  it('force starts a new read while one runs; the older answer after a save is dropped', async () => {
+    const files = { 'R.md': { content: 'alt', mtime: 1 } };
+    const d = disk(files);
+    const first = gate();
+    let gets = 0;
+    handler = (r) => {
+      if (r.method === 'GET' && r.url.startsWith('/api/vault/file?')) {
+        gets++;
+        // The first read answers with what was on disk when it was asked, but only later.
+        if (gets === 1) return { body: { path: 'R.md', content: 'alt', mtime: 1 }, wait: first.wait };
+      }
+      return d(r);
+    };
+    const slow = useVault.getState().loadFile('R.md', true);
+    await useVault.getState().saveFile('R.md', 'neu');
+    const again = useVault.getState().loadFile('R.md', true);
+    expect(gets).toBe(2); // force did not just return the running read
+    await again;
+    first.open();
+    await slow;
+    expect(useVault.getState().files['R.md']).toMatchObject({ content: 'neu', mtime: 2, dirty: false });
+  });
+});
+
+describe('React review #4: chat loads do not overwrite newer live state', () => {
+  const chat = (text: string) => ({ version: 1, id: 'c', provider: 'demo', permission: 'ask', messages: [{ id: 'm', role: 'assistant', text, status: 'working' }], createdAt: 1, updatedAt: 1 });
+
+  it('deltas during a load make it fetch again; a chat.updated during a load wins', async () => {
+    useChats.setState({ byPath: {} });
+    const g = gate();
+    let gets = 0;
+    handler = (r) => {
+      if (!r.url.startsWith('/api/chats/get?')) return undefined;
+      gets++;
+      return gets === 1 ? { body: chat('Hal'), wait: g.wait } : { body: chat('Hallo Welt') };
+    };
+    const p = useChats.getState().load('L.chat');
+    // The chat is not loaded yet: this delta used to be dropped for good.
+    applyServerEvent({ type: 'chat.delta', path: 'L.chat', messageId: 'm', text: 'lo' });
+    g.open();
+    await p;
+    expect(gets).toBe(2);
+    expect(useChats.getState().byPath['L.chat'].chat.messages[0].text).toBe('Hallo Welt');
+
+    const g2 = gate();
+    handler = (r) => (r.url.startsWith('/api/chats/get?') ? { body: chat('veraltet'), wait: g2.wait } : undefined);
+    const p2 = useChats.getState().load('L.chat', true);
+    applyServerEvent({ type: 'chat.updated', path: 'L.chat', chat: chat('vom Server, neuer') });
+    g2.open();
+    await p2;
+    expect(useChats.getState().byPath['L.chat'].chat.messages[0].text).toBe('vom Server, neuer');
+    expect(useChats.getState().byPath['L.chat'].loading).toBe(false);
+  });
+
+  it('a chat file whose messages are not a list does not break the store', async () => {
+    handler = (r) => (r.url.startsWith('/api/chats/get?') ? { body: { version: 1, id: 'k', provider: 'demo', messages: 'kaputt', createdAt: 1, updatedAt: 1 } } : undefined);
+    await useChats.getState().load('K.chat', true);
+    expect(useChats.getState().byPath['K.chat']).toMatchObject({ status: 'idle', loading: false });
+    expect(useChats.getState().byPath['K.chat'].chat.messages).toEqual([]);
+    applyServerEvent({ type: 'chat.updated', path: 'K.chat', chat: { version: 1, id: 'k', provider: 'demo', messages: [null], createdAt: 1, updatedAt: 1 } });
+    expect(useChats.getState().byPath['K.chat'].chat.messages).toEqual([]);
+  });
+});
+
+describe('React review #12: the tree changes only when its structure does', () => {
+  const entry = (path: string, kind: string, mtime: number, children?: unknown[]) => ({ path, name: path.split('/').pop()!.replace(/\.[^.]+$/, ''), kind, mtime, size: 1, ...(children ? { children } : {}) });
+  const tree = (chatMtime: number, imgMtime: number) =>
+    entry('', 'folder', 1, [entry('A', 'folder', 1, [entry('A/x.chat', 'chat', chatMtime)]), entry('B', 'folder', 1, [entry('B/p.png', 'image', imgMtime)])]);
+
+  it('a chat writing keeps tree and index; a changed image replaces only its branch', async () => {
+    let current = tree(1, 1);
+    handler = (r) => (r.url === '/api/vault/tree' ? { body: current } : r.url === '/api/vault' ? { body: { root: '/v', name: 'V' } } : undefined);
+    useVault.setState({ tree: null, index: {}, info: null, error: null });
+    await useVault.getState().refresh();
+    const t1 = useVault.getState().tree;
+    const i1 = useVault.getState().index;
+    current = tree(99, 1);
+    await useVault.getState().refresh();
+    expect(useVault.getState().tree).toBe(t1);
+    expect(useVault.getState().index).toBe(i1);
+    current = tree(99, 5);
+    await useVault.getState().refresh();
+    const t3 = useVault.getState().tree;
+    expect(t3).not.toBe(t1);
+    expect(t3.children[0]).toBe(t1.children[0]); // folder A untouched
+    expect(useVault.getState().index['B/p.png'].mtime).toBe(5);
   });
 });

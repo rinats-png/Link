@@ -138,7 +138,8 @@ export interface AgentQuestion {
 
 /** Etwas, worauf der Agent vom Nutzer wartet. */
 export type AgentRequest =
-  | { id: string; kind: 'permission'; tool: string; summary: string; detail?: string; at: number }
+  /** `summary` zeigt den ganzen Befehl (einzeilig, gekürzt); `always` sagt, was „Immer“ dauerhaft erlauben würde. */
+  | { id: string; kind: 'permission'; tool: string; summary: string; detail?: string; always?: string; at: number }
   | { id: string; kind: 'question'; questions: AgentQuestion[]; at: number };
 
 export type AgentAnswer =
@@ -483,6 +484,8 @@ export type CardResponse =
 // Flows
 //   GET    /api/flows/state?canvas=&groupId= → FlowStateInfo
 //   POST   /api/flows/start                zusätzlich { restart?: boolean }; läuft schon ein Lauf: 409 { error, running: true }
+//   GET    /api/flows/card-routes?path=    → { canvas, groupId, nodeId, flow }[]   (Flows, in denen diese Karte ausgehende Pfeile hat)
+//   POST   /api/flows/emit                 { canvas, groupId, nodeId, text } → { runId }   (Text „von einem Knoten“ einspeisen; nur nach Klick des Nutzers)
 //   GET    /api/flows/templates            → FlowTemplate[]
 //   POST   /api/flows/from-template        { canvas, templateId, x, y } → { groupId }
 //   GET    /api/flows/log?canvas=&groupId= → FlowLogEntry[]                        (neueste zuerst, höchstens 200)
@@ -680,6 +683,8 @@ export interface HealthNotice {
   level: 'warn' | 'error';
   text: string;
   at: number;
+  /** Name der gesicherten Datei, falls der Hinweis eine betrifft. */
+  file?: string;
 }
 
 export interface HealthReport {

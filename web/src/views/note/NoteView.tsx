@@ -294,7 +294,7 @@ export function NoteView({ path, mode, active }: ViewProps) {
       ) : null}
       {saveError && conflict === null ? (
         <div className="note-banner" role="alert">
-          <span>Speichern fehlgeschlagen</span>
+          <span>Nicht gespeichert: {saveError}</span>
           <button className="btn sm" onClick={() => void useVault.getState().retrySave(path).catch(() => undefined)}>
             Erneut versuchen
           </button>

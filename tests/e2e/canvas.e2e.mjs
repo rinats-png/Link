@@ -2,17 +2,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, scenario } from './harness.mjs';
 
-const app = await startApp();
-const browser = await chromium.launch();
 const CANVAS = 'E2E/Test.canvas';
-const file = (p) => path.join(app.vault, p);
-const readCanvas = async () => JSON.parse(await fs.readFile(file(CANVAS), 'utf8'));
 
-try {
-  await fs.mkdir(file('E2E'), { recursive: true });
-  await fs.writeFile(file(CANVAS), JSON.stringify({ nodes: [], edges: [], custom: { keep: 1 } }, null, 2));
+await scenario('canvas', { seed: { [CANVAS]: { nodes: [], edges: [], custom: { keep: 1 } } } }, async ({ app, browser, step }) => {
+  const file = (p) => path.join(app.vault, p);
+  const readCanvas = () => app.readJson(CANVAS);
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   page.on('pageerror', (err) => console.error('[pageerror]', err));
@@ -25,6 +21,7 @@ try {
   const view = page.locator('.canvas-view');
   await view.waitFor();
 
+  step('Leere Canvas erklärt sich');
   // Empty canvas explains itself.
   await page.locator('.canvas-empty').getByText('Doppelklick für einen Chat').waitFor();
 
@@ -32,6 +29,7 @@ try {
   const world = () => page.locator('.canvas-world').evaluate((el) => el.style.transform);
   const zoomText = () => page.locator('.canvas-zoom').textContent();
 
+  step('Schwenken, Zoomen, Strg+0');
   // Pan with the wheel, zoom with Ctrl+wheel, back to 100 % with Ctrl+0.
   const t0 = await world();
   await page.mouse.move(box.x + 500, box.y + 400);
@@ -45,6 +43,7 @@ try {
   await page.keyboard.press('Control+0');
   await eventually(async () => (await zoomText()) === '100 %', 3000, 'zoom 100');
 
+  step('Doppelklick: neuer Chat');
   // Double-click on empty space → new chat file + node.
   await page.mouse.dblclick(box.x + 400, box.y + 200);
   const chatNode = await eventually(async () => (await readCanvas()).nodes.find((n) => n.type === 'file' && n.file.endsWith('.chat')), 5000, 'chat node');
@@ -52,9 +51,11 @@ try {
   const chatEl = page.locator(`.canvas-node[data-id="${chatNode.id}"]`);
   await chatEl.waitFor();
   await view.focus();
+  const beforeFit = await world();
   await page.keyboard.press('Shift+!'); // everything in view (Shift+1)
-  await page.waitForTimeout(300);
+  await eventually(async () => (await world()) !== beforeFit, 3000, 'view fitted to the node');
 
+  step('Verschieben und Größe ändern');
   // Drag by the title bar → x/y in the file (zoom is 100 %).
   const head = chatEl.locator('.cn-head');
   const hb = await head.boundingBox();
@@ -80,6 +81,7 @@ try {
     return n.width < before.width - 20 && n.height < before.height - 40;
   }, 5000, 'resized node saved');
 
+  step('Kontextmenü: neue Notiz; Raster; Rahmen');
   // Context menu → new note.
   await page.mouse.click(box.x + 1000, box.y + 250, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Neue Notiz' }).click();
@@ -103,6 +105,7 @@ try {
   const group = await eventually(async () => (await readCanvas()).nodes.find((n) => n.type === 'group'), 5000, 'group');
   assert.ok(group.width > 800, 'frame spans both');
 
+  step('Pfeil ziehen, Rückgängig');
   // Arrow: from the chat's right port onto the note.
   await page.keyboard.press('Escape');
   const chat2 = page.locator(`.canvas-node[data-id="${chatNode.id}"]`);
@@ -122,6 +125,7 @@ try {
   await page.keyboard.press('Control+z');
   await eventually(async () => (await readCanvas()).edges.length === 0, 5000, 'undo edge');
 
+  step('Fokus aus der Auswahl');
   // "Fokus" creates a .focus file with the selected files.
   await page.locator(`.canvas-node[data-id="${chatNode.id}"] .cn-head`).click({ position: { x: 150, y: 10 } });
   await page.locator(`.canvas-node[data-id="${noteNode.id}"] .cn-head`).click({ position: { x: 150, y: 10 }, modifiers: ['Shift'] });
@@ -135,6 +139,7 @@ try {
   assert.equal(focus.layout, 'tiles');
   assert.equal(focus.canvas, CANVAS);
 
+  step('Änderung von außen erscheint live');
   // A change from outside shows up live.
   await page.getByRole('tab', { name: /Test/ }).click();
   await view.waitFor();
@@ -145,8 +150,4 @@ try {
 
   // Unknown fields survive our writes.
   assert.deepEqual((await readCanvas()).custom, { keep: 1 });
-  console.log('canvas: ok');
-} finally {
-  await browser.close();
-  await app.stop();
-}
+});

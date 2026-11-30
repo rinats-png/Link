@@ -246,11 +246,11 @@
 .is-mobile .chat-view .col {
   padding-inline: var(--s3);
 }
-/* chat.css and dock.css both define `.dock`; keep the composer area flat on the phone. */
-.is-mobile .chat-view .dock {
-  height: auto;
-  background: transparent;
-  z-index: auto;
+.is-mobile .m-health {
+  padding: 0 0 var(--s2);
+}
+.is-mobile .m-health .foot-head {
+  height: 44px;
 }
 .is-mobile .chat-view .dock-col {
   padding-bottom: calc(var(--s2) + env(safe-area-inset-bottom));

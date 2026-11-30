@@ -48,14 +48,22 @@ TurnHandle = { stop() }
 `classifyCommand(cmd, ctx)` / `commandDecision(permission, cmd, ctx)` gelten für Claude (`Bash`, `PowerShell`) und den Demo-Agenten;
 `toolDecision()` (gleiche Datei) entscheidet über alle übrigen Werkzeuge von Claude.
 Ohne Rückfrage erlaubt (in jedem Modus) sind nur: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg` (ohne `--pre`, `--hostname-bin`),
+`pwd`, `echo` (ohne `$`-Ausdrücke außer `$?`),
 `find` (ohne `-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) und `git status|log|diff|show`
 (ohne `--output`, `-o`, `--ext-diff`, `--textconv`, ohne globale Optionen wie `git -c …`).
-Abgelehnt werden Befehle mit `>` oder `<` (Umleitungen), `;`, `&&`, `||`, `&`, Backticks, `$(…)` oder Zeilenumbruch;
-eine Pipe (`|`) ist nur erlaubt, wenn jeder Teil selbst auf der Liste steht (`grep x a | head`, nicht `cat a | tee b`).
+**Ketten** aus `&&`, `;` und `|` gelten als lesend, wenn jedes Glied für sich die Liste erfüllt; hinter einer Pipe nur
+`head`, `tail`, `wc`, `sort` (ohne `-o`), `uniq` (ohne Ausgabedatei), `cut`, `grep`, `rg`. Zerlegt wird mit Rücksicht auf
+Anführungszeichen (`grep "a && b" x` ist ein Befehl). Abgelehnt werden Umleitungen (`>`, `<`; einzige Ausnahme `2>&1`),
+`||`, `&`, Klammern/Subshells, Backticks, `$(…)`, Zeilenumbrüche und offene Anführungszeichen — im Zweifel nicht lesend.
+Tesseras eigene Kommandozeile (`node <genau der Pfad von bin/tessera-ctl.mjs> status|ls|results|place|help …`) läuft in
+`edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` fragen immer.
 … und nur, solange kein Argument aus den Arbeitsordnern herausführt (`~`, `$HOME`/`${HOME}`/jedes `$`, absoluter Pfad
 außerhalb, `..`-Ausbruch) oder ein Geheimnis nennt (`server/secrets.ts`; auch `git show HEAD:.env`). Solche Befehle fragen —
 auch in `readonly`, damit der Nutzer entscheiden kann.
 Alles andere: `readonly` → abgelehnt, `ask`/`edits` → Rückfrage, `full` → erlaubt.
+Die Rückfrage zeigt den **ganzen** Befehl (einzeilig, Zeilenumbrüche als „⏎“, ab 200 Zeichen gekürzt); der letzte Absatz
+ihrer Details nennt, was „Immer“ dauerhaft erlaubt (`always.ts`: genau dieser Befehl, bei Ketten immer genau diese Kette;
+ein Präfix wie „`npm test` mit weiteren Argumenten“ nur für einzelne Befehle, nie für eine Kette).
 Lesende Werkzeuge (`Read`, `Grep`, `Glob`, `LS`) innerhalb der Arbeitsordner laufen ohne Rückfrage, Geheimnis-Pfade und alles
 außerhalb fragen. `WebFetch`/`WebSearch` fragen in `readonly`/`ask`. Die `.tessera/` der Vault ist in jedem Modus außer `full`
 für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).

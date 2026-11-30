@@ -150,9 +150,12 @@ describe('M3/N7: one secret list', () => {
     });
     const files = (m.changes?.files ?? []).map((f) => f.path);
     expect(files).toContain('app.js');
-    expect(files).not.toContain('.env');
+    expect(files).toContain('.env'); // named (by fingerprint), never copied
     const diff = (await call<TurnDiffX>('GET', `/api/chats/changes?path=${encodeURIComponent(chat)}`)).body;
     expect(JSON.stringify(diff)).not.toContain('geheim123');
+    expect(diff.patches.find((p) => p.path === '.env')).toEqual({ path: '.env', hidden: true });
+    const turnDiff = (await call<TurnDiffX>('GET', `/api/chats/changes?path=${encodeURIComponent(chat)}&messageId=${m.id}`)).body;
+    expect(turnDiff.patches.find((p) => p.path === '.env')).toEqual({ path: '.env', hidden: true });
   });
 
   it('worktree diffs list a tracked secret as changed but never send its content', async () => {
