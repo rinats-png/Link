@@ -92,7 +92,7 @@ export function SidebarFoot() {
       <section className="foot-section" aria-label="Weiter">
         <button className="foot-head" aria-expanded={continueOpen} onClick={() => useShell.setState({ continueOpen: !continueOpen })}>
           <ChevronRight size={13} className={`foot-chevron${continueOpen ? ' open' : ''}`} aria-hidden />
-          <span className="foot-title">{summary.text}</span>
+          <span className="foot-title">{continueOpen ? 'Weiter' : summary.text}</span>
           {!continueOpen && summary.status && <span className="dot" data-status={summary.status} />}
         </button>
         {continueOpen && (

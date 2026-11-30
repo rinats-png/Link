@@ -139,8 +139,16 @@ export function registerTerminal(server: Server, ctx: ServerContext): () => void
     ws.on('error', () => ws.terminate());
   }
 
-  const stop = () => registry.closeAll();
-  server.on('close', stop);
+  const stop = () => {
+    registry.closeAll();
+    for (const ws of wss.clients) ws.terminate();
+  };
+  // Upgraded sockets keep `server.close()` waiting, so shells must end before it is called.
+  const close = server.close.bind(server) as (cb?: (err?: Error) => void) => Server;
+  server.close = ((cb?: (err?: Error) => void) => {
+    stop();
+    return close(cb);
+  }) as typeof server.close;
   process.once('exit', stop);
   return stop;
 }

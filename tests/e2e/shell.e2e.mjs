@@ -216,8 +216,8 @@ try {
   await page.locator('.sidebar').waitFor();
 
   // ── Sidebar filter ──
-  const filter = page.getByRole('textbox', { name: 'Vault filtern' });
-  await filter.fill('zweite ziel');
+  const filter = page.getByRole('searchbox', { name: 'Vault filtern' });
+  await filter.fill('zweite');
   await row('Ziel/Zweite.md').waitFor();
   assert.equal(await row('Willkommen.md').count(), 0);
   await filter.press('Escape');

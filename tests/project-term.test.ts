@@ -82,7 +82,7 @@ describe('terminal handshake', () => {
     expect(await status({})).toBe(400);
     expect(await status({ folder: '../..' })).toBe(400);
     expect(await status({ folder: '.tessera' })).toBe(400);
-    expect(await status({ folder: 'Proj/Sub' })).toBe(404);
+    expect(await status({ folder: 'Proj/Sub' })).toBe(101); // below a project: its working folder
     expect(await status({ cwd: linkedWork })).toBe(101);
     expect(await status({ cwd: path.join(work, '.tessera', 'worktrees', 'wt1') })).toBe(101);
     expect(await status({ cwd: t.ctx.config.root })).toBe(101);
