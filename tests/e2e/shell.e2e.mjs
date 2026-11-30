@@ -17,6 +17,7 @@ const api = async (method, url, body) => {
   const res = await fetch(app.baseUrl + url, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, json: await res.json().catch(() => null) };
 };
+let page;
 const workdir = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-shell-work-'));
 
 try {
@@ -30,10 +31,19 @@ try {
   ];
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: [] });
-  const page = await ctx.newPage();
+  page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.route('**/api/activity', (route) => route.fulfill({ json: activity }));
+  // The real server may push its own activity; keep the simulated list authoritative.
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (typeof message === 'string' && message.includes('"type":"activity"')) return;
+      ws.send(message);
+    });
+    ws.onMessage((message) => server.send(message));
+  });
   await page.goto(app.baseUrl);
 
   const tree = page.getByRole('tree', { name: 'Dateien' });
@@ -287,6 +297,9 @@ try {
 
   assert.deepEqual(errors, [], `page errors: ${errors.join('; ')}`);
   console.log('shell: ok');
+} catch (err) {
+  if (process.env.E2E_FAIL_SHOT && page) await page.screenshot({ path: process.env.E2E_FAIL_SHOT }).catch(() => {});
+  throw err;
 } finally {
   await browser.close();
   await app.stop();

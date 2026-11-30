@@ -6,7 +6,7 @@ import type { FileContent, ProjectFileEntry } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { codeOf, gitInfo, invalidateGit } from './git';
-import { isHiddenInList, isSecretName, resolveInWorkdir, workdirOf } from './safe';
+import { isHiddenInList, isSecretName, isSecretPath, resolveInWorkdir, workdirOf } from './safe';
 import { recentFiles, recordTouched, renameChat, touchedBy } from './touched';
 
 const MAX_READ = 2 * 1024 * 1024;
@@ -50,6 +50,7 @@ export function registerProject(app: Express, ctx: ServerContext): void {
         // Only links that stay inside the working folder are shown.
         const real = await fs.realpath(path.join(abs, d.name)).catch(() => null);
         if (!real || (real !== wd.real && !real.startsWith(wd.real + path.sep))) continue;
+        if (isSecretPath(path.relative(wd.real, real).split(path.sep).join('/'))) continue;
         const st = await fs.stat(real).catch(() => null);
         if (!st) continue;
         dir = st.isDirectory();
