@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { loadConfig, prepareVault, type ConfigOverrides } from './config';
-import { createContext, type ServerContext } from './context';
+import { createContext, runCloseHandlers, type ServerContext } from './context';
 import { errorMiddleware } from './errors';
 import { registerAgents } from './agents';
 import { registerCards } from './cards';
@@ -68,7 +68,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   guardUpgrades(server);
   ctx.hub.attach(server);
   registerTerminal(server, ctx);
-  const watcher = over.watch === false ? null : watchVault(config.root, ctx.hub);
+  const watcher = over.watch === false ? null : watchVault(config.root, ctx.hub, ctx.bus);
 
   return {
     app,
@@ -86,6 +86,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
       }),
     close: async () => {
       await watcher?.close();
+      await runCloseHandlers(ctx);
       ctx.hub.close();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
