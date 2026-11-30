@@ -96,12 +96,23 @@ scripts/build-windows.sh
 
 ## Was unter Wine geprüft ist und was nicht
 
-Wine ersetzt keine Abnahme unter echtem Windows. Stand der Prüfung (Wine 9.0, Xvfb):
+Wine ersetzt keine Abnahme unter echtem Windows. Gebaut wird mit dem Wine 9.0 aus Ubuntu; für den Start der App
+reicht Wine 9.0 nicht (Electron 45 bleibt dort in `new BrowserWindow` hängen, auch ein nacktes Electron-45-Testprogramm
+ohne Aether-Code). Mit **WineHQ 11.0** (`dl.winehq.org`, Pakete `wine-stable wine-stable-amd64 wine-stable-i386:i386`,
+installiert nach `/opt/wine-stable`, neben dem Ubuntu-Wine) läuft sie — dort mit `--disable-gpu` (nur für den Test;
+ohne den Schalter malt Chromium unter Wine unzuverlässig, auch das nackte Testprogramm).
 
 | Stufe | Ergebnis |
 |---|---|
-| kompiliert / paketiert | ja: `Aether.exe` PE32+ x86-64 mit Aether-Icon und -Versionsinfo, Installer und portable exe, `verify-windows-build.sh` ohne Befund |
-| installiert | ja: still (`/S /D=C:\Aether`) und über den Assistenten (Seiten Installationsart, Ordner, Verknüpfungen); Registry-Eintrag unter HKCU mit Version und Herausgeber, Verknüpfungen auf Desktop und im Startmenü |
-| aktualisiert / deinstalliert | siehe Abschlussbericht des Builds (Update an Ort und Stelle, Vault und App-Daten bleiben) |
-| gestartet | Server-Kindprozess ja: antwortet auf `/api/vault`, `/api/vault/tree`, `/vault-raw`, Seed in `Dokumente\Aether Vault`, Git-Hinweis. Das **Fenster nicht**: Electron 45 bleibt unter Wine 9.0 schon in `new BrowserWindow` hängen — auch ein nacktes Electron-45-Testprogramm ohne Aether-Code, mit und ohne `--disable-gpu`/`--no-sandbox`/virtuellen Desktop. |
-| nicht prüfbar unter Wine | Fenster und Oberfläche, Schließen-Dialog und Tray, Terminal (ConPTY liefert unter Wine keine Daten), `fetch` aus Node (Wine-Socket-Fehler `connect UNKNOWN`; betrifft `tessera-ctl` und die Abfrage laufender Agenten beim Schließen), SmartScreen, echte Agenten |
+| kompiliert / paketiert | ja: `Aether.exe` PE32+ x86-64 mit Aether-Icon und -Versionsinfo, Installer und portable exe, `verify-windows-build.sh` 40/40 |
+| installiert | ja (Wine 9 und 11): still (`/S`, `/S /D=C:\Aether`) und über den Assistenten (Installationsart „nur für mich“ vorgewählt, Ordner, Verknüpfungsseite — abgewählt → keine Desktop-Verknüpfung); Registry-Eintrag unter HKCU mit Name, Version, Herausgeber, Deinstaller; Startmenü-Eintrag |
+| aktualisiert | ja (Wine 9): 0.1.0 → 0.1.1 → 0.1.2 still über die alte Installation, gleicher Ordner, neue Version in Registry und Paket; Vault-Datei und App-Daten unverändert; gelöschte Desktop-Verknüpfung bleibt gelöscht |
+| deinstalliert | ja (Wine 9): Programmordner, Registry-Eintrag, Verknüpfungen weg; `Dokumente\Aether Vault` und `%APPDATA%\Aether` bleiben |
+| gestartet | ja (Wine 11): Server-Kindprozess antwortet (`/api/vault`, `/api/vault/tree`, `/vault-raw`, Provider-Liste mit „nicht installiert“-Hinweisen, Git-Hinweis), Seed in `Dokumente\Aether Vault`, das Fenster zeigt die Oberfläche, WebSocket-Aktualisierung live |
+| funktional | ja (Wine 11): Demo-Agent per `tessera-ctl.cmd` (Wrapper über `ELECTRON_RUN_AS_NODE`, Ausgabe über Pipes), Schließen mit wartendem Agenten → nativer Dialog „1 Agent arbeitet noch.“, „Im Hintergrund weiterlaufen lassen“ (Fenster zu, Server läuft), zweiter Start holt das Fenster zurück, „Beenden“ beendet Server und alle Prozesse und löscht die Statusdatei |
+| nicht prüfbar unter Wine | Terminal (ConPTY liefert unter Wine keine Daten), Tray-Symbol (kein Infobereich unter Xvfb), GPU-Darstellung, SmartScreen, Installation „für alle Benutzer“ mit UAC, echte Agenten (Claude Code/Codex), Windows-Pfade mit Leerzeichen im Benutzernamen |
+
+Unter Wine 9.0 zusätzlich nicht prüfbar: das Fenster (s. o.) und Nodes `fetch` (Socket-Fehler `connect UNKNOWN`; unter Wine 11 behoben).
+
+Prüfumgebung zum Nachstellen: eigener `WINEPREFIX`, `WINEDEBUG=-all`, `WINEDLLOVERRIDES="mscoree,mshtml=;powershell.exe=d"`,
+Xvfb mit 1600×1000; Statusdatei der App: `%APPDATA%\Aether\desktop-status.json` (Port des Servers).
