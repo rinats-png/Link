@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gewohnheiten</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg, #182628);
+    color: var(--fg, #e9e5db);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 2px; }
+  .sub { margin: 0 0 14px; color: var(--muted, #a8b4b1); font-size: 13px; }
+  .habit { padding: 10px 0; border-top: 1px solid var(--line, #24383b); }
+  .habit-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .habit-name { font-weight: 600; }
+  .habit-count { color: var(--muted, #a8b4b1); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .habit-count.full { color: var(--accent-2, #86c5b1); }
+  .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .day { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .day small { color: var(--muted, #a8b4b1); font-size: 11px; }
+  .dot {
+    width: 100%;
+    max-width: 2.25rem;
+    aspect-ratio: 1;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid var(--line, #24383b);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .dot[aria-pressed="true"] {
+    background: var(--accent, #e0956a);
+    border-color: var(--accent, #e0956a);
+  }
+  .dot:focus-visible { outline: 2px solid var(--accent-2, #86c5b1); outline-offset: 2px; }
+  .total {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line, #24383b);
+    color: var(--muted, #a8b4b1);
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gewohnheiten</h1>
+  <p class="sub" id="week"></p>
+  <div id="list"></div>
+  <div class="total">
+    <span id="total"></span>
+    <span id="status"></span>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  // Bridge to Tessera: requests carry a requestId, answers come back with the same id.
+  var DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  var DEFAULTS = ['Bewegung', 'Lesen', 'Wasser trinken', 'Früh schlafen'];
+  var LIGHT = { '--bg': '#f4f1ea', '--fg': '#1f2e30', '--muted': '#5f6f6c', '--line': '#d9d3c5', '--accent-2': '#3f8a74' };
+  var DARK = { '--bg': '#182628', '--fg': '#e9e5db', '--muted': '#a8b4b1', '--line': '#24383b', '--accent-2': '#86c5b1' };
+  var waiting = {};
+  var countEls = [];
+  var seq = 0;
+  var saveTimer = null;
+  var state = null;
+
+  function mondayOf(date) {
+    var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
+  var monday = mondayOf(new Date());
+  var weekKey = monday.getFullYear() + '-' + (monday.getMonth() + 1) + '-' + monday.getDate();
+
+  function emptyDays() {
+    return DAYS.map(function () { return false; });
+  }
+
+  function fresh(names) {
+    return {
+      weekKey: weekKey,
+      habits: (names || DEFAULTS).map(function (name) { return { name: String(name), days: emptyDays() }; })
+    };
+  }
+
+  // Keeps the habit names; checkmarks only survive within the same week.
+  function normalize(saved) {
+    if (!saved || !Array.isArray(saved.habits) || saved.habits.length === 0) return fresh();
+    var names = saved.habits.slice(0, 8).map(function (h) { return String((h && h.name) || 'Gewohnheit'); });
+    var s = fresh(names);
+    if (saved.weekKey === weekKey) {
+      s.habits.forEach(function (h, i) {
+        var src = saved.habits[i] && Array.isArray(saved.habits[i].days) ? saved.habits[i].days : [];
+        h.days = DAYS.map(function (_, d) { return src[d] === true; });
+      });
+    }
+    return s;
+  }
+
+  // Resolves with the reply, or null when there is no host or it does not answer within 3 s.
+  function ask(message) {
+    return new Promise(function (resolve) {
+      var host = window.parent !== window ? window.parent : null;
+      if (!host) { resolve(null); return; }
+      var id = 'g' + (++seq) + '-' + Date.now();
+      var timer = setTimeout(function () { delete waiting[id]; resolve(null); }, 3000);
+      waiting[id] = function (reply) { clearTimeout(timer); resolve(reply); };
+      try {
+        host.postMessage(Object.assign({}, message, { requestId: id }), '*');
+      } catch (e) {
+        clearTimeout(timer);
+        delete waiting[id];
+        resolve(null);
+      }
+    });
+  }
+
+  function setStatus(text) {
+    var node = document.getElementById('status');
+    if (node) node.textContent = text;
+  }
+
+  function applyTheme(msg) {
+    var root = document.documentElement;
+    var palette = msg.theme === 'light' ? LIGHT : DARK;
+    Object.keys(palette).forEach(function (name) { root.style.setProperty(name, palette[name]); });
+    if (typeof msg.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.accent)) {
+      root.style.setProperty('--accent', msg.accent);
+    }
+    if (msg.tokens && typeof msg.tokens === 'object') {
+      Object.keys(msg.tokens).forEach(function (name) {
+        var value = msg.tokens[name];
+        if (name.indexOf('--') === 0 && typeof value === 'string') root.style.setProperty(name, value);
+      });
+    }
+    root.style.colorScheme = msg.theme === 'light' ? 'light' : 'dark';
+  }
+
+  window.addEventListener('message', function (event) {
+    try {
+      if (window.parent === window || event.source !== window.parent) return;
+      var msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'tessera.data.result' && waiting[msg.requestId]) {
+        var done = waiting[msg.requestId];
+        delete waiting[msg.requestId];
+        done(msg);
+      } else if (msg.type === 'tessera.theme') {
+        applyTheme(msg);
+      }
+    } catch (e) {
+      // Ignore malformed messages.
+    }
+  });
+
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      ask({ type: 'tessera.data.set', data: state }).then(function (reply) {
+        setStatus(reply && reply.ok ? 'Gespeichert' : 'Nur in dieser Ansicht');
+      });
+    }, 250);
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function countOf(habit) {
+    return habit.days.filter(Boolean).length;
+  }
+
+  function updateCounts() {
+    var total = 0;
+    state.habits.forEach(function (habit, i) {
+      var n = countOf(habit);
+      total += n;
+      var node = countEls[i];
+      if (node) {
+        node.textContent = n + ' von 7';
+        node.classList.toggle('full', n === 7);
+      }
+    });
+    document.getElementById('total').textContent =
+      'Insgesamt ' + total + ' von ' + (state.habits.length * 7);
+  }
+
+  function render() {
+    var list = document.getElementById('list');
+    list.textContent = '';
+    countEls = [];
+    state.habits.forEach(function (habit) {
+      var section = el('section', 'habit');
+      var top = el('div', 'habit-top');
+      top.appendChild(el('span', 'habit-name', habit.name));
+      var count = el('span', 'habit-count');
+      top.appendChild(count);
+      countEls.push(count);
+      section.appendChild(top);
+
+      var days = el('div', 'days');
+      DAYS.forEach(function (label, di) {
+        var cell = el('div', 'day');
+        cell.appendChild(el('small', null, label));
+        var dot = el('button', 'dot');
+        dot.type = 'button';
+        dot.setAttribute('aria-label', habit.name + ', ' + label);
+        dot.setAttribute('aria-pressed', String(habit.days[di]));
+        dot.addEventListener('click', function () {
+          habit.days[di] = !habit.days[di];
+          dot.setAttribute('aria-pressed', String(habit.days[di]));
+          updateCounts();
+          save();
+        });
+        cell.appendChild(dot);
+        days.appendChild(cell);
+      });
+      section.appendChild(days);
+      list.appendChild(section);
+    });
+    updateCounts();
+  }
+
+  function weekLabel() {
+    try {
+      return 'Woche ab ' + monday.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+    } catch (e) {
+      return 'Diese Woche';
+    }
+  }
+
+  try {
+    document.getElementById('week').textContent = weekLabel();
+    state = fresh();
+    render();
+    ask({ type: 'tessera.data.get' }).then(function (reply) {
+      try {
+        if (reply && reply.ok) {
+          state = normalize(reply.data);
+          setStatus('Gespeichert');
+        } else {
+          setStatus('Nur in dieser Ansicht');
+        }
+        render();
+      } catch (e) {
+        setStatus('Nur in dieser Ansicht');
+      }
+    });
+  } catch (e) {
+    document.getElementById('list').textContent = 'Die Karte konnte nicht geladen werden.';
+  }
+})();
+</script>
+</body>
+</html>

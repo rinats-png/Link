@@ -1,0 +1,447 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Brain,
+  Check,
+  ChevronRight,
+  Copy,
+  FilePlus,
+  FileText,
+  GitBranch,
+  Globe,
+  ListChecks,
+  Pencil,
+  Redo2,
+  Search,
+  Terminal,
+  Undo2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type { ChatFile, ChatMessage, ChatStep, RunStatus, StepKind } from '@shared/types';
+import { api } from '../../lib/api';
+import { displayName } from '../../lib/paths';
+import { toast } from '../../ui/overlays';
+import { request } from '../actions';
+import { useChats } from '../../store/chats';
+import { useTabs } from '../../store/tabs';
+import { Markdown } from './markdown';
+import { Tile } from './Tile';
+import {
+  copyText,
+  fmtClock,
+  fmtCost,
+  fmtDuration,
+  fmtStepTime,
+  fmtTokens,
+  isRunning,
+  plural,
+  splitUserText,
+  stepCounts,
+  viaLabel,
+} from './util';
+
+const WINDOW = 40;
+
+const STEP_ICON: Record<StepKind, typeof FileText> = {
+  read: FileText,
+  edit: Pencil,
+  create: FilePlus,
+  run: Terminal,
+  search: Search,
+  web: Globe,
+  think: Brain,
+  task: ListChecks,
+  other: Wrench,
+};
+
+/** Re-renders every second while `on`, for running timers. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+function CopyBtn({ text, label = 'Kopieren' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className="icon-btn sm"
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        void copyText(text).then((ok) => {
+          if (!ok) return;
+          setDone(true);
+          setTimeout(() => setDone(false), 1200);
+        });
+      }}
+    >
+      {done ? <Check size={13} strokeWidth={1.75} /> : <Copy size={13} strokeWidth={1.75} />}
+    </button>
+  );
+}
+
+function Mono({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="mono-block">
+      <div className="mono-head">
+        <span>{label}</span>
+        <CopyBtn text={text} />
+      </div>
+      <pre>{text}</pre>
+    </div>
+  );
+}
+
+/** Everything the agent did on the way, folded into one line. */
+function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
+  const steps = m.steps ?? [];
+  const live = m.status === 'working' || m.status === 'waiting';
+  const now = useNow(live);
+  const [open, setOpen] = useState(false);
+  const [detail, setDetail] = useState<Set<string>>(new Set());
+  const running = steps.find((s) => isRunning(s, m));
+  const last = steps.at(-1);
+  const counts = stepCounts(steps);
+  if (!steps.length && !live) return null;
+
+  let current: string;
+  let since: number | undefined;
+  if (m.status === 'waiting') current = 'Wartet auf dich';
+  else if (running) (current = running.label), (since = running.at);
+  else if (live && last) (current = last.label), (since = last.endedAt ?? last.at);
+  else if (live) (current = 'Arbeitet …'), (since = m.startedAt);
+  else current = '';
+
+  const toggle = (id: string) =>
+    setDetail((d) => {
+      const n = new Set(d);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+
+  return (
+    <div className="fold" data-open={open}>
+      <button className="fold-row" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <ChevronRight size={13} strokeWidth={1.75} className="chev" />
+        {live ? <span className="dot" data-status={m.status === 'waiting' ? 'waiting' : 'working'} /> : null}
+        {live ? (
+          <span className={`fold-now${running ? ' mono' : ''}`}>{current}</span>
+        ) : null}
+        {live && since != null && m.status !== 'waiting' ? <span className="fold-time">{fmtDuration(now - since)}</span> : null}
+        {counts ? <span className={`fold-counts${live ? ' dim' : ''}`}>{counts}</span> : null}
+        {!live && !counts && status !== 'working' ? <span className="fold-counts">Schritte</span> : null}
+      </button>
+      {open && steps.length > 0 && (
+        <ul className="fold-list">
+          {steps.map((s: ChatStep) => {
+            const Icon = STEP_ICON[s.kind] ?? Wrench;
+            const run = isRunning(s, m);
+            const has = !!(s.detail || s.output);
+            const isOpen = detail.has(s.id);
+            return (
+              <li key={s.id}>
+                <button className="step-row" aria-expanded={has ? isOpen : undefined} onClick={() => has && toggle(s.id)} data-has={has}>
+                  {run ? <span className="dot" data-status="working" /> : <Icon size={13} strokeWidth={1.75} className="step-icon" />}
+                  <span className="step-label mono">{s.label}</span>
+                  {!run && s.ok === true ? <Check size={12} strokeWidth={2} className="ok" aria-label="ok" /> : null}
+                  {!run && s.ok === false ? <X size={12} strokeWidth={2} className="bad" aria-label="fehlgeschlagen" /> : null}
+                  <span className="step-time">{s.endedAt ? fmtStepTime(s.endedAt - s.at) : ''}</span>
+                </button>
+                {isOpen && (
+                  <div className="step-detail">
+                    {s.detail ? <Mono label="Eingabe" text={s.detail} /> : null}
+                    {s.output ? <Mono label="Ausgabe" text={s.output} /> : null}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function UserMessage({ m }: { m: ChatMessage }) {
+  const parts = useMemo(() => splitUserText(m.text), [m.text]);
+  const files = [...new Set([...(m.attachments ?? []).map((a) => a.path), ...parts.files])];
+  return (
+    <div className="msg msg-user" data-mid={m.id}>
+      {m.via ? <div className="msg-via">{viaLabel(m.via)}</div> : null}
+      <div className="bubble">
+        {files.length > 0 && (
+          <div className="tiles">
+            {files.map((p) => (
+              <Tile key={p} path={p} />
+            ))}
+          </div>
+        )}
+        {parts.body ? <div className="bubble-text">{parts.body}</div> : null}
+        {(parts.skills.length > 0 || parts.refs.length > 0) && (
+          <div className="pills">
+            {parts.skills.map((s) => (
+              <span key={s} className="pill">
+                /{s}
+              </span>
+            ))}
+            {parts.refs.map((r) => (
+              <span key={r.path} className="pill" title={`${r.kind} · ${r.path}`}>
+                @{displayName(r.path) || r.path}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Changes({ path, m }: { path: string; m: ChatMessage }) {
+  const ch = m.changes;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!ch || ch.files.length === 0) return null;
+  const add = ch.files.reduce((n, f) => n + f.added, 0);
+  const rem = ch.files.reduce((n, f) => n + f.removed, 0);
+  const act = async (fn: () => Promise<void>, what: string) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      toast(`${what} geht gerade nicht: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="changes">
+      <div className="changes-row">
+        <button
+          className="changes-main"
+          aria-expanded={open}
+          onClick={() => {
+            if (!request('open-diff', { chat: path, messageId: m.id })) setOpen((o) => !o);
+          }}
+        >
+          <ChevronRight size={13} strokeWidth={1.75} className="chev" data-open={open} />
+          <span>{plural(ch.files.length, 'Datei', 'Dateien')} geändert</span>
+          <span className="diffstat">
+            <span className="plus">+{add}</span> <span className="minus">−{rem}</span>
+          </span>
+        </button>
+        {ch.undone ? (
+          <>
+            <span className="changes-note">rückgängig gemacht</span>
+            <button className="btn ghost sm" disabled={busy} onClick={() => void act(() => useChats.getState().redo(path, m.id), 'Wiederherstellen')}>
+              <Redo2 size={13} strokeWidth={1.75} /> Wiederherstellen
+            </button>
+          </>
+        ) : (
+          <button className="btn ghost sm" disabled={busy} onClick={() => void act(() => useChats.getState().undo(path, m.id), 'Rückgängig')}>
+            <Undo2 size={13} strokeWidth={1.75} /> Rückgängig
+          </button>
+        )}
+      </div>
+      {open && (
+        <ul className="changes-list">
+          {ch.files.map((f) => (
+            <li key={f.path}>
+              <span className="mono changes-file">{f.path}</span>
+              {f.status !== 'modified' ? <span className="changes-status">{{ added: 'neu', deleted: 'gelöscht', renamed: 'umbenannt' }[f.status]}</span> : null}
+              <span className="diffstat">
+                <span className="plus">+{f.added}</span> <span className="minus">−{f.removed}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Footer({ path, m, startId, onJump }: { path: string; m: ChatMessage; startId?: string; onJump(id: string): void }) {
+  const u = m.usage;
+  const bits: string[] = [];
+  if (m.startedAt && m.endedAt) bits.push(fmtDuration(m.endedAt - m.startedAt));
+  if (m.endedAt) bits.push(fmtClock(m.endedAt));
+  if (u && u.outputTokens > 0) bits.push(`${fmtTokens(u.outputTokens)} Tokens`);
+  if (u?.costUsd != null) bits.push(fmtCost(u.costUsd));
+  if (u?.model) bits.push(u.model);
+  const title = u ? `${fmtTokens(u.inputTokens)} gelesen${u.cacheReadTokens ? `, davon ${fmtTokens(u.cacheReadTokens)} aus dem Cache` : ''} · ${fmtTokens(u.outputTokens)} geschrieben` : undefined;
+  const branch = async () => {
+    try {
+      const p = await useChats.getState().branch(path, m.id);
+      useTabs.getState().open(p);
+    } catch (err) {
+      toast(`Abzweigen geht gerade nicht: ${(err as Error).message}`);
+    }
+  };
+  if (!bits.length && !m.text) return null;
+  return (
+    <div className="foot">
+      <span className="foot-info" title={title}>
+        {bits.join(' · ')}
+      </span>
+      <span className="foot-actions">
+        {m.text ? <CopyBtn text={m.text} label="Als Markdown kopieren" /> : null}
+        <button className="icon-btn sm" aria-label="Hier abzweigen" title="Hier abzweigen" onClick={() => void branch()}>
+          <GitBranch size={13} strokeWidth={1.75} />
+        </button>
+        {startId ? (
+          <button className="icon-btn sm" aria-label="Zum Anfang des Zugs" title="Zum Anfang des Zugs" onClick={() => onJump(startId)}>
+            <ArrowUp size={13} strokeWidth={1.75} />
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+function AssistantMessage({
+  path,
+  m,
+  status,
+  prevUser,
+  onJump,
+}: {
+  path: string;
+  m: ChatMessage;
+  status: RunStatus;
+  prevUser?: ChatMessage;
+  onJump(id: string): void;
+}) {
+  const live = m.status === 'working' || m.status === 'waiting';
+  const finished = !live && (m.status === 'done' || m.status === 'stopped' || m.status === 'error' || m.status === undefined);
+  const resend = () => {
+    if (prevUser) void useChats.getState().send(path, prevUser.text).catch(() => undefined);
+  };
+  return (
+    <div className="msg msg-ai" data-mid={m.id} data-status={m.status}>
+      <Fold m={m} status={status} />
+      {m.text ? <Markdown text={m.text} /> : null}
+      {m.status === 'stopped' ? <div className="msg-note">Gestoppt</div> : null}
+      {m.status === 'error' ? (
+        <div className="msg-error">
+          <span>{m.error ?? 'Der Zug ist mit einem Fehler beendet worden.'}</span>
+          {prevUser ? (
+            <button className="btn ghost sm" onClick={resend}>
+              Nochmal senden
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {finished ? <Changes path={path} m={m} /> : null}
+      {finished ? <Footer path={path} m={m} startId={prevUser?.id} onJump={onJump} /> : null}
+    </div>
+  );
+}
+
+/** The scrolling conversation: pinned to the bottom while you are there, "↓ Neueste" when you scrolled up. */
+export function Thread({ path, chat, status, note }: { path: string; chat: ChatFile; status: RunStatus; note?: string[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const colRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
+  const [limit, setLimit] = useState(WINDOW);
+  const switched = useChats((s) => s.switched[path]);
+
+  const messages = chat.messages;
+  const first = Math.max(0, messages.length - limit);
+  const visible = messages.slice(first);
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+
+  const toBottom = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+  const onScroll = () => {
+    const el = scrollRef.current!;
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    setAtBottom(pinned.current);
+  };
+
+  // Sending a message always brings you down.
+  useLayoutEffect(() => {
+    pinned.current = true;
+    toBottom();
+  }, [lastUser?.id]);
+
+  useLayoutEffect(() => {
+    if (pinned.current) toBottom();
+  });
+
+  useEffect(() => {
+    const col = colRef.current;
+    if (!col) return;
+    const ro = new ResizeObserver(() => {
+      if (pinned.current) toBottom();
+      else {
+        const el = scrollRef.current!;
+        setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 48);
+      }
+    });
+    ro.observe(col);
+    return () => ro.disconnect();
+  }, []);
+
+  const jump = (id: string) =>
+    colRef.current?.querySelector(`[data-mid="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+
+  const showSwitched = switched && switched.messageCount === messages.length;
+
+  return (
+    <div className="thread">
+      <div className="thread-scroll" ref={scrollRef} onScroll={onScroll}>
+        <div className="col thread-col" ref={colRef}>
+          {first > 0 && (
+            <button className="older" onClick={() => setLimit((l) => l + WINDOW)}>
+              Ältere zeigen ({first})
+            </button>
+          )}
+          {visible.map((m, i) => {
+            const idx = first + i;
+            const prevUser = m.role === 'assistant' ? [...messages.slice(0, idx)].reverse().find((x) => x.role === 'user') : undefined;
+            return (
+              <div key={m.id} className="turn-item">
+                {chat.clearedAt === idx && idx > 0 ? <div className="cleared">Neues Gespräch</div> : null}
+                {m.role === 'user' ? (
+                  <UserMessage m={m} />
+                ) : (
+                  <AssistantMessage path={path} m={m} status={status} prevUser={prevUser} onJump={jump} />
+                )}
+              </div>
+            );
+          })}
+          {showSwitched ? (
+            <div className="msg-note">Gewechselt zu {switched.to} · deine nächste Nachricht nimmt den Verlauf mit</div>
+          ) : null}
+          {note?.map((l, i) => (
+            <div key={i} className="msg-note">
+              {l}
+            </div>
+          ))}
+        </div>
+      </div>
+      {!atBottom && (
+        <button
+          className="jump"
+          onClick={() => {
+            pinned.current = true;
+            scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+          }}
+        >
+          <ArrowDown size={13} strokeWidth={1.75} /> Neueste
+        </button>
+      )}
+    </div>
+  );
+}

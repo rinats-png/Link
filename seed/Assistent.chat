@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "seed-assistent",
+  "provider": "claude",
+  "permission": "edits",
+  "assistant": true,
+  "messages": [],
+  "createdAt": 1796029200000,
+  "updatedAt": 1796029200000
+}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "seed-zweiter-chat",
+  "provider": "demo",
+  "permission": "readonly",
+  "messages": [],
+  "createdAt": 1796029200000,
+  "updatedAt": 1796029200000
+}

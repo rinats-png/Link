@@ -1,7 +1,59 @@
 {
   "nodes": [
-    { "id": "a1b2c3d4e5f60001", "type": "file", "file": "Willkommen.md", "x": 0, "y": 0, "width": 380, "height": 320 },
-    { "id": "a1b2c3d4e5f60002", "type": "file", "file": "Beispiel/Erster Chat.chat", "x": 420, "y": 0, "width": 440, "height": 560 }
+    {
+      "id": "seed-node-ideen",
+      "type": "file",
+      "file": "Beispiel/Ideen.md",
+      "x": 0,
+      "y": 0,
+      "width": 380,
+      "height": 360
+    },
+    {
+      "id": "seed-node-gewohnheiten",
+      "type": "file",
+      "file": "Beispiel/Gewohnheiten.html",
+      "x": 420,
+      "y": 0,
+      "width": 460,
+      "height": 360
+    },
+    {
+      "id": "seed-node-bedienung",
+      "type": "text",
+      "x": 920,
+      "y": 0,
+      "width": 320,
+      "height": 360,
+      "text": "**Bedienung**\n\n- Doppelklick auf eine freie Stelle: neuer Chat\n- Ziehen verschiebt, die Ecke ändert die Größe\n- Mehrere auswählen, dann „An alle senden“ oder „Fokus“"
+    },
+    {
+      "id": "seed-group-ausprobieren",
+      "type": "group",
+      "label": "Zum Ausprobieren",
+      "x": 0,
+      "y": 400,
+      "width": 880,
+      "height": 500
+    },
+    {
+      "id": "seed-node-erster",
+      "type": "file",
+      "file": "Beispiel/Erster Chat.chat",
+      "x": 40,
+      "y": 460,
+      "width": 380,
+      "height": 400
+    },
+    {
+      "id": "seed-node-zweiter",
+      "type": "file",
+      "file": "Beispiel/Zweiter Chat.chat",
+      "x": 460,
+      "y": 460,
+      "width": 380,
+      "height": 400
+    }
   ],
   "edges": []
 }

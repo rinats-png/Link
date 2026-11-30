@@ -1,24 +1,43 @@
 {
   "version": 1,
-  "id": "seedchat0001",
+  "id": "seed-erster-chat",
   "provider": "demo",
   "permission": "readonly",
   "messages": [
     {
       "id": "m1",
       "role": "user",
-      "text": "Was kann ich hier machen?"
+      "text": "Lies Ideen.md und sag mir, womit ich anfangen soll."
     },
     {
       "id": "m2",
       "role": "assistant",
-      "text": "Ich bin ein Demo-Agent. Schreib mir eine Aufgabe – ich arbeite in diesem Ordner und zeige dir jeden Schritt.",
+      "text": "Mit dem Gewohnheits-Tracker. Er ist klein, und die Karte liegt schon auf demselben Board, als Gewohnheiten.html.\n\nDanach der Tagesplan. Er ist mittelgroß, weil er erst eine Aufgabenliste einlesen und sortieren muss.\n\nSag Bescheid, wenn ich dir beim Tracker helfen soll, etwa mit einer neuen Gewohnheit.",
       "status": "done",
-      "steps": [{ "id": "s1", "kind": "think", "label": "Überlegt", "at": 1764460800000 }],
-      "startedAt": 1764460800000,
-      "endedAt": 1764460802000
+      "steps": [
+        {
+          "id": "s1",
+          "kind": "read",
+          "label": "liest Ideen.md",
+          "detail": "Beispiel/Ideen.md",
+          "output": "# Ideen\n\nWas ich mit Tessera ausprobieren will. Keine feste Reihenfolge, nur sammeln.\n\n## Kleine Werkzeuge\n\n- Gewohnheiten für die Woche verfolgen (die Karte Gewohnheiten.html)",
+          "ok": true,
+          "at": 1796029201000,
+          "endedAt": 1796029201400
+        },
+        {
+          "id": "s2",
+          "kind": "think",
+          "label": "wägt Aufwand ab",
+          "ok": true,
+          "at": 1796029201500,
+          "endedAt": 1796029202600
+        }
+      ],
+      "startedAt": 1796029201000,
+      "endedAt": 1796029202800
     }
   ],
-  "createdAt": 1764460800000,
-  "updatedAt": 1764460802000
+  "createdAt": 1796028600000,
+  "updatedAt": 1796029202800
 }

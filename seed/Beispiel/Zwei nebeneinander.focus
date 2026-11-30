@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "items": [
+    "Beispiel/Erster Chat.chat",
+    "Beispiel/Zweiter Chat.chat"
+  ],
+  "layout": "tiles",
+  "sizes": [
+    1,
+    1
+  ],
+  "canvas": "Beispiel/Board.canvas"
+}

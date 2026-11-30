@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { RunStatus, Settings } from '@shared/types';
+import type { RunStatus, Settings, TurnUsage } from '@shared/types';
 
 /**
  * Server-internal events. Modules talk through these instead of importing each other.
@@ -12,7 +12,9 @@ export interface BusEvents {
   'vault.deleted': { path: string; trashId: string };
   'vault.restored': { path: string; trashId: string };
   /** An agent turn ended. Emitted by server/agents, consumed by server/flows. */
-  'chat.finished': { path: string; messageId: string; status: RunStatus; text: string };
+  'chat.finished': { path: string; messageId: string; status: RunStatus; text: string; workdir: string; usage?: TurnUsage };
+  /** An agent turn got its slot and the provider is about to start (messageId = the assistant message). */
+  'chat.started': { path: string; messageId: string; workdir: string };
   'settings.changed': Settings;
 }
 
