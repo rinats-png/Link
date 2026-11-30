@@ -146,7 +146,6 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${await t.listen()}`;
   const rt = t.ctx.chats as ChatRuntime;
   rt.registerProvider(new ScriptProvider());
-  rt.registerProvider(new BlindProvider());
   rt.registerProvider(offlineCodex);
 });
 
@@ -496,6 +495,8 @@ describe('handoff with facts', () => {
     const other = await tmpDir('tessera-modes-sender-');
     const d2 = await folder();
     await call('PUT', '/api/projects', { folder: d2, workdir: other });
+    const rt = t.ctx.chats as ChatRuntime;
+    rt.registerProvider(new BlindProvider());
     const p = await chat(d, 'Blind');
     await call('PATCH', '/api/chats/meta', { path: p, provider: 'blind' });
     await t.ctx.chats.send(p, 'Prüfe das', { attachments: [{ path: other, name: 'sender', kind: 'folder' }] });
@@ -504,6 +505,8 @@ describe('handoff with facts', () => {
     expect(input.addDirs ?? []).not.toContain(other);
     expect(input.prompt).toContain(`Der vorherige Agent hat in ${other} gearbeitet; du kannst es nicht direkt öffnen.`);
     expect(input.prompt).not.toContain(`(folder): ${other}`);
+    // Out of the way of the casting in later tests.
+    rt.registerProvider({ ...offlineCodex, id: 'blind' });
     await fs.rm(other, { recursive: true, force: true });
   });
 });
