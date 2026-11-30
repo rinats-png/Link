@@ -97,8 +97,8 @@ ctx.onClose(fn: () => void | Promise<void>)   // Aufräumen beim Beenden (close(
 `tag` ist eine freie Marke des Absenders; sie reist durch die Warteschlange und kommt in `chat.started`/`chat.finished` zurück.
 `context`-Haken werden vor **jedem** Zug gefragt (auch bei getippten Nachrichten); ihr Text steht mit `hiddenContext`
 im verborgenen Kontext des Prompts, nie im Verlauf. Optionen eingereihter Nachrichten liegen in `.tessera/chat-queue.json`
-und überleben einen Neustart (die `.chat`-Datei hält nur `id`, `text`, `at`). Nach einem Neustart setzt sich eine
-Warteschlange erst fort, wenn der nächste Zug des Chats endet (die Flow-Engine schickt ihre eigenen Einträge selbst neu).
+und überleben einen Neustart (die `.chat`-Datei hält nur `id`, `text`, `at`). Nach einem Neustart setzt die Laufzeit
+offene Warteschlangen von selbst fort (nach 1 s, Chat für Chat; Einträge mit `tag` schickt die Flow-Engine selbst neu).
 Beim Beenden stoppt die Laufzeit laufende Züge (Status `stopped`, Fehler „Beim Neustart unterbrochen“), startet nichts
 aus der Warteschlange und schreibt alle Dateien; neue `send` werden mit 503 abgelehnt.
 Bus: `chat.started { path, messageId, workdir, tag?, queueId? }`,
