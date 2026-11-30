@@ -5,6 +5,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { refusalReason, windowHostFor } from '../server/security';
+import { fromThisComputer } from '../web/src/lib/urls';
 import { startServer, type TestServer } from './harness';
 import { tmpDir } from './helpers';
 
@@ -46,6 +47,8 @@ describe.skipIf(!playwright)('in a real browser (Chromium, as in the desktop she
     s = await startServer();
     other = http.createServer((r, res) => {
       seen.push(String(r.headers.cookie ?? ''));
+      // Leads the frame on to the window's host name on this server's own port.
+      if (r.url === '/weiter') return void res.writeHead(302, { location: `http://${s.ctx.auth.windowHost}:${otherPort}/ziel` }).end();
       res.end('<p>fremder Server</p>');
     });
     await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', () => resolve()));
@@ -84,6 +87,38 @@ describe.skipIf(!playwright)('in a real browser (Chromium, as in the desktop she
     for (const u of [`http://127.0.0.1:${otherPort}/`, `http://localhost:${otherPort}/`]) await page.goto(u);
     expect(seen.length).toBe(3);
     expect(seen.join('\n')).not.toContain(s.ctx.auth.cookieName);
+    await ctx.close();
+  });
+
+  it('a page of this computer in the web view cannot take the cookie along to the window host on its own port', async () => {
+    const login = new URL(s.t.loginUrl());
+    login.port = new URL(s.base).port;
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(login.href);
+    await page.goto(`http://${s.ctx.auth.windowHost}:${login.port}/api/activity`);
+    // The frame as the web view and link nodes build it (WebView.tsx, NodeView.tsx).
+    const frame = (src: string, credentialless: boolean) =>
+      page.evaluate(([u, cl]: [string, boolean]) => {
+        const doc = (globalThis as any).document;
+        const f = doc.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin allow-popups');
+        f.referrerPolicy = 'no-referrer';
+        if (cl) f.setAttribute('credentialless', '');
+        f.src = u;
+        doc.body.append(f);
+        return new Promise((r) => (f.onload = r));
+      }, [src, credentialless] as [string, boolean]);
+    const src = `http://127.0.0.1:${otherPort}/weiter`;
+    expect(fromThisComputer(src)).toBe(true);
+    seen.length = 0;
+    await frame(src, fromThisComputer(src));
+    expect(seen).toHaveLength(2);
+    expect(seen.join('\n')).not.toContain(s.ctx.auth.cookieName);
+    // Without `credentialless` the browser sends it along (same host name, same site).
+    seen.length = 0;
+    await frame(src, false);
+    expect(seen.join('\n')).toContain(s.ctx.auth.cookieName);
     await ctx.close();
   });
 

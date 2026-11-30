@@ -47,7 +47,12 @@ steht in keiner Umgebungsvariable und in keiner Datei.
   `http://aether-<Zufall>.localhost:<anderer Port>` einbettet, würde das Cookie dorthin schicken (gleicher Name, gleiche
   Site); die Web-Ansicht lehnt diesen Namen deshalb auf jedem Port ab, ebenso jeden Loopback-Namen auf dem Port der App
   (`web/src/lib/urls.ts`, `embeddable`; getestet in `tests/security-web.test.ts`). Im Entwicklungsbetrieb (Vite auf 5173)
-  kennt die Seite den Port des Servers (4517) nicht; dort gilt nur der Namensschutz.
+  kennt die Seite den Port des Servers (4517) nicht; dort gilt nur der Namensschutz. Weil eine eingebettete Seite den Namen
+  lesen und ihren Rahmen dorthin umleiten kann, gilt zusätzlich: die Hülle entfernt das Cookie aus jeder Anfrage an den
+  Fenster-Namen auf einem anderen Port und lässt Rahmen weder dorthin navigieren noch umleiten (`desktop/frames.ts`); im
+  Browser betten Web-Ansicht und Link-Knoten Seiten dieses Rechners (Loopback, `*.localhost`) `credentialless` ein, ohne
+  Cookies des Browsers (`fromThisComputer`, getestet in `tests/window-host.test.ts`). Rahmen mit Vault-Dateien (Karten)
+  zeigen nur Vault-Dateien; Links daraus öffnen im Standard-Browser.
 - Eigene Anfragen der Hülle (`/api/activity`, Ticket für Vault-Dateien) und die Statusdatei nutzen `http://127.0.0.1:<port>`:
   Node löst `*.localhost` nicht auf jedem System auf.
 - Der Server antwortet lokal nur, wer das Geheimnis seines Starts zeigt. Die Hülle bekommt es als einzige über den

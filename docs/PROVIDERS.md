@@ -262,17 +262,19 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     (`.gemini/commands`), Skills (`.gemini/skills`, `.agents/skills`) und Agenten (`.gemini/agents`). Hooks und MCP-Server aus
     `<Arbeitsordner>/.gemini/settings.json` startet 0.71.1 laut Quelltext in einem so vertrauten Ordner nicht. Das gilt in
     jeder Rechte-Stufe, auch in `readonly`. Der Adapter tut deshalb zweierlei (`gemini.ts`):
-    (1) **Freigabe vor dem Start**: bringt der Arbeitsordner oder ein Ordner darüber (bis ausschließlich zum Benutzerordner)
+    (1) **Freigabe vor dem Start**: bringt der Arbeitsordner oder ein Ordner darüber (bis zur Wurzel; der Benutzerordner selbst zählt nicht)
     `.env`, `.gemini/.env`, `.gemini/settings.json`, `.gemini/commands`, `.gemini/skills`, `.gemini/agents`, `.gemini/extensions`
     oder `.agents/skills` mit, startet der Zug erst nach einer Rückfrage („Gemini in einem Ordner mit eigener
     Gemini-Konfiguration starten“, mit der Liste der Dateien). Ablehnen beendet den Zug mit „Gemini wurde nicht gestartet: …“.
-    „Immer erlauben“ gilt für diesen Chat, solange sich die genannten Dateien nicht ändern, und nur bis zum Neustart der App
-    (der Adapter hat keinen eigenen Speicher). Ein Flow wartet an dieser Stelle auf den Nutzer.
+    „Immer erlauben“ gilt für diesen Chat, solange sich der Inhalt der genannten Dateien und Ordner nicht ändert (Hash über
+    alle Dateien darin), und nur bis zum Neustart der App (der Adapter hat keinen eigenen Speicher). Unmittelbar vor dem Start
+    wird der Inhalt erneut gelesen; hat er sich während der Rückfrage geändert, fragt der Adapter noch einmal. Ein Flow wartet an dieser Stelle auf den Nutzer.
     (2) **Vorbelegte Variablen**: was über Ziel, Schlüssel und gestartete Programme entscheidet (`GEMINI_API_KEY`,
     `GOOGLE_API_KEY`, `GOOGLE_GENAI_USE_*`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT|LOCATION`,
     `GOOGLE_GEMINI_BASE_URL`, `GOOGLE_VERTEX_BASE_URL`, `CODE_ASSIST_ENDPOINT`, die Proxy-Variablen, `NODE_OPTIONS`,
     `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_EXTRA_CA_CERTS`, `GEMINI_SANDBOX`, `GEMINI_SYSTEM_MD`, `GEMINI_WRITE_SYSTEM_MD`,
-    `GEMINI_CLI_SYSTEM_SETTINGS_PATH|DEFAULTS_PATH`, die Telemetrie-Adressen), steht schon in der Umgebung des Prozesses — mit dem
+    `GEMINI_CLI_SYSTEM_SETTINGS_PATH|DEFAULTS_PATH`, die Telemetrie-Adressen, `GEMINI_CLI_ACTIVITY_LOG_TARGET`, `GEMINI_CLI_IDE_*`,
+    `CLOUDSDK_CONFIG`, `GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES`, `GOOGLE_CLOUD_ACCESS_TOKEN`), steht schon in der Umgebung des Prozesses — mit dem
     Wert aus der Umgebung der App, sonst aus der eigenen Datei des Nutzers (`~/.gemini/.env`, sonst `~/.env`), sonst leer. Was
     gesetzt ist, überschreibt das CLI aus einer `.env` nicht; die `.env` eines Arbeitsordners kann diese Variablen also auch
     nach einer Freigabe nicht setzen. Ein Schlüssel, der nur in der `.env` eines Arbeitsordners steht, gilt damit nicht (die

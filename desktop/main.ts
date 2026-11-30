@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, Menu, nativeImage, screen, session, shell, 
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { leavesVaultFile, otherPortOfWindowHost } from './frames';
 import { extendPath } from './path-env';
 import { clearStaleStatus } from './status';
 
@@ -69,6 +70,7 @@ async function start(): Promise<void> {
   await extendPath();
   Menu.setApplicationMenu(buildMenu());
   guardPermissions();
+  guardWindowCookie();
   if ((await clearStaleStatus(STATUS_FILE)) === 'stale') logLine('stale status file from an earlier run removed');
   try {
     server = await startServer();
@@ -450,6 +452,29 @@ function guardContents(contents: WebContents): void {
     if (sameOrigin(url)) return;
     e.preventDefault();
     openExternal(url);
+  });
+  // Frames inside the page (web view, link nodes, cards): never onto the window's host name on another port, and a
+  // card's frame keeps showing vault files only.
+  contents.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame || !server) return;
+    if (otherPortOfWindowHost(e.url, server.host, server.port)) return e.preventDefault();
+    if (!leavesVaultFile(e.frame?.url ?? '', e.url, origin())) return;
+    e.preventDefault();
+    openExternal(e.url);
+  });
+  contents.on('will-redirect', (e) => {
+    if (server && otherPortOfWindowHost(e.url, server.host, server.port)) e.preventDefault();
+  });
+}
+
+/** The window cookie goes to the app's own port only, whatever a page in the window asks for. */
+function guardWindowCookie(): void {
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = details.requestHeaders;
+    if (server && otherPortOfWindowHost(details.url, server.host, server.port)) {
+      for (const name of Object.keys(headers)) if (name.toLowerCase() === 'cookie') delete headers[name];
+    }
+    callback({ requestHeaders: headers });
   });
 }
 

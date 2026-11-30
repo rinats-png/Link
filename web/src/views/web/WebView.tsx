@@ -7,7 +7,7 @@ import { api } from '../../lib/api';
 import { displayName } from '../../lib/paths';
 import { useFileJson } from '../../store/vault';
 import { promptDialog, toast } from '../../ui/overlays';
-import { embeddable, openExternal, safeHttpUrl as normalizeAddress } from '../../lib/urls';
+import { embeddable, fromThisComputer, openExternal, safeHttpUrl as normalizeAddress } from '../../lib/urls';
 import './web.css';
 import { PRODUCT_NAME } from '../../lib/product';
 
@@ -191,6 +191,7 @@ export function WebView({ path, mode, active }: ViewProps) {
             src={url}
             sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
             referrerPolicy="no-referrer"
+            {...(fromThisComputer(url) ? { credentialless: true } : {})}
             onLoad={() => setLoadedFrame(true)}
             style={mode === 'canvas' && !active ? { pointerEvents: 'none' } : undefined}
           />

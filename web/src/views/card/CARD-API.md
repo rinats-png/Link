@@ -3,7 +3,9 @@
 Eine Karte ist eine einzelne `.html`-Datei im Vault (CSS und JS inline). Sie läuft in einem `<iframe>` mit
 `sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"`, **ohne** `allow-same-origin`:
 eigener, undurchsichtiger Origin. Sie erreicht weder die App noch Vault-Dateien noch `localStorage`/Cookies.
-Reden kann sie nur über `postMessage` mit `window.parent`. Der Vertrag steht in `shared/types.ts` (`CardRequest`, `CardResponse`).
+Reden kann sie nur über `postMessage` mit `window.parent`. Die Brücke antwortet nur dem ersten Dokument im Rahmen: lädt der
+Rahmen ein anderes (Link, Neuladen durch die Karte), baut die App die Karte neu auf; in der Desktop-App öffnen Links aus
+Karten im Standard-Browser. Der Vertrag steht in `shared/types.ts` (`CardRequest`, `CardResponse`).
 
 ## Nachrichten
 

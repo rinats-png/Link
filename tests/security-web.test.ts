@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { autoLoadImage, embeddable, imageHtml, safeHttpUrl } from '../web/src/lib/urls';
+import { leavesVaultFile, otherPortOfWindowHost } from '../desktop/frames';
+import { autoLoadImage, embeddable, fromThisComputer, imageHtml, safeHttpUrl } from '../web/src/lib/urls';
+import { cardFrameLoaded, showsCard } from '../web/src/views/card/frame-gate';
 import { inlineMatches, MAX_INLINE_CHARS } from '../web/src/views/note/inline';
 
 describe('K1: only http(s) addresses from file content', () => {
@@ -52,6 +54,49 @@ describe('K1: only http(s) addresses from file content', () => {
     expect(embeddable('http://aether-0123456789abcdef.localhost:3000/', here)).toBe(false);
     // only the generated shape counts: other *.localhost names stay usable
     expect(embeddable('http://shop.localhost:3000/', win)).toBe(true);
+  });
+
+  it('frames pages of this computer without the browser’s cookies (credentialless)', () => {
+    for (const u of ['http://127.0.0.1:3000/', 'http://localhost:3000/x', 'http://[::1]:8080/', 'http://127.0.0.2/', 'http://0.0.0.0:5000/', 'http://shop.localhost:3000/', 'http://LOCALHOST.:3000/'])
+      expect(fromThisComputer(u), u).toBe(true);
+    for (const u of ['https://example.com/', 'http://192.168.1.2:3000/', 'http://localhost.example.com/', 'nonsense']) expect(fromThisComputer(u), u).toBe(false);
+  });
+});
+
+describe('desktop: the window cookie stays on the app’s port; a card’s frame stays a card', () => {
+  const host = 'aether-0123456789abcdef.localhost';
+  it('names every request to the window host on another port', () => {
+    expect(otherPortOfWindowHost(`http://${host}:3000/collect`, host, 4517)).toBe(true);
+    expect(otherPortOfWindowHost(`http://${host}/`, host, 4517)).toBe(true);
+    expect(otherPortOfWindowHost(`http://AETHER-0123456789ABCDEF.localhost.:3000/`, host, 4517)).toBe(true);
+    expect(otherPortOfWindowHost(`ws://${host}:3000/`, host, 4517)).toBe(true);
+    expect(otherPortOfWindowHost(`http://${host}:4517/api/activity`, host, 4517)).toBe(false);
+    expect(otherPortOfWindowHost('http://127.0.0.1:3000/', host, 4517)).toBe(false);
+    expect(otherPortOfWindowHost('not a url', host, 4517)).toBe(false);
+  });
+
+  it('a vault file in a frame is replaced only by another vault file of the app', () => {
+    const app = `http://${host}:4517`;
+    expect(leavesVaultFile(`${app}/vault-raw/Karte.html?v=1&n=0`, 'https://example.com/docs', app)).toBe(true);
+    expect(leavesVaultFile(`${app}/vault-raw/Karte.html`, 'http://127.0.0.1:3000/', app)).toBe(true);
+    expect(leavesVaultFile(`${app}/vault-raw/Karte.html`, `${app}/`, app)).toBe(true);
+    expect(leavesVaultFile(`${app}/vault-raw/Karte.html`, `${app}/vault-raw/Karte.html?v=2`, app)).toBe(false);
+    expect(leavesVaultFile('http://127.0.0.1:3000/', 'https://example.com/', app)).toBe(false);
+    expect(leavesVaultFile('', 'https://example.com/', app)).toBe(false);
+  });
+});
+
+describe('card bridge: only the first document in a card’s frame speaks for the card', () => {
+  it('stops at the second load of the same frame; a new frame starts over', () => {
+    const frame = {};
+    expect(showsCard(frame)).toBe(true);
+    expect(cardFrameLoaded(frame)).toBe(true);
+    expect(showsCard(frame)).toBe(true);
+    expect(cardFrameLoaded(frame)).toBe(false);
+    expect(showsCard(frame)).toBe(false);
+    const next = {};
+    expect(showsCard(next)).toBe(true);
+    expect(cardFrameLoaded(next)).toBe(true);
   });
 });
 

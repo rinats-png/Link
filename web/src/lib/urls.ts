@@ -62,6 +62,19 @@ export function embeddable(url: string, here: Here = (globalThis as unknown as {
   }
 }
 
+/**
+ * Pages served by this computer are framed `credentialless`: neither they nor any address they lead their frame to
+ * (redirects included) get the browser's cookies — the window cookie is bound to a host name, not to a port.
+ */
+export function fromThisComputer(url: string): boolean {
+  try {
+    const host = bare(new URL(url).hostname);
+    return isLoop(host) || /^127\./.test(host) || host === '0.0.0.0' || host.endsWith('.localhost');
+  } catch {
+    return false;
+  }
+}
+
 /** Opens an address from file content in a new tab, if it is http(s). Returns false when it was refused. */
 export function openExternal(input: unknown): boolean {
   const url = safeHttpUrl(input);

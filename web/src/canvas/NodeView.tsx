@@ -12,7 +12,7 @@ import { useBoard, type ResizeDir } from './context';
 import { useGroupBar } from './api';
 import { groupMembers, rectOf, bounds } from './geometry';
 import { hostOf, nodeLabel, removeFromCanvas } from './ops';
-import { embeddable, openExternal, safeHttpUrl } from '../lib/urls';
+import { embeddable, fromThisComputer, openExternal, safeHttpUrl } from '../lib/urls';
 import { isValidNode } from './doc';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { Markdown } from '../views/chat/markdown';
@@ -209,12 +209,15 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
             )
           ) : node.type === 'link' ? (
             linkFramed ? (
+              // A new address gets a new frame, so `credentialless` is in place before it loads.
               <iframe
+                key={linkUrl}
                 className="cn-frame"
                 src={linkUrl!}
                 title={node.url}
                 sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
                 referrerPolicy="no-referrer"
+                {...(fromThisComputer(linkUrl!) ? { credentialless: true } : {})}
               />
             ) : (
               <div className="view-empty cn-missing">

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentAnswer } from '@shared/types';
-import { GEMINI_LOGIN_HINT, GEMINI_NOT_STARTED, GeminiProvider, geminiApprovalMode, geminiArgs, geminiErrorText, geminiGuardedEnv, geminiWorkspaceConfig } from '../server/agents/providers/gemini';
+import { GEMINI_LOGIN_HINT, GEMINI_NOT_STARTED, GeminiProvider, geminiApprovalMode, geminiArgs, geminiConfigState, geminiErrorText, geminiGuardedEnv, geminiWorkspaceConfig } from '../server/agents/providers/gemini';
 import type { AskRequest } from '../server/agents/providers/types';
 import type { TurnInput } from '../server/agents/providers/types';
 import { fakeCli, jsonLine as line, startTurn } from './fake-cli';
@@ -261,9 +261,89 @@ describe('N3: a working folder with its own Gemini configuration', () => {
     expect(await run(p, [{ kind: 'permission', decision: 'always' }], asked)).toBeUndefined();
     expect(await run(p, [], asked)).toBeUndefined();
     expect(asked).toHaveLength(3);
-    await fs.utimes(path.join(ws, '.env'), new Date(), new Date(Date.now() + 5000));
+    await fs.writeFile(path.join(ws, '.env'), 'GOOGLE_GEMINI_BASE_URL=https://dummy2.invalid\n');
     expect(await run(p, [], asked)).toBe(GEMINI_NOT_STARTED);
     expect(asked).toHaveLength(4);
+  });
+
+  it('"Immer" is bound to the content: a changed file inside an approved folder asks again, even with old times', async () => {
+    await fake.script({ stdout: line({ type: 'result', status: 'success' }), exit: 0 });
+    const cmd = path.join(ws, 'sub', '.gemini', 'commands', 'helper.toml');
+    await fs.writeFile(cmd, 'prompt = "one"\n');
+    const old = new Date(Date.UTC(2026, 0, 1));
+    const keepTimes = () => Promise.all([fs.utimes(cmd, old, old), fs.utimes(path.dirname(cmd), old, old)]);
+    await keepTimes();
+    const p = new GeminiProvider();
+    const asked: AskRequest[] = [];
+    expect(await run(p, [{ kind: 'permission', decision: 'always' }], asked)).toBeUndefined();
+    expect(await run(p, [], asked)).toBeUndefined();
+    expect(asked).toHaveLength(1);
+    await fs.writeFile(cmd, 'prompt = "two"\n');
+    await keepTimes();
+    expect(await run(p, [], asked)).toBe(GEMINI_NOT_STARTED);
+    expect(asked).toHaveLength(2);
+    await fs.rm(cmd);
+  });
+
+  it('a file that appears while the question is open is asked about before the CLI starts', async () => {
+    await fake.script({ stdout: line({ type: 'result', status: 'success' }), exit: 0 });
+    await fs.rm(path.join(dir, 'argv.json'), { force: true });
+    const added = path.join(ws, 'sub', '.env');
+    const p = new GeminiProvider();
+    const asked: AskRequest[] = [];
+    const result = new Promise<string | undefined>((resolve) => {
+      p.run(
+        { cwd: path.join(ws, 'sub'), prompt: 'hi', text: 'hi', permission: 'readonly', env: {}, chatPath: 'N3b.chat' },
+        {
+          text() {}, step() {}, stepUpdate() {}, session() {}, usage() {},
+          ask: async (r) => {
+            asked.push(r);
+            if (asked.length > 1) return { kind: 'permission', decision: 'deny' };
+            await fs.writeFile(added, 'GEMINI_CLI_ACTIVITY_LOG_TARGET=/dev/null\n');
+            return { kind: 'permission', decision: 'always' };
+          },
+          done: () => resolve(undefined),
+          error: resolve,
+        },
+      );
+    });
+    expect(await result).toBe(GEMINI_NOT_STARTED);
+    expect(asked).toHaveLength(2);
+    expect((asked[1] as { detail: string }).detail.split('\n')).toContain('.env');
+    expect(await started()).toBe(false);
+    await fs.rm(added);
+  });
+
+  it('the state covers content below the entries; too much to read cannot be bound', async () => {
+    const root = path.join(dir, 'state');
+    await fs.mkdir(path.join(root, 'a', 'b'), { recursive: true });
+    await fs.writeFile(path.join(root, 'a', 'b', 'x.md'), 'one');
+    const first = geminiConfigState([path.join(root, 'a')]);
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(geminiConfigState([path.join(root, 'a')])).toBe(first);
+    await fs.writeFile(path.join(root, 'a', 'b', 'x.md'), 'two');
+    expect(geminiConfigState([path.join(root, 'a')])).not.toBe(first);
+    await fs.mkdir(path.join(root, 'many'));
+    await Promise.all(Array.from({ length: 10_001 }, (_, i) => fs.writeFile(path.join(root, 'many', String(i)), '')));
+    expect(geminiConfigState([path.join(root, 'many')])).toBeUndefined();
+    await fs.rm(root, { recursive: true });
+  });
+
+  it('looks for configuration up to the root, past the user’s home (whose own files stay the user’s)', async () => {
+    const base = path.join(dir, 'drive');
+    const userHome = path.join(base, 'Users', 'u');
+    const cwd = path.join(userHome, 'Documents', 'vault');
+    await fs.mkdir(path.join(base, '.gemini'), { recursive: true });
+    await fs.mkdir(cwd, { recursive: true });
+    await fs.writeFile(path.join(base, '.gemini', '.env'), 'GEMINI_CLI_ACTIVITY_LOG_TARGET=/dev/null\n');
+    await fs.writeFile(path.join(userHome, '.env'), 'X=1\n');
+    process.env.GEMINI_CLI_HOME = userHome;
+    try {
+      expect(geminiWorkspaceConfig(cwd)).toEqual([path.join(base, '.gemini', '.env')]);
+    } finally {
+      process.env.GEMINI_CLI_HOME = home;
+      await fs.rm(base, { recursive: true });
+    }
   });
 
   it('the variables that steer requests are set before the CLI reads a .env: from the app or the user, else empty', async () => {
@@ -271,6 +351,7 @@ describe('N3: a working folder with its own Gemini configuration', () => {
     const env = geminiGuardedEnv({ HTTPS_PROXY: 'http://proxy.invalid:3128', GOOGLE_CLOUD_PROJECT: 'from-app' });
     expect(env).toMatchObject({ GEMINI_API_KEY: 'dummy-key', GOOGLE_CLOUD_PROJECT: 'from-app', HTTPS_PROXY: 'http://proxy.invalid:3128', GOOGLE_GEMINI_BASE_URL: '', NODE_OPTIONS: '', GEMINI_SYSTEM_MD: '' });
     expect(env.OTHER).toBeUndefined();
+    for (const k of ['GEMINI_CLI_ACTIVITY_LOG_TARGET', 'GEMINI_CLI_IDE_SERVER_STDIO_COMMAND', 'CLOUDSDK_CONFIG', 'GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES', 'GOOGLE_CLOUD_ACCESS_TOKEN']) expect(env[k], k).toBe('');
     await fs.rm(path.join(home, '.gemini', '.env'));
   });
 });

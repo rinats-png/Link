@@ -1,4 +1,5 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,19 +53,58 @@ const WORKSPACE_CONFIG = ['.env', '.gemini/.env', '.gemini/settings.json', '.gem
 const userDir = () => path.join(process.env.GEMINI_CLI_HOME || os.homedir(), '.gemini');
 
 /**
- * Gemini configuration the working folder brings along: in the folder itself and in the folders above it, up to
- * (not including) the user's home, whose own files are the user's.
+ * Gemini configuration the working folder brings along: in the folder itself and in every folder above it up to the
+ * root (the CLI looks that far for a `.env`), except the user's home, whose own files are the user's.
  */
 export function geminiWorkspaceConfig(cwd: string): string[] {
-  const stop = new Set([path.resolve(os.homedir()), path.dirname(userDir())]);
+  const own = new Set([path.resolve(os.homedir()), path.dirname(userDir())]);
   const found: string[] = [];
-  for (let dir = path.resolve(cwd); !stop.has(dir); ) {
-    for (const name of WORKSPACE_CONFIG) if (fs.existsSync(path.join(dir, name))) found.push(path.join(dir, name));
+  for (let dir = path.resolve(cwd); ; ) {
+    if (!own.has(dir)) for (const name of WORKSPACE_CONFIG) if (fs.existsSync(path.join(dir, name))) found.push(path.join(dir, name));
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
   return found;
+}
+
+const STATE_MAX_ENTRIES = 10_000;
+const STATE_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The content of the configuration `entries` (files, and folders with everything below them) as one hash, so an
+ * approval holds only for exactly what was approved. A link counts with its target (to a depth of 32).
+ * Undefined when there is too much to read: such a configuration cannot be approved for later turns.
+ */
+export function geminiConfigState(entries: string[]): string | undefined {
+  const hash = createHash('sha256');
+  let count = 0;
+  let bytes = 0;
+  const visit = (p: string, depth: number): boolean => {
+    if (++count > STATE_MAX_ENTRIES || depth > 32) return false;
+    hash.update(`\0${p}\0`);
+    try {
+      let st = fs.lstatSync(p, { throwIfNoEntry: false });
+      if (st?.isSymbolicLink()) {
+        hash.update(`link ${fs.readlinkSync(p)}\0`);
+        st = fs.statSync(p, { throwIfNoEntry: false });
+      }
+      if (!st) return hash.update('none'), true;
+      if (st.isDirectory()) {
+        hash.update('dir');
+        for (const name of fs.readdirSync(p).sort()) if (!visit(path.join(p, name), depth + 1)) return false;
+        return true;
+      }
+      if (!st.isFile()) return hash.update('other'), true;
+      if ((bytes += st.size) > STATE_MAX_BYTES) return false;
+      hash.update(`file ${st.size}\0`).update(fs.readFileSync(p));
+    } catch (err) {
+      hash.update(`error ${(err as NodeJS.ErrnoException).code ?? ''}`);
+    }
+    return true;
+  };
+  for (const entry of entries) if (!visit(entry, 0)) return undefined;
+  return hash.digest('hex');
 }
 
 /**
@@ -77,7 +117,10 @@ const GUARDED_ENV = [
   'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy',
   'NODE_OPTIONS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS',
   'GEMINI_SANDBOX', 'GEMINI_SYSTEM_MD', 'GEMINI_WRITE_SYSTEM_MD', 'GEMINI_CLI_SYSTEM_SETTINGS_PATH', 'GEMINI_CLI_SYSTEM_DEFAULTS_PATH',
-  'GEMINI_TELEMETRY_ENABLED', 'GEMINI_TELEMETRY_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT',
+  'GEMINI_TELEMETRY_ENABLED', 'GEMINI_TELEMETRY_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'GEMINI_CLI_ACTIVITY_LOG_TARGET',
+  'GEMINI_CLI_IDE_SERVER_PORT', 'GEMINI_CLI_IDE_SERVER_STDIO_COMMAND', 'GEMINI_CLI_IDE_SERVER_STDIO_ARGS', 'GEMINI_CLI_IDE_AUTH_TOKEN',
+  'GEMINI_CLI_IDE_WORKSPACE_PATH', 'GEMINI_CLI_IDE_PID',
+  'CLOUDSDK_CONFIG', 'GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES', 'GOOGLE_CLOUD_ACCESS_TOKEN',
 ];
 
 const readText = (file: string) => {
@@ -329,11 +372,12 @@ export class GeminiProvider implements Provider {
       });
     };
 
-    // N3: with `--skip-trust` the CLI takes over what the folder brings along, so the user decides first.
-    const found = geminiWorkspaceConfig(turn.cwd);
-    const state = found.map((f) => `${f}:${fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs}`).join('|');
-    if (!found.length || this.trusted.get(turn.chatPath) === state) start();
-    else {
+    // N3: with `--skip-trust` the CLI takes over what the folder brings along, so the user decides first. The answer
+    // holds for the content it was given for: right before the start the content is read again.
+    const gate = () => {
+      const found = geminiWorkspaceConfig(turn.cwd);
+      const state = geminiConfigState(found);
+      if (!found.length || (state !== undefined && this.trusted.get(turn.chatPath) === state)) return start();
       const files = found.map((f) => path.relative(turn.cwd, f) || f).join('\n');
       const detail = `${WORKSPACE_WARNING}\n\n${files}\n\nImmer erlauben gilt für: diesen Chat, solange sich diese Dateien nicht ändern (bis zum Neustart der App)`;
       sink
@@ -341,11 +385,13 @@ export class GeminiProvider implements Provider {
         .then((answer) => {
           if (stopped) return finish();
           if (answer.kind !== 'permission' || answer.decision === 'deny') return finish(GEMINI_NOT_STARTED);
-          if (answer.decision === 'always') this.trusted.set(turn.chatPath, state);
+          if (geminiConfigState(geminiWorkspaceConfig(turn.cwd)) !== state) return gate();
+          if (answer.decision === 'always' && state !== undefined) this.trusted.set(turn.chatPath, state);
           start();
         })
         .catch((err) => finish(err instanceof Error ? err.message : String(err)));
-    }
+    };
+    gate();
 
     return {
       stop() {

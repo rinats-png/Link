@@ -9,6 +9,7 @@ import { resolvedTheme, useSettings } from '../../store/settings';
 import { useEntry, useFileText } from '../../store/vault';
 import { toast } from '../../ui/overlays';
 import { deliverFromCard, readTokens, type CardTokens } from './bridge';
+import { cardFrameLoaded, showsCard } from './frame-gate';
 import './card.css';
 
 export { deliverFromCard } from './bridge';
@@ -78,9 +79,11 @@ export function CardView({ path, mode, active }: ViewProps) {
 
   // ── bridge ──
   useEffect(() => {
-    const reply = (msg: CardResponse) => frame.current?.contentWindow?.postMessage(msg, '*');
     const onMessage = async (e: MessageEvent) => {
-      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const el = frame.current;
+      if (!el || e.source !== el.contentWindow || !showsCard(el)) return;
+      // Only to the document that asked: not after the frame has moved on, and not to a frame built since.
+      const reply = (msg: CardResponse) => frame.current === el && showsCard(el) && el.contentWindow?.postMessage(msg, '*');
       const m = e.data as { type?: unknown; requestId?: unknown; data?: unknown; text?: unknown } | null;
       if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
       const requestId = typeof m.requestId === 'string' ? m.requestId : undefined;
@@ -176,7 +179,9 @@ export function CardView({ path, mode, active }: ViewProps) {
             title={title}
             src={rawUrl}
             sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-            onLoad={() => {
+            onLoad={(e) => {
+              // The frame left the card (a link, a reload by the card): start the card again.
+              if (!cardFrameLoaded(e.currentTarget)) return reload();
               postTheme();
               setTimeout(postTheme, 300);
             }}
