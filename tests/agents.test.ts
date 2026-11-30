@@ -164,20 +164,23 @@ describe('agent runtime (demo provider)', () => {
     expect(lastMsg(chat).text).toContain('Weiter im selben Gespräch');
   });
 
-  it('stops a turn and keeps the partial answer; queued messages stay', async () => {
+  it('stops a turn and keeps the partial answer; the queue goes on', async () => {
     process.env.TESSERA_DEMO_SPEED = '1';
     const p = await newChat();
     await call('POST', '/api/chats/send', { path: p, text: 'Erzähl etwas' });
     await call('POST', '/api/chats/send', { path: p, text: 'später' });
     await until(async () => (await t.ctx.chats.read(p)).messages.at(-1)!.text.length > 5);
     expect((await call('POST', '/api/chats/stop', { path: p })).status).toBe(200);
-    const chat = await finished(p);
-    const m = lastMsg(chat);
+    process.env.TESSERA_DEMO_SPEED = '50';
+    const chat = await finished(p, 2);
+    const m = chat.messages[1];
     expect(m.status).toBe('stopped');
     expect(m.text.length).toBeGreaterThan(5);
     expect(m.text).not.toContain('Alles in Ordnung');
     expect(m.error).toBeUndefined();
-    expect(chat.queue?.map((q) => q.text)).toEqual(['später']);
+    expect(chat.messages.filter((x) => x.role === 'user').map((x) => x.text)).toEqual(['Erzähl etwas', 'später']);
+    expect(lastMsg(chat).status).toBe('done');
+    expect(chat.queue ?? []).toEqual([]);
   });
 
   it('asks for permission: allow writes the file, deny does not', async () => {

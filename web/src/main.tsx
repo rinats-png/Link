@@ -10,6 +10,7 @@ import { useChats } from './store/chats';
 import { App } from './app/App';
 import { Overlays } from './ui/overlays';
 import { PanelHost } from './panels';
+import { DiffHost } from './views/diff';
 
 connect();
 void useVault.getState().refresh();
@@ -20,6 +21,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
     <PanelHost />
+    <DiffHost />
     <Overlays />
   </StrictMode>,
 );
