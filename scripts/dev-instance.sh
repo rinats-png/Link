@@ -4,7 +4,7 @@
 #
 #   scripts/dev-instance.sh <name> <server-port> <vite-port> [--stable-server]
 #
-#   --stable-server   Server läuft aus einem Schnappschuss des letzten Commits (HEAD) statt aus dem
+#   --stable-server   Server läuft aus einem Schnappschuss (Tag stable-server, sonst letzter Commit) statt aus dem
 #                     Arbeitsverzeichnis. Für Oberflächen-Arbeit, während andere am Server bauen.
 #
 # Läuft im Vordergrund; mit Strg+C oder `kill` beenden. Vault: $SCRATCH/vault-<name> (aus seed/ befüllt).
@@ -19,8 +19,11 @@ SERVER_DIR="$ROOT"
 if [ "$MODE" = "--stable-server" ]; then
   SERVER_DIR="$SCRATCH/server-$NAME"
   rm -rf "$SERVER_DIR"; mkdir -p "$SERVER_DIR"
-  git -C "$ROOT" archive HEAD server shared seed bin package.json tsconfig.json 2>/dev/null | tar -x -C "$SERVER_DIR" \
-    || git -C "$ROOT" archive HEAD server shared seed package.json tsconfig.json | tar -x -C "$SERVER_DIR"
+  # Schnappschuss vom Tag "stable-server" (falls gesetzt), sonst vom letzten Commit.
+  REF="$(git -C "$ROOT" rev-parse -q --verify refs/tags/stable-server >/dev/null && echo stable-server || echo HEAD)"
+  PATHS="server shared seed package.json tsconfig.json"
+  git -C "$ROOT" cat-file -e "$REF:bin" 2>/dev/null && PATHS="$PATHS bin"
+  git -C "$ROOT" archive "$REF" $PATHS | tar -x -C "$SERVER_DIR"
   ln -s "$ROOT/node_modules" "$SERVER_DIR/node_modules"
 fi
 
