@@ -47,7 +47,11 @@ await scenario(
   const file = (p) => path.join(app.vault, p);
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => localStorage.setItem('tessera.debug', '1'));
+  await ctx.addInitScript(() => {
+    try {
+      localStorage.setItem('tessera.debug', '1');
+    } catch {} // sandboxed frames have no storage
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));

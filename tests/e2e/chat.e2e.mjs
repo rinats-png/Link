@@ -37,7 +37,7 @@ const history = chatFile({
   ],
 });
 
-await scenario('chat', { demoSpeed: 4, seed: { 'Chats/Verlauf.chat': history, 'Chats/Zweiter.chat': chatFile({ id: 'c2', messages: [] }) } }, async ({ app, browser, step }) => {
+await scenario('chat', { demoSpeed: 2, seed: { 'Chats/Verlauf.chat': history, 'Chats/Zweiter.chat': chatFile({ id: 'c2', messages: [] }) } }, async ({ app, browser, step }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => {
     try {

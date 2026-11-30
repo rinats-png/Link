@@ -388,9 +388,10 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await page.locator('.chat-view.mode-tab .msg-ai', { hasText: 'umgesehen' }).first().waitFor();
 
   step('j: Neustart: Server stoppen, mit derselben Vault starten, Seite neu laden');
-  // A turn is running while the server stops: it must end as "stopped", not hang.
-  const { messageId: runningId } = await app.apiOk('POST', '/api/chats/send', { path: chat2.file, text: 'lang bitte, mit vielen Schritten' });
-  await app.waitChat(chat2.file, (c) => c.messages.find((m) => m.id === runningId)?.steps?.length >= 2, 'turn is working');
+  // A turn is open (the agent asks a question) while the server stops: it must end as "stopped", not hang.
+  const { messageId: runningId } = await app.apiOk('POST', '/api/chats/send', { path: chat2.file, text: 'Stell mir bitte eine frage.' });
+  const asking = await app.waitStatus(chat2.file, 'waiting');
+  assert.equal(asking.pending?.[0]?.kind, 'question');
   const before = {
     chat1: await app.readJson(chat1.file),
     focus: await app.readJson(`Beispiel/${focusFile}`),
@@ -403,6 +404,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   assert.notEqual(app.baseUrl, undefined);
   const interrupted = await app.waitChat(chat2.file, (c) => c.messages.find((m) => m.id === runningId)?.status === 'stopped', 'interrupted turn is "stopped"');
   assert.match(interrupted.messages.find((m) => m.id === runningId).error ?? '', /Neustart/);
+  assert.equal(interrupted.pending?.length ?? 0, 0, 'the open question is gone');
   assert.deepEqual((await app.readJson(chat1.file)).messages.map((m) => m.id), before.chat1.messages.map((m) => m.id), 'chat history unchanged on disk');
   assert.deepEqual(await app.readJson(`Beispiel/${focusFile}`), before.focus);
   assert.deepEqual(await readBoard(), before.board);
@@ -431,6 +433,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await page.locator('.stage-small').first().waitFor(); // the layout "Bühne" was saved in the file
   // The interrupted chat is stopped in the interface too.
   await openTab(page, chat2.file);
-  await page.locator('.chat-view.mode-tab .chat-head .dot[data-status="stopped"], .chat-view.mode-tab .msg-ai').first().waitFor();
+  await page.locator('.chat-view.mode-tab').getByText('Gestoppt').waitFor();
+  assert.equal(await page.getByRole('group', { name: 'Rückfrage' }).count(), 0, 'no stale question card');
   await snap('j-after-restart');
 });
