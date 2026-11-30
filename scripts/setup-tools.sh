@@ -25,6 +25,7 @@ REPOS=(
   multica-ai/andrej-karpathy-skills
   Leonxlnx/taste-skill
   morluto/rea
+  emilkowalski/skills
 )
 
 ok=(); failed=()
@@ -33,6 +34,7 @@ note() { printf '\n== %s\n' "$*"; }
 note "1/3 Repos klonen bzw. aktualisieren"
 for r in "${REPOS[@]}"; do
   n="$(basename "$r")"
+  [ "$r" = "emilkowalski/skills" ] && n="emilkowalski-skills"   # "skills" allein wäre nichtssagend
   if [ -d "$TOOLS/$n/.git" ]; then
     git -C "$TOOLS/$n" pull -q --ff-only --depth 1 2>/dev/null || true
   else
@@ -60,6 +62,11 @@ sync andrej-karpathy-skills/skills/karpathy-guidelines       karpathy-guidelines
 sync claudex-loop/skills/claudex-route                       claudex-route
 sync claudex-loop/skills/claudex-loop                        claudex-loop
 sync rea/.agents/skills/reverse-engineer-anything            reverse-engineer-anything
+# Emil Kowalskis Skills für Oberflächen-Handwerk und Bewegung (nur die für Web relevanten)
+for s in emil-design-eng animate review-animations improve-animations find-animation-opportunities \
+         remove-animations animation-performance gestures choreograph break-ui animation-vocabulary; do
+  sync "emilkowalski-skills/skills/$s" "emil-${s#emil-}"
+done
 # ECC bringt 328 Skills und 72 Agenten mit. Hier nur die, die zu diesem Stack passen;
 # die Hooks von ECC werden bewusst NICHT installiert (sie führen bei jedem Tool-Aufruf Code aus).
 for s in tdd-workflow verification-loop coding-standards frontend-patterns backend-patterns \
