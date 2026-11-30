@@ -18,7 +18,7 @@ function target(src: Record<string, unknown> | undefined): { canvas: string; gro
 
 /**
  * Flow engine: passes chat answers along the arrows of flow frames (see docs/FLOWS.md).
- * Routes: start, stop, pause, waiting, decide, log, state, templates, from-template.
+ * Routes: start, stop, pause, waiting, decide, log, state, templates, from-template, card-routes, emit.
  */
 export function registerFlows(app: Express, ctx: ServerContext): void {
   const engine = new FlowEngine(ctx);
@@ -69,6 +69,22 @@ export function registerFlows(app: Express, ctx: ServerContext): void {
     await engine.ready;
     await engine.decide(canvas, groupId, itemId, decision, text);
     res.json({});
+  });
+
+  // A card's "Senden" in a flow (after the user's click): where it would go, and sending it there.
+  r.get('/flows/card-routes', async (req, res) => {
+    const file = normalizeVaultPath(requireString(req.query.path, 'path'));
+    await engine.ready;
+    res.json(await engine.cardRoutes(file));
+  });
+
+  r.post('/flows/emit', async (req, res) => {
+    const { canvas, groupId } = target(req.body);
+    const nodeId = requireString(req.body?.nodeId, 'nodeId');
+    const text = typeof req.body?.text === 'string' ? req.body.text.slice(0, 20_000) : '';
+    if (!text.trim()) throw new HttpError(400, 'Der Text fehlt');
+    await engine.ready;
+    res.json(await engine.emit(canvas, groupId, nodeId, text));
   });
 
   r.get('/flows/templates', (_req, res) => {

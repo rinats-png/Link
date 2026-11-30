@@ -1,16 +1,18 @@
-// Chat view: history renders, steps unfold, a simulated turn streams, approval and question cards answer,
-// model menu patches the chat, slash menu, draft survives a tab switch. The agent runtime is not needed:
-// live events are played through window.__tesseraChats.applyServerEvent and chat routes are intercepted.
+// Chat view. Rendering of history, steps, streaming, approval and question cards is checked in isolation: live events are
+// played through window.__tesseraChats.applyServerEvent and only POST /api/chats/answer and /clear are intercepted
+// (and /api/providers, to have a greyed-out provider). Everything else runs against the real server with the demo
+// provider: model/rights menu (checked in the .chat file), sending, queueing, attachments, the Stop rule
+// (Stop ends only the running turn, the queue goes on).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, eventually, startApp } from './harness.mjs';
+import { eventually, openTab, scenario } from './harness.mjs';
 
 const now = Date.now();
 const PROVIDERS = [
   { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', models: [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }] },
   { id: 'codex', name: 'Codex', available: false, hint: 'CLI nicht gefunden', models: [] },
-  { id: 'demo', name: 'Demo', available: true, models: [{ id: 'demo', label: 'Demo' }] },
+  { id: 'demo', name: 'Demo', available: true, defaultModel: 'demo-schnell', models: [{ id: 'auto', label: 'Auto (je Nachricht)' }, { id: 'demo-schnell', label: 'Schnell' }, { id: 'demo-gruendlich', label: 'Gründlich' }] },
 ];
 const chatFile = (over) => ({ version: 1, id: 'c1', provider: 'claude', model: 'sonnet', permission: 'edits', messages: [], createdAt: now, updatedAt: now, ...over });
 const ANSWER = '## Ergebnis\n\nEin **fetter** Satz und `code`.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst x: number = 42;\n```\n\n[Link](https://example.com)\n';

@@ -893,6 +893,46 @@ export class FlowEngine {
     });
   }
 
+  /** Where the card `file` sends to: every flow on every canvas in which it has outgoing arrows. */
+  async cardRoutes(file: string): Promise<{ canvas: string; groupId: string; nodeId: string; flow: string }[]> {
+    const out: { canvas: string; groupId: string; nodeId: string; flow: string }[] = [];
+    for (const c of await this.ctx.vault.listFiles((f) => f.endsWith('.canvas'))) {
+      try {
+        const canvas = parseCanvas((await this.ctx.vault.readFile(c)).content);
+        if (!canvas.nodes.some((n) => n.type === 'file' && n.file === file)) continue;
+        for (const f of flowsOfCanvas(c, canvas)) {
+          for (const m of f.members.values()) {
+            if (m.kind === 'card' && m.file === file && outgoing(f, m.id).length) out.push({ canvas: c, groupId: f.groupId, nodeId: m.id, flow: f.label });
+          }
+        }
+      } catch {
+        // unreadable canvas: no route
+      }
+    }
+    return out;
+  }
+
+  /**
+   * A card on a flow canvas sends `text` along its arrows, like a chat's answer (the user clicked "Senden" first;
+   * the route never runs on a card's own initiative). Joins the running run, else starts one.
+   */
+  emit(canvas: string, groupId: string, nodeId: string, text: string): Promise<{ runId: string }> {
+    return this.exclusive(async () => {
+      const flow = await this.mustFlow(canvas, groupId);
+      const member = flow.members.get(nodeId);
+      if (!member || member.kind !== 'card' || !outgoing(flow, nodeId).length) throw new HttpError(400, 'Die Karte hat in diesem Flow keine ausgehenden Pfeile');
+      const st = this.state(canvas, groupId);
+      let run = this.current(st);
+      if (!run || run.stopped || run.ended) {
+        run = this.newRun(st);
+        this.log(st, run.id, 'start', `Lauf gestartet durch die Karte ${member.name}`, { from: member.name });
+      }
+      await this.answer(st, run, nodeId, text, {});
+      await this.drain();
+      return { runId: run.id };
+    });
+  }
+
   private async startRun(st: FlowState, flow: Flow, text: string, what: string): Promise<string> {
     const starts: Member[] = [];
     const missing: string[] = [];
