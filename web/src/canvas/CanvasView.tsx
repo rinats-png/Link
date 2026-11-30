@@ -114,7 +114,6 @@ function Board({ path, active }: { path: string; active: boolean }) {
   const view = useStore(canvas.store, (s) => s.view);
   const size = useStore(canvas.store, (s) => s.size);
   const selection = useStore(canvas.store, (s) => s.selection);
-  const front = useStore(canvas.store, (s) => s.front);
   const temp = useStore(canvas.store, (s) => s.temp);
 
   // ───── view ─────
@@ -868,15 +867,10 @@ function Board({ path, active }: { path: string; active: boolean }) {
     };
     const sel = new Set(selection);
     const groups = doc.nodes.filter((n) => n.type === 'group').sort((a, b) => b.width * b.height - a.width * a.height);
-    const nodes = doc.nodes
-      .map((n, i) => ({ n, i }))
-      .filter(({ n }) => n.type !== 'group' && (sel.has(n.id) || intersects(n, vp) || canvas.state.overrides[n.id]))
-      .sort((a, b) => (front[a.n.id] ?? 0) - (front[b.n.id] ?? 0) || a.i - b.i)
-      .map(({ n }) => n.id);
+    // Document order in the DOM (stacking comes from z-index): moving DOM nodes would break double clicks.
+    const nodes = doc.nodes.filter((n) => n.type !== 'group' && (sel.has(n.id) || intersects(n, vp))).map((n) => n.id);
     return { groups: groups.map((g) => g.id), nodes };
-    // overrides only matter for dragged nodes, which are selected anyway
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, view, size, selection, front]);
+  }, [doc, view, size, selection]);
 
   const dot = 20 * view.zoom < 9 ? 40 * view.zoom : 20 * view.zoom;
   const empty = doc && doc.nodes.length === 0;

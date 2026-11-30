@@ -56,7 +56,7 @@ describe('HTTP API', () => {
     const raw = await call('GET', '/vault-raw/' + encodeURIComponent(created.body.path));
     expect(raw.status).toBe(200);
     expect(raw.headers.get('content-type')).toContain('text/html');
-    expect(raw.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-forms');
+    expect(raw.headers.get('content-security-policy')).toBe('sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
     expect((await call('GET', '/vault-raw/gibtsnicht.png')).status).toBe(404);
   });
 
@@ -118,11 +118,10 @@ describe('HTTP API', () => {
     expect(res.body.dirs).not.toContain('.tessera');
   });
 
-  it('stubs agents and flows', async () => {
-    expect((await call('GET', '/api/providers')).body).toEqual([]);
-    expect((await call('GET', '/api/activity')).body).toEqual([]);
-    expect((await call('POST', '/api/chats/send', { path: 'x.chat', text: 'hi' })).status).toBe(501);
-    expect((await call('POST', '/api/flows/start', {})).status).toBe(501);
+  it('lists providers and answers unknown routes with 404', async () => {
+    const providers = (await call('GET', '/api/providers')).body as { id: string }[];
+    expect(providers.map((p) => p.id)).toEqual(expect.arrayContaining(['claude', 'demo']));
+    expect(Array.isArray((await call('GET', '/api/activity')).body)).toBe(true);
     expect((await call('GET', '/api/nope')).status).toBe(404);
   });
 });

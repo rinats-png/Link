@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type PermissionMode, type Settings } from '@shared/ty
 import { HttpError } from '../errors';
 import { readJson, writeJson } from './fsutil';
 
-const PERMISSIONS: PermissionMode[] = ['readonly', 'edits', 'full'];
+const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
 const THEMES: Settings['theme'][] = ['dark', 'light', 'system'];
 
 /** `<vault>/.tessera/settings.json`, merged over DEFAULT_SETTINGS. */
@@ -18,6 +18,7 @@ export class SettingsStore {
   async load(): Promise<Settings> {
     const stored = await readJson<Partial<Settings>>(this.file, {});
     this.current = { ...DEFAULT_SETTINGS, ...sanitize(stored, false) };
+    this.current.routing = { ...DEFAULT_SETTINGS.routing, ...this.current.routing };
     return this.get();
   }
 
@@ -54,6 +55,19 @@ function sanitize(input: unknown, strict: boolean): Partial<Settings> {
   if ('maxConcurrentAgents' in src) {
     const n = src.maxConcurrentAgents;
     typeof n === 'number' && Number.isInteger(n) && n >= 0 ? (out.maxConcurrentAgents = n) : bad('maxConcurrentAgents');
+  }
+  if ('routing' in src) {
+    const r = src.routing as Record<string, unknown> | null;
+    const keys = ['planner', 'heavy', 'medium', 'light'] as const;
+    if (r && typeof r === 'object' && keys.every((k) => r[k] === undefined || (typeof r[k] === 'string' && r[k]))) {
+      out.routing = { ...DEFAULT_SETTINGS.routing, ...Object.fromEntries(keys.filter((k) => r[k]).map((k) => [k, r[k]])) } as Settings['routing'];
+    } else bad('routing');
+  }
+  if ('notifications' in src) typeof src.notifications === 'boolean' ? (out.notifications = src.notifications) : bad('notifications');
+  if ('editor' in src) {
+    if (src.editor === undefined || src.editor === null || src.editor === '') out.editor = undefined;
+    else if (typeof src.editor === 'string' && /^[\w.@/\\: -]{1,200}$/.test(src.editor)) out.editor = src.editor;
+    else bad('editor');
   }
   return out;
 }

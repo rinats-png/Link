@@ -78,3 +78,22 @@ Wer besitzt was (parallel arbeitende Agenten, nicht in fremden Dateien ändern):
 `server/agents/**`, `bin/` → Agenten-Laufzeit · `web/src/canvas/**` → Canvas · `web/src/views/chat/**`, `web/src/store/chats.ts` → Chat ·
 `web/src/views/{note,card,image,web}/**` → Inhalts-Views · `web/src/app/**`, `web/src/store/{vault,tabs,settings}.ts` → Shell · `seed/`, `README.md` → Inhalte.
 Gemeinsame Dateien (`shared/types.ts`, `tokens.css`, `ui.css`, `overlays.tsx`, `commands.ts`, `actions.ts`, `api.ts`, `main.tsx`, `views/index.ts`, `package.json`) ändert nur die Integrationsinstanz — Wünsche in den Abschlussbericht.
+
+## Agenten-Laufzeit (seit Phase 2) — `ctx.chats`
+Einziger Schreiber aller `.chat`-Dateien. Andere Server-Module (Flows, Zeitpläne, Änderungen) nutzen nur diesen Dienst:
+```ts
+ctx.chats.read(path): Promise<ChatFile>
+ctx.chats.update(path, mutate: (chat) => void | ChatFile): Promise<ChatFile>     // serialisiert, atomar, sendet chat.updated
+ctx.chats.send(path, text, opts?: { via?, hiddenContext?, fresh?, attachments?, model? }): Promise<SendResult>
+ctx.chats.stop(path) · ctx.chats.answer(path, requestId, answer) · ctx.chats.isBusy(path) · ctx.chats.workdirFor(path)
+ctx.chats.onTurn({ before?(info), after?(info & { status, text }) => Partial<ChatMessage> | void })
+// TurnInfo = { path, messageId, workdir, provider, model?, prompt, chat }
+```
+`send` liefert die messageId der **Assistant**-Nachricht (auf die sich Deltas und `chat.finished` beziehen).
+Bus: `chat.started { path, messageId, workdir }`, `chat.finished { path, messageId, status, text, workdir, usage? }`.
+Provider-Adapter und Rechte-Abbildung: `docs/PROVIDERS.md`. Kommandozeile für Agenten und Skripte: `bin/tessera-ctl.mjs help`.
+
+## Sicherheit
+`server/security.ts`: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite oder von lokalen
+Werkzeugen an (Host-, Origin- und Sec-Fetch-Site-Prüfung). Neue Routen unter `/api` sind automatisch geschützt;
+neue `upgrade`-Listener ebenfalls (`guardUpgrades`). Für den Fernzugriff: `setRemoteAccess(true)`.

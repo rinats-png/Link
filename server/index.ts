@@ -10,6 +10,13 @@ import { registerAgents } from './agents';
 import { registerCards } from './cards';
 import { registerFlows } from './flows';
 import { registerTerminal } from './term';
+import { registerChanges } from './changes';
+import { registerProject } from './project';
+import { registerSchedules } from './schedules';
+import { registerUsage } from './usage';
+import { registerSearch } from './search';
+import { registerSkills } from './skills';
+import { registerRemote } from './remote';
 import { registerVaultRoutes } from './vault/routes';
 import { watchVault } from './vault/watcher';
 import { guard, guardUpgrades } from './security';
@@ -39,6 +46,13 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   registerCards(app, ctx);
   registerAgents(app, ctx);
   registerFlows(app, ctx);
+  registerChanges(app, ctx);
+  registerProject(app, ctx);
+  registerSchedules(app, ctx);
+  registerUsage(app, ctx);
+  registerSearch(app, ctx);
+  registerSkills(app, ctx);
+  registerRemote(app, ctx);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Unbekannte Route' });
   });
