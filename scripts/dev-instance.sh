@@ -31,6 +31,6 @@ cleanup() { kill 0 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
 ( cd "$SERVER_DIR" && TESSERA_DEV=1 TESSERA_VAULT="$VAULT" PORT="$SPORT" exec node --import tsx server/index.ts ) &
-( cd "$ROOT" && PORT="$SPORT" VITE_PORT="$VPORT" exec npx vite --config vite.config.ts --logLevel warn ) &
+( cd "$ROOT" && PORT="$SPORT" VITE_PORT="$VPORT" exec npx vite --config vite.config.ts --logLevel warn --bypass-lock ) &
 echo "Tessera-Instanz '$NAME': http://127.0.0.1:$VPORT  (Server :$SPORT, Vault $VAULT)"
 wait

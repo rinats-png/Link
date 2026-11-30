@@ -12,6 +12,7 @@ import { registerFlows } from './flows';
 import { registerTerminal } from './term';
 import { registerVaultRoutes } from './vault/routes';
 import { watchVault } from './vault/watcher';
+import { guard, guardUpgrades } from './security';
 
 export interface Tessera {
   app: express.Express;
@@ -30,6 +31,8 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
 
   const app = express();
   app.disable('x-powered-by');
+  app.use('/api', guard({ checkOrigin: true }));
+  app.use('/vault-raw', guard({ checkOrigin: false }));
   app.use(express.json({ limit: '25mb' }));
 
   registerVaultRoutes(app, ctx);
@@ -48,6 +51,7 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
   app.use(errorMiddleware);
 
   const server = http.createServer(app);
+  guardUpgrades(server);
   ctx.hub.attach(server);
   registerTerminal(server, ctx);
   const watcher = over.watch === false ? null : watchVault(config.root, ctx.hub);

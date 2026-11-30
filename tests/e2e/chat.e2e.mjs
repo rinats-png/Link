@@ -233,7 +233,7 @@ try {
   // 9. Draft stays per chat across a tab switch.
   await box.fill('Entwurf bleibt');
   await tree.getByRole('treeitem', { name: /Zweiter/ }).click();
-  await page.getByText(/Woran arbeiten wir/).waitFor({ timeout: 4000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/claude-0/-home-user-Link/47896974-823d-5146-987a-865279447205/scratchpad/shots/dbg.png' }); throw e; });
+  await page.getByText(/Woran arbeiten wir/).waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Nachricht' }).inputValue(), '');
   await tree.getByRole('treeitem', { name: /Verlauf/ }).click();
   await eventually(async () => (await page.getByRole('textbox', { name: 'Nachricht' }).inputValue()) === 'Entwurf bleibt', 3000, 'draft restored');
