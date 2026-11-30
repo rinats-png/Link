@@ -182,7 +182,7 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
                         {!p && <option value={m.provider}>{m.provider}</option>}
                         {providers.map((x) => (
                           <option key={x.id} value={x.id} disabled={!x.available && x.id !== m.provider}>
-                            {x.available ? x.name : `${x.name} – nicht verfügbar`}
+                            {x.available || x.id === m.provider ? x.name : `${x.name} – nicht verfügbar`}
                           </option>
                         ))}
                       </select>

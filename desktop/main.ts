@@ -309,7 +309,8 @@ function showWindow(): void {
   });
   win = w;
   if (state.maximized) w.maximize();
-  w.once('ready-to-show', () => w.show());
+  w.once('ready-to-show', () => { logLine('DIAG ready-to-show'); w.show(); });
+  setInterval(() => !w.isDestroyed() && logLine(`DIAG visible=${w.isVisible()} min=${w.isMinimized()} focused=${w.isFocused()} bounds=${JSON.stringify(w.getBounds())} url=${w.webContents.getURL()} loading=${w.webContents.isLoading()} crashed=${w.webContents.isCrashed()}`), 4000);
   // A renderer that never reports its first paint must not leave an invisible app behind.
   setTimeout(() => {
     if (!w.isDestroyed() && !w.isVisible()) {

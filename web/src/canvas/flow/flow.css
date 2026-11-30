@@ -359,7 +359,7 @@ textarea.input.flow-brief {
   border-radius: 50%;
   flex: none;
 }
-.flow-role-hint {
+.flow-dialog .flow-role-hint {
   margin: 0;
   color: var(--warn);
   font-size: var(--fs-sm);
