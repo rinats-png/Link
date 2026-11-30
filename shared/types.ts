@@ -474,6 +474,8 @@ export type CardResponse =
 //   POST   /api/chats/review               { path, messageId, comments: ReviewComment[], note? } → { messageId }   (Zeilenkommentare gehen als eine Nachricht an den Agenten)
 //   POST   /api/chats/worktree             { path, action: 'create' | 'apply' | 'remove' } → ChatFile | WorktreeApplyResult
 // Flows
+//   GET    /api/flows/state?canvas=&groupId= → FlowStateInfo
+//   POST   /api/flows/start                zusätzlich { restart?: boolean }; läuft schon ein Lauf: 409 { error, running: true }
 //   GET    /api/flows/templates            → FlowTemplate[]
 //   POST   /api/flows/from-template        { canvas, templateId, x, y } → { groupId }
 //   GET    /api/flows/log?canvas=&groupId= → FlowLogEntry[]                        (neueste zuerst, höchstens 200)
@@ -555,7 +557,17 @@ export interface FlowWaitingItem {
   preview?: string;
   edgeId?: string;
   nodeId?: string;
+  runId?: string;
+  /** Bei `no-route`: die Wörter, als die die Antwort weitergehen kann (decide keep + text = eines davon). */
+  options?: string[];
   at: number;
+}
+
+export interface FlowStateInfo {
+  runId?: string;
+  state: 'idle' | 'running' | 'waiting' | 'paused' | 'done' | 'stopped';
+  paused: boolean;
+  running: boolean;
 }
 
 export interface Schedule {

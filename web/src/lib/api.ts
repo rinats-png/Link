@@ -13,6 +13,7 @@ import type {
   VaultInfo,
   AgentAnswer,
   FlowLogEntry,
+  FlowStateInfo,
   FlowTemplate,
   FlowWaitingItem,
   ProjectFileEntry,
@@ -148,7 +149,10 @@ export const api = {
       request<ChatFile | WorktreeApplyResult>('POST', '/api/chats/worktree', { path, action }),
   },
   flows: {
-    start: (canvas: string, groupId: string, text: string) => request<{ runId: string }>('POST', '/api/flows/start', { canvas, groupId, text }),
+    /** Throws ApiError 409 with body { running: true } when a run is active and `restart` is not set. */
+    start: (canvas: string, groupId: string, text: string, restart?: boolean) =>
+      request<{ runId: string }>('POST', '/api/flows/start', { canvas, groupId, text, restart }),
+    state: (canvas: string, groupId: string) => request<FlowStateInfo>('GET', '/api/flows/state' + q({ canvas, groupId })),
     stop: (canvas: string, groupId: string) => request<object>('POST', '/api/flows/stop', { canvas, groupId }),
     pause: (canvas: string, groupId: string, paused: boolean) => request<object>('POST', '/api/flows/pause', { canvas, groupId, paused }),
     templates: () => request<FlowTemplate[]>('GET', '/api/flows/templates'),

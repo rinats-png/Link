@@ -1,0 +1,446 @@
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Ellipsis, FileDiff, MessageSquare, Pencil, Plus, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import type { FileChange } from '@shared/types';
+import { displayName } from '../../lib/paths';
+import { openMenu, type MenuItem } from '../../ui/overlays';
+import { useChats } from '../../store/chats';
+import { highlightLine, languageFor, withWords } from './highlight';
+import { displayRows, parsePatch, type GapRow, type LineRow, type Row } from './parse';
+import { diffActions, useDiff, type Anchor, type DraftComment } from './store';
+
+const STATUS: Record<FileChange['status'], { letter: string; label: string }> = {
+  added: { letter: 'A', label: 'neu' },
+  modified: { letter: 'M', label: 'geändert' },
+  deleted: { letter: 'D', label: 'gelöscht' },
+  renamed: { letter: 'R', label: 'umbenannt' },
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function Stat({ added, removed }: { added: number; removed: number }) {
+  return (
+    <span className="dv-stat">
+      <span className="plus">+{added}</span>
+      <span className="minus">−{removed}</span>
+    </span>
+  );
+}
+
+function PathLabel({ path }: { path: string }) {
+  const i = path.lastIndexOf('/');
+  return (
+    <span className="dv-path" title={path}>
+      {i >= 0 ? <span className="dir">{path.slice(0, i + 1)}</span> : null}
+      <span className="name">{path.slice(i + 1)}</span>
+    </span>
+  );
+}
+
+function fileMenu(file: FileChange): MenuItem[] {
+  const s = useDiff.getState();
+  const canUndo = s.scope === 'turn' && !!s.messageId && s.data?.exact && !s.data.undone && !s.data.undoneFiles?.includes(file.path);
+  return [
+    {
+      label: 'Diese Datei zurücksetzen',
+      icon: <RotateCcw size={14} strokeWidth={1.75} />,
+      disabled: !canUndo,
+      onSelect: () => void diffActions.undo(file.path),
+    },
+    {
+      label: 'Pfad kopieren',
+      onSelect: () => void navigator.clipboard?.writeText(file.path).catch(() => undefined),
+    },
+  ];
+}
+
+// ───────────── file list ─────────────
+
+function FileList() {
+  const files = useDiff((s) => s.data?.files ?? []);
+  const selected = useDiff((s) => s.selected);
+  const undoneFiles = useDiff((s) => s.data?.undoneFiles);
+  const comments = useDiff((s) => s.comments);
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of comments) m.set(c.file, (m.get(c.file) ?? 0) + 1);
+    return m;
+  }, [comments]);
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const i = files.findIndex((f) => f.path === selected);
+    const next = files[Math.max(0, Math.min(files.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (next) {
+      diffActions.select(next.path);
+      (e.currentTarget.querySelector(`[data-path="${CSS.escape(next.path)}"]`) as HTMLElement | null)?.focus();
+    }
+  };
+  return (
+    <ul className="dv-files" role="listbox" aria-label="Dateien" onKeyDown={onKey}>
+      {files.map((f) => {
+        const st = STATUS[f.status];
+        const undone = undoneFiles?.includes(f.path);
+        return (
+          <li key={f.path}>
+            <button
+              className="dv-file"
+              role="option"
+              data-path={f.path}
+              aria-selected={f.path === selected}
+              data-undone={undone || undefined}
+              onClick={() => diffActions.select(f.path)}
+              onContextMenu={(e) => openMenu(e, fileMenu(f), e)}
+            >
+              <span className="dv-letter" data-status={f.status} title={st.label}>
+                {st.letter}
+              </span>
+              <PathLabel path={f.path} />
+              {counts.get(f.path) ? (
+                <span className="dv-ccount" title="Anmerkungen">
+                  <MessageSquare size={11} strokeWidth={1.75} />
+                  {counts.get(f.path)}
+                </span>
+              ) : null}
+              {f.added || f.removed ? <Stat added={f.added} removed={f.removed} /> : null}
+            </button>
+            <button className="icon-btn sm dv-file-more" aria-label="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(f))}>
+              <Ellipsis size={14} strokeWidth={1.75} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ───────────── comments ─────────────
+
+function CommentEditor({ initial }: { initial: string }) {
+  const [text, setText] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <div className="dv-note dv-editor">
+      <textarea
+        ref={ref}
+        className="input"
+        rows={3}
+        value={text}
+        placeholder="Was soll der Agent hier ändern?"
+        aria-label="Anmerkung"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            diffActions.cancelEdit();
+          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            diffActions.saveComment(text);
+          }
+        }}
+      />
+      <div className="dv-editor-actions">
+        <span className="muted dv-hint">Strg+Enter speichert</span>
+        <button className="btn ghost sm" onClick={() => diffActions.cancelEdit()}>
+          Abbrechen
+        </button>
+        <button className="btn sm" disabled={!text.trim()} onClick={() => diffActions.saveComment(text)}>
+          Anmerkung speichern
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CommentNote({ c }: { c: DraftComment }) {
+  return (
+    <div className="dv-note" data-comment={c.id}>
+      <MessageSquare size={13} strokeWidth={1.75} className="dv-note-icon" />
+      <p>{c.text}</p>
+      <span className="dv-note-actions">
+        <button className="icon-btn sm" aria-label="Anmerkung bearbeiten" onClick={() => diffActions.editComment(c.id)}>
+          <Pencil size={13} strokeWidth={1.75} />
+        </button>
+        <button className="icon-btn sm" aria-label="Anmerkung löschen" onClick={() => diffActions.removeComment(c.id)}>
+          <Trash2 size={13} strokeWidth={1.75} />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+// ───────────── diff rows ─────────────
+
+const Code = memo(function Code({ row, lang }: { row: LineRow; lang?: string }) {
+  const parts = useMemo(() => withWords(highlightLine(row.text, lang), row.words), [row, lang]);
+  return (
+    <code className="dv-code">
+      {parts.map((p, i) => (
+        <span key={i} className={[p.cls, 'word' in p && p.word ? 'dv-word' : ''].filter(Boolean).join(' ') || undefined}>
+          {p.text}
+        </span>
+      ))}
+      {row.text === '' ? ' ' : null}
+      {row.noEol ? <span className="dv-noeol" title="Kein Zeilenumbruch am Dateiende">⏎̸</span> : null}
+    </code>
+  );
+});
+
+const anchorOf = (file: string, r: LineRow): Anchor =>
+  r.kind === 'del' ? { file, side: 'old', line: r.old!, quote: r.text } : { file, side: 'new', line: r.new!, quote: r.text };
+
+const sameAnchor = (a: { side: string; line: number }, b: { side: string; line: number }) => a.side === b.side && a.line === b.line;
+
+function Line({ file, row, lang }: { file: string; row: LineRow; lang?: string }) {
+  return (
+    <div className="dv-row" data-kind={row.kind}>
+      <span className="dv-nums">
+        <span className="dv-num">{row.old ?? ''}</span>
+        <span className="dv-num">{row.new ?? ''}</span>
+        <button className="dv-add" aria-label={`Anmerkung zu Zeile ${row.new ?? row.old}`} tabIndex={-1} onClick={() => diffActions.startComment(anchorOf(file, row))}>
+          <Plus size={12} strokeWidth={2.25} />
+        </button>
+      </span>
+      <span className="dv-sign" aria-hidden>
+        {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
+      </span>
+      <Code row={row} lang={lang} />
+    </div>
+  );
+}
+
+function Gap({ file, gap }: { file: string; gap: GapRow }) {
+  const loading = useDiff((s) => s.full[file] === 'loading');
+  const failed = useDiff((s) => s.full[file] === 'failed');
+  return (
+    <div className="dv-row dv-gaprow">
+      <button className="dv-gap" disabled={loading || failed} onClick={() => void diffActions.expand(file, gap.key)}>
+        <span className="dv-gap-line" />
+        <span>{failed ? 'Die übrigen Zeilen lassen sich hier nicht laden' : loading ? 'Lädt …' : `… ${plural(gap.count, 'unveränderte Zeile', 'unveränderte Zeilen')}`}</span>
+        <span className="dv-gap-line" />
+      </button>
+    </div>
+  );
+}
+
+function FileView() {
+  const data = useDiff((s) => s.data);
+  const selected = useDiff((s) => s.selected);
+  const fullEntry = useDiff((s) => (selected ? s.full[selected] : undefined));
+  const expandedList = useDiff((s) => (selected ? s.expanded[selected] : undefined));
+  const comments = useDiff((s) => s.comments);
+  const editing = useDiff((s) => s.editing);
+  const file = data?.files.find((f) => f.path === selected);
+  const patch = data?.patches.find((p) => p.path === selected);
+  const parsed = useMemo(() => (patch?.patch ? parsePatch(patch.patch) : null), [patch]);
+  const rows: Row[] = useMemo(() => {
+    const full = typeof fullEntry === 'object' ? fullEntry : null;
+    const expanded = new Set(expandedList ?? []);
+    if (full) return displayRows(full, true, expanded);
+    return parsed ? displayRows(parsed, false, expanded) : [];
+  }, [parsed, fullEntry, expandedList]);
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0, left: 0 });
+  }, [selected]);
+
+  if (!file) return <div className="view-empty">Wähle links eine Datei.</div>;
+  const lang = languageFor(file.path);
+  const mine = comments.filter((c) => c.file === file.path);
+  const undone = data?.undoneFiles?.includes(file.path);
+
+  let body;
+  if (patch?.binary) body = <p className="dv-empty">Binärdatei, kein Textvergleich.</p>;
+  else if (!patch?.patch) body = <p className="dv-empty">{data?.exact ? 'Für diese Datei gibt es keinen Textvergleich.' : 'Ohne Schattenkopie gibt es hier keinen Textvergleich.'}</p>;
+  else if (!rows.length) body = <p className="dv-empty">{file.status === 'renamed' ? 'Nur umbenannt, Inhalt unverändert.' : 'Keine Textänderung (nur Rechte oder leere Datei).'}</p>;
+  else {
+    body = (
+      <div className="dv-scroll" ref={scroller}>
+        <div className="dv-table">
+          {rows.map((r, i) => {
+            if (r.kind === 'gap') return <Gap key={`g${r.key}`} file={file.path} gap={r} />;
+            const a = anchorOf(file.path, r);
+            const notes = mine.filter((c) => sameAnchor(c, a));
+            const editHere = editing && editing.file === file.path && sameAnchor(editing, a);
+            return (
+              <Fragment key={i}>
+                <Line file={file.path} row={r} lang={lang} />
+                {notes.map((c) => (editHere && editing.id === c.id ? <CommentEditor key={c.id} initial={c.text} /> : <CommentNote key={c.id} c={c} />))}
+                {editHere && !editing.id ? <CommentEditor key="new" initial="" /> : null}
+              </Fragment>
+            );
+          })}
+        </div>
+        {patch.truncated ? <p className="dv-empty">Der Vergleich ist sehr lang und wurde hier gekürzt.</p> : null}
+      </div>
+    );
+  }
+
+  return (
+    <section className="dv-fileview" aria-label={file.path}>
+      <header className="dv-filehead">
+        <span className="dv-letter" data-status={file.status}>
+          {STATUS[file.status].letter}
+        </span>
+        <PathLabel path={file.path} />
+        {parsed?.oldPath && file.status === 'renamed' ? <span className="muted dv-from">aus {parsed.oldPath}</span> : null}
+        {undone ? <span className="chip">zurückgesetzt</span> : null}
+        <span className="dv-grow" />
+        {file.added || file.removed ? <Stat added={file.added} removed={file.removed} /> : null}
+        <button className="icon-btn" aria-label="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(file))}>
+          <Ellipsis size={15} strokeWidth={1.75} />
+        </button>
+      </header>
+      {body}
+    </section>
+  );
+}
+
+// ───────────── panel ─────────────
+
+function Hints() {
+  const data = useDiff((s) => s.data);
+  const scope = useDiff((s) => s.scope);
+  if (!data) return null;
+  const lines: string[] = [];
+  if (!data.exact) lines.push('Für diesen Zug gibt es keine Schattenkopie mehr; gezeigt wird, was der Agent gemeldet hat.');
+  if (data.undone && scope === 'turn') lines.push('Dieser Zug ist rückgängig gemacht. „Wiederherstellen“ bringt seine Änderungen zurück.');
+  if (data.worktree) lines.push('Alles, was die eigene Kopie seit dem Anlegen bzw. der letzten Übernahme geändert hat.');
+  if (data.concurrent?.length)
+    lines.push(
+      `Gleichzeitig hat auch ${data.concurrent.map((c) => `„${displayName(c)}“`).join(', ')} in diesem Ordner gearbeitet; manche Änderungen können von dort stammen.`,
+    );
+  if (!lines.length) return null;
+  return (
+    <div className="dv-hints">
+      {lines.map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+    </div>
+  );
+}
+
+function Footer() {
+  const comments = useDiff((s) => s.comments);
+  const note = useDiff((s) => s.note);
+  const busy = useDiff((s) => s.busy);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = '0px';
+    el.style.height = `${Math.min(120, el.scrollHeight)}px`;
+  }, [note]);
+  const can = (comments.length > 0 || note.trim().length > 0) && !busy;
+  return (
+    <footer className="dv-foot">
+      <textarea
+        ref={ref}
+        className="input dv-noteinput"
+        rows={1}
+        value={note}
+        placeholder={comments.length ? 'Notiz zu allen Anmerkungen (optional)' : 'Notiz an den Agenten, oder Zeilen im Diff anmerken'}
+        aria-label="Notiz an den Agenten"
+        onChange={(e) => diffActions.setNote(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && can) {
+            e.preventDefault();
+            void diffActions.send();
+          }
+        }}
+      />
+      <button className="btn primary" disabled={!can} onClick={() => void diffActions.send()}>
+        An den Agenten senden
+      </button>
+    </footer>
+  );
+}
+
+export function DiffPanel() {
+  const chat = useDiff((s) => s.chat);
+  const messageId = useDiff((s) => s.messageId);
+  const scope = useDiff((s) => s.scope);
+  const data = useDiff((s) => s.data);
+  const loading = useDiff((s) => s.loading);
+  const error = useDiff((s) => s.error);
+  const busy = useDiff((s) => s.busy);
+  const count = useDiff((s) => s.comments.length);
+  const worktree = useChats((s) => s.byPath[chat]?.chat?.worktree);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+  }, []);
+
+  const total = useMemo(() => (data?.files ?? []).reduce((a, f) => [a[0] + f.added, a[1] + f.removed], [0, 0]), [data]);
+  const turnActions = scope === 'turn' && messageId && data?.exact && data.files.length > 0;
+
+  return (
+    <div className="dv-backdrop" onPointerDown={(e) => e.target === e.currentTarget && diffActions.close()}>
+      <div ref={panel} className="dv-panel" role="dialog" aria-modal="true" aria-label="Änderungen" tabIndex={-1}>
+        <header className="dv-head">
+          <FileDiff size={16} strokeWidth={1.75} className="dv-head-icon" />
+          <div className="dv-title">
+            <h2>Änderungen</h2>
+            <span className="muted">{displayName(chat)}</span>
+          </div>
+          <div className="segmented" role="group" aria-label="Umfang">
+            <button aria-pressed={scope === 'turn'} disabled={!messageId} onClick={() => diffActions.setScope('turn')}>
+              Dieser Zug
+            </button>
+            <button aria-pressed={scope === 'chat'} onClick={() => diffActions.setScope('chat')}>
+              {worktree ? 'Eigene Kopie' : 'Alles in diesem Chat'}
+            </button>
+          </div>
+          <span className="dv-grow" />
+          {count ? <span className="dv-count">{plural(count, 'Anmerkung', 'Anmerkungen')}</span> : null}
+          {turnActions ? (
+            data.undone ? (
+              <button className="btn ghost sm" disabled={busy} onClick={() => void diffActions.redo()}>
+                <Redo2 size={14} strokeWidth={1.75} /> Wiederherstellen
+              </button>
+            ) : (
+              <button className="btn ghost sm" disabled={busy} onClick={() => void diffActions.undo()}>
+                <Undo2 size={14} strokeWidth={1.75} /> Zug rückgängig
+              </button>
+            )
+          ) : null}
+          <button className="icon-btn" aria-label="Schließen (Esc)" onClick={() => diffActions.close()}>
+            <X size={16} strokeWidth={1.75} />
+          </button>
+        </header>
+        <Hints />
+        {error ? (
+          <div className="view-empty">
+            <strong>Die Änderungen lassen sich gerade nicht laden</strong>
+            <span>{error}</span>
+          </div>
+        ) : !data ? (
+          <div className="view-empty">{loading ? 'Lädt …' : null}</div>
+        ) : data.files.length === 0 ? (
+          <div className="view-empty">
+            <strong>Keine Änderungen</strong>
+            <span>{scope === 'turn' ? 'Dieser Zug hat im Arbeitsordner nichts verändert.' : 'Dieser Chat hat im Arbeitsordner bisher nichts verändert.'}</span>
+          </div>
+        ) : (
+          <div className="dv-body">
+            <nav className="dv-side">
+              <div className="dv-side-head">
+                <span>{plural(data.files.length, 'Datei', 'Dateien')}</span>
+                <Stat added={total[0]} removed={total[1]} />
+              </div>
+              <FileList />
+            </nav>
+            <FileView />
+          </div>
+        )}
+        <Footer />
+      </div>
+    </div>
+  );
+}
