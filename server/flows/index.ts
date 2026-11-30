@@ -3,7 +3,7 @@ import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { normalizeVaultPath } from '../vault/paths';
 import { FlowEngine } from './engine';
-import { createFromTemplate, listTemplates, partnerFor } from './templates';
+import { createFromTemplate, listTemplates } from './templates';
 
 const engines = new WeakMap<ServerContext, FlowEngine>();
 
@@ -64,7 +64,7 @@ export function registerFlows(app: Express, ctx: ServerContext): void {
     const { canvas, groupId } = target(req.body);
     const itemId = requireString(req.body?.itemId, 'itemId');
     const decision = req.body?.decision;
-    if (decision !== 'keep' && decision !== 'drop' && decision !== 'sendback') throw new HttpError(400, '"decision" muss keep, drop oder sendback sein');
+    if (!['keep', 'drop', 'sendback', 'accept'].includes(decision)) throw new HttpError(400, '"decision" muss keep, drop, sendback oder accept sein');
     const text = typeof req.body?.text === 'string' ? req.body.text : undefined;
     await engine.ready;
     await engine.decide(canvas, groupId, itemId, decision, text);
@@ -89,13 +89,13 @@ export function registerFlows(app: Express, ctx: ServerContext): void {
 
   r.get('/flows/templates', async (_req, res) => {
     const { routing, defaultProvider } = ctx.settings.get();
-    res.json(listTemplates(routing, partnerFor(await ctx.chats.providerInfos(), defaultProvider, routing)));
+    res.json(listTemplates(await ctx.chats.providerInfos(), defaultProvider, routing));
   });
 
   r.post('/flows/from-template', async (req, res) => {
     const canvas = requireString(req.body?.canvas, 'canvas');
     const templateId = requireString(req.body?.templateId, 'templateId');
-    res.json(await createFromTemplate(ctx, canvas, templateId, Number(req.body?.x ?? 0), Number(req.body?.y ?? 0)));
+    res.json(await createFromTemplate(ctx, canvas, templateId, Number(req.body?.x ?? 0), Number(req.body?.y ?? 0), req.body?.roles));
   });
 
   r.all('/flows/*splat', () => {

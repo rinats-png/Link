@@ -9,7 +9,6 @@ import type { Provider, TurnInput, TurnSink } from '../server/agents/providers/t
 import { cardDataFile } from '../server/cards';
 import { flowEngineOf } from '../server/flows';
 import { verdictOf, splitDone } from '../server/flows/model';
-import { partnerFor } from '../server/flows/templates';
 import type { WaitingItem } from '../server/flows/engine';
 import { tmpDir } from './helpers';
 
@@ -366,7 +365,10 @@ describe('flow engine', () => {
     expect(await userMsgs(b)).toHaveLength(3);
     let [item] = await waiting(c);
     expect(item).toMatchObject({ kind: 'limit', text: '2 Runden zwischen Bauer und Prüfer' });
-    expect(inputs.filter((i) => i.chatPath === b).at(-1)!.prompt).toContain('[flow done]');
+    // The judged side of a review loop never ends it itself; the reviewer decides.
+    expect(inputs.filter((i) => i.chatPath === b).at(-1)!.prompt).not.toContain('[flow done]');
+    expect(inputs.filter((i) => i.chatPath === b).at(-1)!.prompt).toContain('Der Wechsel endet, wenn er deine Arbeit abnimmt');
+    expect(inputs.filter((i) => i.chatPath === p).at(-1)!.prompt).toContain('[flow done]');
     await decide(c, item.id, 'keep');
     await settled(c, ['waiting']);
     expect(await userMsgs(b)).toHaveLength(5);
@@ -532,8 +534,10 @@ describe('flow engine', () => {
 
   it('creates every template as a valid, non-overlapping canvas', async () => {
     const { body: tpls } = await call('GET', '/api/flows/templates');
-    expect(tpls.map((x: any) => x.id)).toEqual(['plan-build-review', 'council', 'team', 'pipeline', 'build-test-loop', 'ping-pong']);
-    expect(tpls[0].roles).toEqual(['Planer (fable)', 'Bauer (sonnet)', 'Prüfer (opus)', 'Ergebnis (Notiz)']);
+    expect(tpls.map((x: any) => x.id)).toEqual(['ping-pong', 'direction', 'two-drafts', 'bug-hunt', 'council', 'frugal', 'expert-review', 'plan-build-review', 'build-test-loop', 'team', 'pipeline']);
+    const pbrTpl = tpls.find((x: any) => x.id === 'plan-build-review');
+    expect(pbrTpl.roles).toEqual(['Planer (Claude Code, fable)', 'Bauer (Claude Code, sonnet)', 'Prüfer (Claude Code, opus)', 'Ergebnis (Notiz)']);
+    for (const tpl of tpls) expect(tpl.purpose && tpl.steps && tpl.setup.length).toBeTruthy();
     const d = await folder();
     const c = `${d}/Vorlagen.canvas`;
     await fs.writeFile(path.join(root, c), JSON.stringify({ nodes: [{ id: 'old', type: 'text', text: 'Hier', x: 0, y: 0, width: 300, height: 200 }], edges: [] }));
@@ -556,7 +560,7 @@ describe('flow engine', () => {
       for (let i = 0; i < inside.length; i++) for (let j = i + 1; j < inside.length; j++) expect(hit(inside[i], inside[j])).toBe(false);
       expect(inside.length).toBeGreaterThanOrEqual(3);
     }
-    const pbr = frames.find((g) => g.id === groups[0]) as any;
+    const pbr = frames.find((g) => g.id === groups[tpls.indexOf(pbrTpl)]) as any;
     expect(pbr.label).toBe('Plan → Bau → Prüfung');
     expect(pbr.flow.freshRuns).toBe(true);
     expect(Object.keys(pbr.flow.jobs)).toHaveLength(3);
@@ -567,8 +571,8 @@ describe('flow engine', () => {
     expect(pc.instructions).toContain('Planer');
     const fail = canvas.edges.find((e) => e.when === 'FAIL' && e.tries === 3);
     expect(fail).toBeDefined();
-    expect((frames.find((g) => g.id === groups[2]) as any).flow.oneTaskPerLine).toBe(true);
-    expect(canvas.edges.filter((e) => e.mode === 'wait-all')).toHaveLength(3);
+    expect((frames.find((g) => g.id === groups[tpls.findIndex((x: any) => x.id === 'team')]) as any).flow.oneTaskPerLine).toBe(true);
+    expect(canvas.edges.filter((e) => e.mode === 'wait-all')).toHaveLength(8);
     expect(canvas.edges.filter((e) => e.mode === 'ask-first')).toHaveLength(1);
   });
 
@@ -581,9 +585,9 @@ describe('flow engine', () => {
       const { body } = await call('POST', '/api/flows/from-template', { canvas: c, templateId: 'council', x: 0, y: 0 });
       const res = await call('POST', '/api/flows/start', { canvas: c, groupId: body.groupId, text: 'Sollen wir umziehen?' });
       expect(res.status).toBe(200);
-      const ergebnis = `${d}/Rat der Modelle/Ergebnis.md`;
-      await until(async () => (await readText(ergebnis)).includes('**Schreiber**'), 15000);
-      const s = await readChat(`${d}/Rat der Modelle/Schreiber.chat`);
+      const ergebnis = `${d}/Rat/Ergebnis.md`;
+      await until(async () => (await readText(ergebnis)).includes('**Zusammenfasser**'), 15000);
+      const s = await readChat(`${d}/Rat/Zusammenfasser.chat`);
       const u = s.messages.filter((m) => m.role === 'user');
       expect(u).toHaveLength(1);
       expect(u[0].text).toContain('## Berater 1');
@@ -721,39 +725,34 @@ describe('connecting agents', () => {
     expect((await readChat(b)).messages.at(-1)).toMatchObject({ status: 'error' });
   });
 
-  it('the template "Zwei KIs im Wechsel" puts the reviewer on a second KI when there is one', async () => {
+  it('the template "Bauen und prüfen" puts the reviewer on a second KI when there is one', async () => {
     const rt = t.ctx.chats as ChatRuntime;
     const real = rt.providers.get('codex')!;
-    rt.registerProvider({ id: 'codex', systemPrompt: false, info: async () => ({ id: 'codex', name: 'Codex', available: true, models: [] }), run: real.run.bind(real) });
+    rt.registerProvider({ id: 'codex', systemPrompt: false, info: async () => ({ id: 'codex', name: 'Codex', available: true, models: [], efforts: ['low', 'medium', 'high'] }), run: real.run.bind(real) });
     try {
       const { body: tpls } = await call('GET', '/api/flows/templates');
-      expect(tpls.find((x: any) => x.id === 'ping-pong').roles).toEqual(['Autor (sonnet)', 'Gegenleser (Codex)', 'Ergebnis (Notiz)']);
+      expect(tpls.find((x: any) => x.id === 'ping-pong').roles).toEqual(['Erbauer (Claude Code, sonnet)', 'Prüfer (Codex)', 'Ergebnis (Notiz)']);
       const d = await folder();
       const c = `${d}/Wechsel.canvas`;
       await fs.writeFile(path.join(root, c), JSON.stringify({ nodes: [], edges: [] }));
       const { body } = await call('POST', '/api/flows/from-template', { canvas: c, templateId: 'ping-pong', x: 0, y: 0 });
       const canvas = JSON.parse(await readText(c)) as CanvasFile;
-      expect(canvas.nodes.find((n) => n.id === body.groupId)).toMatchObject({ label: 'Zwei KIs im Wechsel' });
-      expect(await readChat(`${d}/Zwei KIs im Wechsel/Autor.chat`)).toMatchObject({ provider: 'claude', model: 'sonnet' });
-      const leser = await readChat(`${d}/Zwei KIs im Wechsel/Gegenleser.chat`);
-      expect(leser.provider).toBe('codex');
+      expect(canvas.nodes.find((n) => n.id === body.groupId)).toMatchObject({ label: 'Bauen und prüfen' });
+      expect(await readChat(`${d}/Bauen und prüfen/Erbauer.chat`)).toMatchObject({ provider: 'claude', model: 'sonnet', permission: 'edits' });
+      const leser = await readChat(`${d}/Bauen und prüfen/Prüfer.chat`);
+      expect(leser).toMatchObject({ provider: 'codex', permission: 'readonly', effort: 'high' });
       expect(leser.model).toBeUndefined();
       expect(leser.instructions).toContain('PASS');
+      expect(body.roles.map((r: any) => [r.name, r.provider, r.note])).toEqual([
+        ['Erbauer', 'claude', undefined],
+        ['Prüfer', 'codex', undefined],
+      ]);
       const back = canvas.edges.find((e) => e.when === 'FAIL')!;
       expect(back).toMatchObject({ tries: 3 });
       expect(canvas.edges.filter((e) => e.when === 'PASS')).toHaveLength(1);
     } finally {
       rt.registerProvider(real);
     }
-  });
-
-  it('picks the second KI: Codex before Claude, never the demo agent; else another model', () => {
-    const routing = { planner: 'fable', heavy: 'opus', medium: 'sonnet', light: 'haiku' };
-    const p = (id: string, available = true) => ({ id, name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : id, available, models: [] });
-    expect(partnerFor([p('claude'), p('codex'), p('demo')], 'claude', routing)).toMatchObject({ provider: 'codex', label: 'Codex' });
-    expect(partnerFor([p('claude'), p('codex', false), p('demo')], 'claude', routing)).toEqual({ provider: 'claude', model: 'opus', label: 'opus' });
-    expect(partnerFor([p('claude'), p('codex')], 'codex', routing)).toEqual({ provider: 'claude', model: 'opus', label: 'Claude Code' });
-    expect(partnerFor([p('claude'), p('demo')], 'demo', routing)).toMatchObject({ provider: 'demo' });
   });
 });
 

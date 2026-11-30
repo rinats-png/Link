@@ -107,7 +107,10 @@ describe('launch', () => {
   it('runs a .js target with this node; inside Electron with ELECTRON_RUN_AS_NODE', () => {
     expect(launch('/x/cli.js', ['a'])).toEqual({ file: process.execPath, args: ['/x/cli.js', 'a'], env: undefined });
     Object.defineProperty(process.versions, 'electron', { value: '33.0.0', configurable: true });
-    expect(launch('/x/cli.mjs', ['a']).env).toEqual({ ELECTRON_RUN_AS_NODE: '1' });
+    const l = launch('/x/cli.mjs', ['a']);
+    expect(l.env).toEqual({ ELECTRON_RUN_AS_NODE: '1' });
+    // The program's own children (shells, git, an Electron editor) must not inherit it: a preload drops it again.
+    expect(l.args).toEqual(['--import', 'data:text/javascript,delete process.env.ELECTRON_RUN_AS_NODE', '/x/cli.mjs', 'a']);
   });
 
   it('resolves a .cmd shim to its program before anything else', () => {

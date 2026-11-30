@@ -1,4 +1,4 @@
-import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, EdgeMode, FlowConfig, FlowSchedule } from '@shared/types';
+import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, EdgeMode, FileChange, FlowConfig, FlowSchedule, TurnChanges } from '@shared/types';
 import { displayName, kindOfPath } from '../vault/paths';
 
 export const DEFAULT_TRIES = 3;
@@ -7,6 +7,10 @@ export const START_TEXT = 'Beginne mit deinem Auftrag.';
 export const DONE_MARK = '[flow done]';
 
 export type MemberKind = 'chat' | 'note' | 'card' | 'other';
+
+// TODO Vertrag: FlowConfig.start?: string[] – start chats named explicitly (node ids). A loop A ⇄ B with one worded
+// arrow cannot tell from its arrows who begins (Bauer ⇄ Prüfer vs. Richtungsgeber ⇄ Erbauer).
+export type FlowConfigX = FlowConfig & { start?: string[] };
 
 export interface Member {
   id: string;
@@ -83,11 +87,13 @@ export function flowsOfCanvas(canvasPath: string, canvas: CanvasFile): Flow[] {
 }
 
 /**
- * Member chats without an incoming edge from another member. When every chat has one (a loop such as
+ * Start chats named in `flow.start`, else member chats without an incoming edge from another member. When every chat has one (a loop such as
  * Bauer ⇄ Tester), conditional edges (`when`) do not count; failing that, the leftmost chat starts.
  */
 export function startNodes(flow: Flow): Member[] {
   const chats = [...flow.members.values()].filter((m) => m.kind === 'chat' && m.inside);
+  const named = chats.filter((m) => (flow.config as FlowConfigX).start?.includes(m.id));
+  if (named.length) return named;
   const free = (edges: CanvasEdge[]) => {
     const fed = new Set(edges.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));
     return chats.filter((m) => !fed.has(m.id));
@@ -204,8 +210,16 @@ export function hiddenContextFor(flow: Flow, nodeId: string, extra: ContextExtra
   const words = [...new Set(out.map((e) => e.when?.trim()).filter((w): w is string => !!w))];
   if (words.length) parts.push(`Beende deine Antwort mit einer letzten Zeile, die nur eines dieser Wörter enthält: ${words.join(', ')}`);
   const pairs = out.map((e) => ({ e, p: pairOf(flow, e) })).filter((x): x is { e: CanvasEdge; p: Pair } => !!x.p);
-  for (const { e } of pairs) {
+  for (const { e, p } of pairs) {
     // The round limit is not told: an agent that knows it is in the last round tends to end the talk itself.
+    if (p.worded && !e.when?.trim() && p.reverse.when?.trim()) {
+      // A review loop seen from the side whose work is judged: the judge ends it (PASS), never the judged side.
+      parts.push(
+        `Du wechselst dich mit ${who(e.toNode)} ab: Deine Antwort geht automatisch an diesen Agenten – nicht an einen Menschen –, der deine Arbeit prüft; seine Antwort kommt zu dir zurück. ` +
+          'Der Wechsel endet, wenn er deine Arbeit abnimmt; beende ihn nicht selbst.',
+      );
+      continue;
+    }
     parts.push(
       `Du wechselst dich mit ${who(e.toNode)} ab: Deine Antwort geht automatisch an diesen Agenten – nicht an einen Menschen –, und seine Antwort kommt zu dir zurück. ` +
         `Antworte einfach auf das, was du bekommst; wie lange der Wechsel geht, regelt der Flow. Nur wenn die Aufgabe des Flows wirklich abgeschlossen ist und eine weitere Runde nichts mehr verbessern würde, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Wechsel.`,
@@ -215,6 +229,44 @@ export function hiddenContextFor(flow: Flow, nodeId: string, extra: ContextExtra
     parts.push(`Wenn du Arbeit zurückbekommst und alles erledigt ist, beende deine Antwort mit der letzten Zeile ${DONE_MARK} – dann endet der Lauf.`);
   }
   return parts.join('\n\n');
+}
+
+// ───────────── facts on handoff ─────────────
+
+const FACTS_MAX = 15;
+const STATUS_WORD: Record<FileChange['status'], string> = { added: 'neu: ', modified: '', deleted: 'gelöscht: ', renamed: 'umbenannt: ' };
+
+/** For a receiver that judges the work (reviewer, tester, referee). */
+export const REVIEW_HINT = 'Du urteilst über diese Arbeit: Lies die Änderungen selbst, bevor du urteilst, und verlass dich nicht auf die Zusammenfassung des Absenders.';
+
+/**
+ * Machine-made overview of what a turn changed (no model involved): paths with +/− lines, at most FACTS_MAX.
+ * Worded so the demo agent's keywords do not occur in it.
+ */
+export function changesOverview(changes: TurnChanges): string {
+  const exact = !!changes.checkpoint;
+  const line = (f: FileChange) => `- ${STATUS_WORD[f.status]}${f.path}${exact ? ` (+${f.added} −${f.removed})` : ''}`;
+  const shown = changes.files.slice(0, FACTS_MAX).map(line);
+  const rest = changes.files.length - shown.length;
+  if (rest > 0) {
+    const sum = changes.files.reduce((s, f) => ({ a: s.a + f.added, r: s.r + f.removed }), { a: 0, r: 0 });
+    shown.push(`- … und ${rest} weitere${exact ? ` (insgesamt +${sum.a} −${sum.r})` : ''}`);
+  }
+  return [
+    '---',
+    `Änderungen in diesem Zug (vom System ermittelt, nicht vom Agenten berichtet${exact ? '' : '; ohne Schattenkopie, nur laut seinen Schritten'}):`,
+    ...shown,
+  ].join('\n');
+}
+
+/** How the receiver looks at the changes; names the sender's folder only when it is not the receiver's own. */
+export const howToLook = (elsewhere?: string) =>
+  `Selbst ansehen: \`git diff\` im Arbeitsordner${elsewhere ? ` des Absenders (${elsewhere})` : ''} (bei einem Git-Repository), sonst die genannten Pfade lesen.`;
+
+/** The last `n` characters of an answer, for a short excerpt. */
+export function tail(text: string, n = 400): string {
+  const t = text.trim();
+  return t.length <= n ? t : '…' + t.slice(-(n - 1)).trimStart();
 }
 
 // ───────────── schedule ─────────────

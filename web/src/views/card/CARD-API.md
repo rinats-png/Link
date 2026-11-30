@@ -47,7 +47,11 @@ parent.postMessage({ type: 'tessera.ready' }, '*');
 ```
 
 Farben mit Rückfall schreiben, dann sieht die Karte auch außerhalb von Tessera gut aus:
-`color: var(--t-text, #e9e5db); background: var(--t-surface2, #192a2d);`
+`color: var(--t-text, #eef0e6); background: var(--t-surface2, #182825);`
+
+In der App liegt eine Karte auf Glas. Lass `body` durchsichtig (`background: transparent`), dann scheint das Glas der
+Farbwelt durch; setze dafür kein `color-scheme: dark` auf das Dokument, sonst zeichnet der Browser den Rahmen deckend.
+Die Textfarben kommen dann aus `tokens` (`text`, `text2`).
 
 ## Regeln
 

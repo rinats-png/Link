@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
-import type { CanvasEdge, FlowLogEntry, FlowStateInfo, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
+import type { Attachment, CanvasEdge, FlowLogEntry, FlowStateInfo, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
 import { RESTART_ERROR } from '../agents/runtime';
 import { updateCardData } from '../cards';
 import type { ServerContext, TurnInfo } from '../context';
@@ -13,7 +13,10 @@ import { remapPath } from '../vault/refs';
 import {
   DEFAULT_MAX_HOPS,
   DEFAULT_TRIES,
+  REVIEW_HINT,
   START_TEXT,
+  changesOverview,
+  howToLook,
   edgeMode,
   flowFromCanvas,
   flowsOfCanvas,
@@ -26,6 +29,7 @@ import {
   scheduleKey,
   splitDone,
   startNodes,
+  tail,
   verdictOf,
   type Flow,
   type Member,
@@ -57,6 +61,8 @@ interface TurnRec {
   fresh?: boolean;
   /** The answer goes only along this edge (send back from an ask-first edge). */
   onlyEdge?: string;
+  /** Working folders of the senders that the target reads too (their own copies). */
+  dirs?: string[];
   msgId?: string;
   queueId?: string;
   at: number;
@@ -76,23 +82,30 @@ interface RunRec {
   /** Node ids of chats that worked (or were asked to work) in this run. */
   worked: string[];
   /** wait-all: target node → edge id → delivered answer. */
-  buckets: Record<string, Record<string, { from: string; text: string }>>;
+  buckets: Record<string, Record<string, { from: string; text: string; facts?: Facts }>>;
   /** A chat ended the run with [flow done]: answers still land on notes/cards, never on chats. */
   ended?: boolean;
   stopped?: boolean;
 }
 
+/** What a turn changed, as text for the next agent, and the folder it worked in. */
+interface Facts {
+  text: string;
+  dir: string;
+}
+
 type Payload =
   /** ask-first, limit: deliver `text` along `edgeIds` to `targetId`. */
-  | { t: 'deliver'; edgeIds: string[]; targetId: string; from: string; text: string; limit?: 'tries' | 'rounds' | 'hops' | 'cost' }
+  | { t: 'deliver'; edgeIds: string[]; targetId: string; from: string; text: string; facts?: Facts[]; limit?: 'tries' | 'rounds' | 'hops' | 'cost' }
   /** no-route: route the answer of `nodeId` as one of its words. */
-  | { t: 'route'; nodeId: string; text: string }
+  | { t: 'route'; nodeId: string; text: string; facts?: Facts }
   /** failed: send the same input again. */
-  | { t: 'resend'; nodeId: string; path: string; text: string; from: string; onlyEdge?: string }
+  | { t: 'resend'; nodeId: string; path: string; text: string; from: string; onlyEdge?: string; dirs?: string[] }
   /** incomplete: wait-all bucket of `targetId`. */
   | { t: 'bucket'; targetId: string };
 
 export type WaitingItem = FlowWaitingItem & { runId: string; options?: string[] };
+export type Decision = 'keep' | 'drop' | 'sendback' | 'accept';
 interface Waiting {
   item: WaitingItem;
   p: Payload;
@@ -106,6 +119,7 @@ interface FreeItem {
   targets: { nodeId: string; edgeId?: string }[];
   text: string;
   from: string;
+  facts?: Facts;
   start?: boolean;
   at: number;
 }
@@ -116,6 +130,7 @@ interface HeldItem {
   nodeId: string;
   text: string;
   onlyEdge?: string;
+  facts?: Facts;
 }
 
 interface FlowState {
@@ -409,7 +424,7 @@ export class FlowEngine {
       if (flow && target) {
         if (!turn.fresh) run.worked = run.worked.filter((n) => n !== target.id).concat(target.id);
         else run.worked = run.worked.filter((n) => n !== target.id);
-        await this.sendToChat(st, flow, run, target, turn.text, turn.from, turn.onlyEdge);
+        await this.sendToChat(st, flow, run, target, turn.text, turn.from, turn.onlyEdge, turn.dirs);
       }
       return;
     }
@@ -460,8 +475,9 @@ export class FlowEngine {
     return null;
   }
 
-  private async onFinished(e: { path: string; messageId: string; status: RunStatus; text: string; usage?: TurnUsage; tag?: string; error?: string }): Promise<void> {
+  private async onFinished(e: { path: string; messageId: string; status: RunStatus; text: string; workdir: string; usage?: TurnUsage; tag?: string; error?: string }): Promise<void> {
     if (this.ignored.delete(e.messageId)) return void (await this.drain());
+    const facts = e.status === 'done' ? await this.factsOf(e.path, e.messageId, e.workdir) : undefined;
     let hit = this.findTurn(e.messageId);
     if (!hit) {
       await this.matchQueued(e.path, e.messageId, e.tag);
@@ -472,27 +488,35 @@ export class FlowEngine {
       st.turns = st.turns.filter((t) => t !== turn);
       this.touch(st);
       try {
-        if (e.status === 'done' && e.text.trim()) await this.finishTurn(st, turn, 'done', e.text, e.usage);
+        if (e.status === 'done' && e.text.trim()) await this.finishTurn(st, turn, 'done', e.text, e.usage, facts);
         else await this.failTurn(st, turn, e.status, e.error);
       } catch (err) {
         // The turn is no longer tracked: keep its answer as an item the user can pass on again.
         const msg = cut(err instanceof Error ? err.message : String(err), 160);
         const name = this.nameOf(turn.path);
-        this.addWaiting(st, turn.runId, { kind: 'failed', text: `${name}: Weitergabe fehlgeschlagen – ${msg}`, preview: cut(e.text), nodeId: turn.nodeId }, { t: 'route', nodeId: turn.nodeId, text: e.text });
+        this.addWaiting(st, turn.runId, { kind: 'failed', text: `${name}: Weitergabe fehlgeschlagen – ${msg}`, preview: cut(e.text), nodeId: turn.nodeId }, { t: 'route', nodeId: turn.nodeId, text: e.text, facts });
         this.log(st, turn.runId, 'failed', `${name}: Weitergabe fehlgeschlagen – ${msg}`, { from: name });
       }
     } else if (e.status === 'done' && e.text.trim()) {
-      await this.onForeignAnswer(e.path, e.text, e.usage);
+      await this.onForeignAnswer(e.path, e.text, e.usage, facts);
     }
     await this.drain();
   }
 
-  private async finishTurn(st: FlowState, turn: TurnRec, _status: 'done', text: string, usage?: TurnUsage): Promise<void> {
+  /** What the turn changed in its working folder (from the change module's shadow copies), if anything. */
+  private async factsOf(chatPath: string, messageId: string, workdir: string): Promise<Facts | undefined> {
+    const chat = await this.ctx.chats.read(chatPath).catch(() => null);
+    const changes = chat?.messages.find((m) => m.id === messageId)?.changes;
+    if (!changes?.files.length || !workdir) return undefined;
+    return { text: changesOverview(changes), dir: workdir };
+  }
+
+  private async finishTurn(st: FlowState, turn: TurnRec, _status: 'done', text: string, usage?: TurnUsage, facts?: Facts): Promise<void> {
     const run = this.run(st, turn.runId);
     if (!run || run.stopped) return;
     const cost: CostNote = { v: usage?.costUsd };
     if (usage?.costUsd) run.cost += usage.costUsd;
-    await this.answer(st, run, turn.nodeId, text, { cost, onlyEdge: turn.onlyEdge });
+    await this.answer(st, run, turn.nodeId, text, { cost, onlyEdge: turn.onlyEdge, facts });
   }
 
   private async failTurn(st: FlowState, turn: TurnRec, status: RunStatus, error?: string): Promise<void> {
@@ -518,12 +542,13 @@ export class FlowEngine {
       text: turn.text,
       from: turn.from,
       onlyEdge: turn.onlyEdge,
+      dirs: turn.dirs,
     });
     this.log(st, run.id, 'failed', `${name}: ${reason}`, { from: name });
   }
 
   /** An answer the engine did not ask for (the user typed in a flow chat): it goes on like any answer. */
-  private async onForeignAnswer(chatPath: string, text: string, usage?: TurnUsage): Promise<void> {
+  private async onForeignAnswer(chatPath: string, text: string, usage?: TurnUsage, facts?: Facts): Promise<void> {
     for (const flow of await this.flowsWithChat(chatPath)) {
       const member = [...flow.members.values()].find((m) => m.kind === 'chat' && m.file === chatPath)!;
       const st = this.state(flow.canvas, flow.groupId);
@@ -535,7 +560,7 @@ export class FlowEngine {
       }
       if (!run.worked.includes(member.id)) run.worked.push(member.id);
       if (usage?.costUsd) run.cost += usage.costUsd;
-      await this.answer(st, run, member.id, text, { cost: { v: usage?.costUsd } });
+      await this.answer(st, run, member.id, text, { cost: { v: usage?.costUsd }, facts });
     }
   }
 
@@ -606,9 +631,9 @@ export class FlowEngine {
   }
 
   /** Entry point for every finished answer of a member chat. */
-  private async answer(st: FlowState, run: RunRec, nodeId: string, text: string, opts: { cost?: CostNote; onlyEdge?: string; word?: string }): Promise<void> {
+  private async answer(st: FlowState, run: RunRec, nodeId: string, text: string, opts: { cost?: CostNote; onlyEdge?: string; word?: string; facts?: Facts }): Promise<void> {
     if (st.paused) {
-      st.held.push({ runId: run.id, nodeId, text, onlyEdge: opts.onlyEdge });
+      st.held.push({ runId: run.id, nodeId, text, onlyEdge: opts.onlyEdge, facts: opts.facts });
       this.touch(st);
       return;
     }
@@ -621,8 +646,9 @@ export class FlowEngine {
     await this.route(st, flow, run, member, text, opts);
   }
 
-  private async route(st: FlowState, flow: Flow, run: RunRec, member: Member, raw: string, opts: { cost?: CostNote; onlyEdge?: string; word?: string }): Promise<void> {
+  private async route(st: FlowState, flow: Flow, run: RunRec, member: Member, raw: string, opts: { cost?: CostNote; onlyEdge?: string; word?: string; facts?: Facts }): Promise<void> {
     const cost = opts.cost ?? {};
+    const facts = opts.facts;
     const { done, text } = splitDone(raw);
     if (done && !run.ended) {
       run.ended = true;
@@ -640,7 +666,7 @@ export class FlowEngine {
     if (!carrying.length) {
       const words = [...new Set(worded.map((e) => e.when!.trim()))];
       const last = text.trim().split('\n').pop()?.trim() ?? '';
-      this.addWaiting(st, run.id, { kind: 'no-route', text: `Antwort von ${member.name} passt zu keinem Pfeil (letzte Zeile: „${cut(last, 80)}“)`, preview: cut(text), nodeId: member.id, options: words }, { t: 'route', nodeId: member.id, text: raw });
+      this.addWaiting(st, run.id, { kind: 'no-route', text: `Antwort von ${member.name} passt zu keinem Pfeil (letzte Zeile: „${cut(last, 80)}“)`, preview: cut(text), nodeId: member.id, options: words }, { t: 'route', nodeId: member.id, text: raw, facts });
       this.log(st, run.id, 'held', `Antwort von ${member.name} passt zu keinem Pfeil – wartet auf dich`, { from: member.name, cost });
       return;
     }
@@ -649,26 +675,26 @@ export class FlowEngine {
     for (const e of carrying) {
       const target = flow.members.get(e.toNode)!;
       const mode = edgeMode(e);
-      if (mode === 'ask-first') this.holdAskFirst(st, run, e, member, target, text, cost);
+      if (mode === 'ask-first') this.holdAskFirst(st, run, e, member, target, text, cost, facts);
       else if (mode === 'one-free' && target.kind === 'chat') freeEdges.push(e);
-      else if (mode === 'wait-all' && target.kind === 'chat') await this.collect(st, flow, run, e, member, target, text, cost);
-      else await this.deliver(st, flow, run, { edges: [e], target, text, from: member.name, cost });
+      else if (mode === 'wait-all' && target.kind === 'chat') await this.collect(st, flow, run, e, member, target, text, cost, facts);
+      else await this.deliver(st, flow, run, { edges: [e], target, text, from: member.name, cost, facts: facts && [facts] });
     }
     if (freeEdges.length) {
-      st.free.push({ id: nanoid(10), runId: run.id, sourceId: member.id, targets: freeEdges.map((e) => ({ nodeId: e.toNode, edgeId: e.id })), text, from: member.name, at: Date.now() });
+      st.free.push({ id: nanoid(10), runId: run.id, sourceId: member.id, targets: freeEdges.map((e) => ({ nodeId: e.toNode, edgeId: e.id })), text, from: member.name, facts, at: Date.now() });
       this.touch(st);
       await this.drain();
     }
   }
 
-  private holdAskFirst(st: FlowState, run: RunRec, e: CanvasEdge, from: Member, target: Member, text: string, cost: CostNote) {
+  private holdAskFirst(st: FlowState, run: RunRec, e: CanvasEdge, from: Member, target: Member, text: string, cost: CostNote, facts?: Facts) {
     const asks = st.waiting.filter((w) => w.item.kind === 'ask-first');
     if (asks.length >= ASK_MAX) {
       const oldest = asks[0];
       st.waiting = st.waiting.filter((w) => w !== oldest);
       this.log(st, oldest.item.runId, 'dropped', `Mehr als ${ASK_MAX} Antworten warten – die älteste wurde verworfen (${oldest.item.text})`);
     }
-    this.addWaiting(st, run.id, { kind: 'ask-first', text: `Antwort von ${from.name} wartet auf dich`, preview: cut(text), edgeId: e.id, nodeId: from.id }, { t: 'deliver', edgeIds: [e.id], targetId: target.id, from: from.name, text });
+    this.addWaiting(st, run.id, { kind: 'ask-first', text: `Antwort von ${from.name} wartet auf dich`, preview: cut(text), edgeId: e.id, nodeId: from.id }, { t: 'deliver', edgeIds: [e.id], targetId: target.id, from: from.name, text, facts: facts && [facts] });
     this.log(st, run.id, 'held', `Antwort von ${from.name} wartet auf dich (→ ${target.name})`, { from: from.name, to: target.name, cost });
   }
 
@@ -683,9 +709,9 @@ export class FlowEngine {
     return out;
   }
 
-  private async collect(st: FlowState, flow: Flow, run: RunRec, e: CanvasEdge, from: Member, target: Member, text: string, cost: CostNote) {
+  private async collect(st: FlowState, flow: Flow, run: RunRec, e: CanvasEdge, from: Member, target: Member, text: string, cost: CostNote, facts?: Facts) {
     const bucket = (run.buckets[target.id] ??= {});
-    bucket[e.id] = { from: from.name, text };
+    bucket[e.id] = { from: from.name, text, ...(facts ? { facts } : {}) };
     this.touch(st);
     this.ctx.hub.broadcast({ type: 'flow.hop', canvas: st.canvas, groupId: st.groupId, edgeId: e.id, runId: run.id });
     const required = await this.requiredWaitAll(flow, target.id);
@@ -702,13 +728,19 @@ export class FlowEngine {
     this.touch(st);
     const got = required.filter((e) => bucket[e.id]);
     if (!got.length) return;
-    const parts = got.map((e) => `## ${bucket[e.id].from}\n\n${bucket[e.id].text.trim()}`);
+    // Each sender's overview stays under its own heading; deliver only adds their folders and the reviewer hint.
+    const own = await this.ownDir(target);
+    const parts = got.map((e) => {
+      const f = bucket[e.id].facts;
+      return [`## ${bucket[e.id].from}`, bucket[e.id].text.trim(), f && `${f.text}\n${howToLook(path.resolve(f.dir) === own ? undefined : f.dir)}`].filter(Boolean).join('\n\n');
+    });
+    const facts = got.flatMap((e) => (bucket[e.id].facts ? [{ text: '', dir: bucket[e.id].facts!.dir }] : []));
     if (partial) {
       const missing = required.filter((e) => !bucket[e.id]).map((e) => flow.members.get(e.fromNode)?.name ?? e.fromNode);
       if (missing.length) parts.push(`(Keine Antwort von: ${missing.join(', ')})`);
     }
     const from = got.map((e) => bucket[e.id].from).join(', ');
-    await this.deliver(st, flow, run, { edges: got, target, text: parts.join('\n\n'), from });
+    await this.deliver(st, flow, run, { edges: got, target, text: parts.join('\n\n'), from, facts });
   }
 
   /** Moves queued one-free items to chats that became free. */
@@ -740,7 +772,7 @@ export class FlowEngine {
           this.log(st, run.id, 'hop', `Start → ${pick.m!.name}`, { to: pick.m!.name });
         } else {
           const edge = flow.edges.find((e) => e.id === pick.edgeId);
-          await this.deliver(st, flow, run, { edges: edge ? [edge] : [], target: pick.m!, text: item.text, from: item.from });
+          await this.deliver(st, flow, run, { edges: edge ? [edge] : [], target: pick.m!, text: item.text, from: item.from, facts: item.facts && [item.facts] });
         }
       }
     }
@@ -754,7 +786,7 @@ export class FlowEngine {
     st: FlowState,
     flow: Flow,
     run: RunRec,
-    d: { edges: CanvasEdge[]; target: Member; text: string; from: string; cost?: CostNote },
+    d: { edges: CanvasEdge[]; target: Member; text: string; from: string; cost?: CostNote; facts?: Facts[] },
   ): Promise<void> {
     const { target, text, from } = d;
     const hop = () => {
@@ -771,7 +803,7 @@ export class FlowEngine {
       } catch (err) {
         // Not written: the answer waits as a failed item ("keep" tries the same handoff again).
         const msg = cut(err instanceof Error ? err.message : String(err), 160);
-        const payload: Payload = { t: 'deliver', edgeIds: d.edges.map((e) => e.id), targetId: target.id, from, text };
+        const payload: Payload = { t: 'deliver', edgeIds: d.edges.map((e) => e.id), targetId: target.id, from, text, facts: d.facts };
         this.addWaiting(st, run.id, { kind: 'failed', text: `${from} → ${target.name}: ${msg}`, preview: cut(text), nodeId: target.id }, payload);
         this.log(st, run.id, 'failed', `${from} → ${target.name}: ${msg}`, { from, to: target.name, cost: d.cost });
         return;
@@ -789,7 +821,7 @@ export class FlowEngine {
       return;
     }
     const edge = d.edges.length === 1 ? d.edges[0] : undefined;
-    const payload: Payload = { t: 'deliver', edgeIds: d.edges.map((e) => e.id), targetId: target.id, from, text };
+    const payload: Payload = { t: 'deliver', edgeIds: d.edges.map((e) => e.id), targetId: target.id, from, text, facts: d.facts };
     // Backward: the target worked before the sender in this run (Prüfer → Bauer, not Bauer → Prüfer).
     const fromIdx = edge ? run.worked.indexOf(edge.fromNode) : -1;
     const toIdx = run.worked.indexOf(target.id);
@@ -799,12 +831,23 @@ export class FlowEngine {
     const pair = edge ? pairOf(flow, edge) : undefined;
     if (pair && pair.tries > 0) {
       const allowed = run.edgeLimit[pair.key] ?? pair.tries;
-      // An alternation stops before the next round starts; a review loop (PASS/FAIL) only before sending back,
-      // so the last fix is still checked.
-      if ((run.edgeUses[pair.key] ?? 0) >= allowed && (pair.worded ? backward : !backward)) {
+      // An alternation stops before the next round starts; a review loop (one arrow carries a word such as FAIL)
+      // only before sending back along that arrow, so the last fix is still checked – whichever chat began.
+      const worded = !!edge!.when?.trim();
+      const sendBack = !pair.worded ? !backward : worded && pair.reverse.when?.trim() ? backward : worded;
+      if ((run.edgeUses[pair.key] ?? 0) >= allowed && sendBack) {
         const [a, b] = backward ? [target.name, from] : [from, target.name];
         const t = `${allowed} ${allowed === 1 ? 'Runde' : 'Runden'} zwischen ${a} und ${b}`;
-        this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge!.id, nodeId: target.id }, { ...payload, limit: 'rounds' });
+        // Where the two stand, so the user can settle it; on a worded arrow also "accept as it is".
+        const mine = await this.lastAnswer(target.file);
+        const positions = [{ name: target.name, text: tail(mine) }, { name: from, text: tail(text) }].filter((p) => p.text);
+        const accept = worded ? this.acceptWord(flow, edge!) : undefined;
+        this.addWaiting(
+          st,
+          run.id,
+          { kind: 'limit', text: t, preview: cut(text), edgeId: edge!.id, nodeId: target.id, positions, ...(accept ? { accept } : {}) },
+          { ...payload, limit: 'rounds' },
+        );
         this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
         return;
       }
@@ -835,34 +878,66 @@ export class FlowEngine {
     const useKey = pair ? pair.key : edge?.id;
     if (backward && useKey) run.edgeUses[useKey] = (run.edgeUses[useKey] ?? 0) + 1;
     run.hops++;
-    const ok = await this.sendToChat(st, flow, run, target, text, from);
+    // What the sender changed goes along, machine-made; a judging receiver is told to read it itself.
+    let body = text;
+    let dirs: string[] | undefined;
+    if (d.facts?.length) {
+      const chat = await this.ctx.chats.read(target.file).catch(() => null);
+      const judges = chat?.permission === 'readonly' || outgoing(flow, target.id).some((e) => e.when?.trim());
+      const own = await this.ownDir(target);
+      const overviews = d.facts.filter((f) => f.text).map((f) => `${f.text}\n${howToLook(path.resolve(f.dir) === own ? undefined : f.dir)}`);
+      body = [text.trim(), ...overviews, judges ? REVIEW_HINT : ''].filter(Boolean).join('\n\n');
+      // Senders that worked in their own copy: the receiver may read there too.
+      dirs = [...new Set(d.facts.map((f) => path.resolve(f.dir)))].filter((x) => x !== own);
+    }
+    const ok = await this.sendToChat(st, flow, run, target, body, from, undefined, dirs?.length ? dirs : undefined);
     if (!ok) return;
     hop();
     this.log(st, run.id, 'hop', `${from} → ${target.name}`, { from, to: target.name, cost: d.cost });
   }
 
-  private async sendToChat(st: FlowState, flow: Flow, run: RunRec, target: Member, text: string, from: string, onlyEdge?: string): Promise<boolean> {
+  private async sendToChat(st: FlowState, flow: Flow, run: RunRec, target: Member, text: string, from: string, onlyEdge?: string, dirs?: string[]): Promise<boolean> {
     const body = text.trim();
     const fresh = flow.config.freshRuns !== false && !run.worked.includes(target.id);
     if (!run.worked.includes(target.id)) run.worked.push(target.id);
     const rec: TurnRec = { id: nanoid(10), runId: run.id, nodeId: target.id, path: target.file!, text: body, from, at: Date.now() };
     if (fresh) rec.fresh = true;
     if (onlyEdge) rec.onlyEdge = onlyEdge;
+    if (dirs?.length) rec.dirs = dirs;
     st.turns.push(rec);
     this.touch(st);
+    const attachments: Attachment[] | undefined = dirs?.map((d) => ({ path: d, name: path.basename(d), kind: 'folder' }));
     try {
       // Brief and role come from the context hook (contextFor) at the start of the turn.
-      const r = await this.ctx.chats.send(target.file!, body, { via: { kind: 'flow', from }, fresh, tag: rec.id });
+      const r = await this.ctx.chats.send(target.file!, body, { via: { kind: 'flow', from }, fresh, tag: rec.id, ...(attachments ? { attachments } : {}) });
       if ('messageId' in r) rec.msgId = r.messageId;
       else rec.queueId = r.id;
       return true;
     } catch (err) {
       st.turns = st.turns.filter((t) => t !== rec);
       const msg = err instanceof Error ? err.message : String(err);
-      this.addWaiting(st, run.id, { kind: 'failed', text: `${target.name}: ${cut(msg, 160)}`, preview: cut(body), nodeId: target.id }, { t: 'resend', nodeId: target.id, path: target.file!, text: body, from, onlyEdge });
+      this.addWaiting(st, run.id, { kind: 'failed', text: `${target.name}: ${cut(msg, 160)}`, preview: cut(body), nodeId: target.id }, { t: 'resend', nodeId: target.id, path: target.file!, text: body, from, onlyEdge, dirs });
       this.log(st, run.id, 'failed', `${from} → ${target.name}: ${cut(msg, 160)}`, { from, to: target.name });
       return false;
     }
+  }
+
+  private async ownDir(target: Member): Promise<string> {
+    return path.resolve(await this.ctx.chats.workdirFor(target.file!));
+  }
+
+  /** The last finished answer of a chat ('' when there is none). */
+  private async lastAnswer(file?: string): Promise<string> {
+    const chat = file ? await this.ctx.chats.read(file).catch(() => null) : null;
+    return chat?.messages.findLast((m) => m.role === 'assistant' && m.status === 'done' && m.text.trim())?.text ?? '';
+  }
+
+  /** The word under which "accept as it is" passes on an answer held at the worded arrow `edge` (PASS next to FAIL). */
+  private acceptWord(flow: Flow, edge: CanvasEdge): string | undefined {
+    const blocked = edge.when?.trim().toLowerCase();
+    return outgoing(flow, edge.fromNode)
+      .map((e) => e.when?.trim())
+      .find((w): w is string => !!w && w.toLowerCase() !== blocked);
   }
 
   /** Appends under the note's lock; a missing note starts empty, any other read error fails the handoff. */
@@ -1042,7 +1117,7 @@ export class FlowEngine {
       st.held = [];
       for (const h of held) {
         const run = this.run(st, h.runId);
-        if (run && !run.stopped) await this.answer(st, run, h.nodeId, h.text, { onlyEdge: h.onlyEdge });
+        if (run && !run.stopped) await this.answer(st, run, h.nodeId, h.text, { onlyEdge: h.onlyEdge, facts: h.facts });
       }
       await this.drain();
     });
@@ -1065,7 +1140,7 @@ export class FlowEngine {
     return { runId: run?.id, state: run?.state ?? 'idle', paused: st.paused, running: !!run && !run.stopped && this.active(st, run.id) };
   }
 
-  decide(canvas: string, groupId: string, itemId: string, decision: 'keep' | 'drop' | 'sendback', text?: string): Promise<void> {
+  decide(canvas: string, groupId: string, itemId: string, decision: Decision, text?: string): Promise<void> {
     return this.exclusive(async () => {
       const st = this.state(canvas, groupId);
       const w = st.waiting.find((x) => x.item.id === itemId);
@@ -1074,6 +1149,7 @@ export class FlowEngine {
       if (!run) throw new HttpError(404, 'Lauf nicht gefunden');
       if (decision === 'sendback' && w.item.kind !== 'ask-first') throw new HttpError(400, 'Zurückschicken geht nur bei Antworten, die auf dich warten');
       if (decision === 'sendback' && !text?.trim()) throw new HttpError(400, 'Was soll anders werden? "text" fehlt');
+      if (decision === 'accept' && !w.item.accept) throw new HttpError(400, 'Annehmen geht nur bei einer Rundengrenze an einem Pfeil mit Wort (PASS/FAIL)');
       if (decision === 'keep' && w.item.kind === 'no-route') {
         const opt = w.item.options?.find((o) => o.toLowerCase() === text?.trim().toLowerCase());
         if (!opt) throw new HttpError(400, `Als welches Wort soll es weitergehen? Möglich: ${(w.item.options ?? []).join(', ')}`);
@@ -1093,7 +1169,7 @@ export class FlowEngine {
     });
   }
 
-  private async carryOut(st: FlowState, run: RunRec, w: Waiting, decision: 'keep' | 'drop' | 'sendback', text?: string): Promise<void> {
+  private async carryOut(st: FlowState, run: RunRec, w: Waiting, decision: Decision, text?: string): Promise<void> {
     const { canvas, groupId } = st;
     if (!st.currentRunId || this.current(st)?.state === 'done') st.currentRunId = run.id;
     const p = w.p;
@@ -1122,6 +1198,23 @@ export class FlowEngine {
       await this.sendToChat(st, flow, run, sender, text!, USER_FROM, w.item.edgeId);
       return;
     }
+    if (decision === 'accept') {
+      // The rounds are used up and the user takes the work as it is: the held answer goes on as the other word.
+      const edge = p.t === 'deliver' ? flow.edges.find((e) => e.id === p.edgeIds[0]) : undefined;
+      const word = w.item.accept!.toLowerCase();
+      const ways = edge ? outgoing(flow, edge.fromNode).filter((e) => e.when?.trim().toLowerCase() === word) : [];
+      if (p.t !== 'deliver' || !ways.length) {
+        this.log(st, run.id, 'skipped', `${w.item.text}: kein Pfeil mit ${w.item.accept} mehr – übersprungen`);
+        return;
+      }
+      this.log(st, run.id, 'kept', `Angenommen wie es ist: ${w.item.text}`, { from: p.from });
+      for (const e of ways) {
+        const target = flow.members.get(e.toNode);
+        if (target) await this.deliver(st, flow, run, { edges: [e], target, text: p.text, from: p.from, facts: p.facts });
+      }
+      await this.drain();
+      return;
+    }
 
     // keep
     if (p.t === 'deliver') {
@@ -1145,13 +1238,13 @@ export class FlowEngine {
         run.costLimit = (run.costLimit ?? max) + max;
       }
       this.log(st, run.id, 'kept', p.limit ? `Weiter: ${w.item.text}` : `Freigegeben: ${p.from} → ${target.name}`, { from: p.from, to: target.name });
-      await this.deliver(st, flow, run, { edges, target, text: p.text, from: p.from });
+      await this.deliver(st, flow, run, { edges, target, text: p.text, from: p.from, facts: p.facts });
     } else if (p.t === 'route') {
       const member = flow.members.get(p.nodeId);
       if (!member) return;
       const word = text?.trim() || undefined;
       this.log(st, run.id, 'kept', word ? `Antwort von ${member.name} geht weiter als ${word.toUpperCase()}` : `Antwort von ${member.name} geht weiter`, { from: member.name });
-      await this.route(st, flow, run, member, p.text, { word });
+      await this.route(st, flow, run, member, p.text, { word, facts: p.facts });
     } else if (p.t === 'resend') {
       const member = flow.members.get(p.nodeId);
       if (!member || member.kind !== 'chat') {
@@ -1159,7 +1252,7 @@ export class FlowEngine {
         return;
       }
       this.log(st, run.id, 'kept', `Nochmal gesendet an ${member.name}`, { to: member.name });
-      await this.sendToChat(st, flow, run, member, p.text, p.from, p.onlyEdge);
+      await this.sendToChat(st, flow, run, member, p.text, p.from, p.onlyEdge, p.dirs);
     } else if (p.t === 'bucket') {
       const target = flow.members.get(p.targetId);
       if (!target) return;

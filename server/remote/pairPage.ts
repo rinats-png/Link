@@ -10,15 +10,15 @@ export const PAIR_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0b1415" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#eef1ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#07110f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef3f2" media="(prefers-color-scheme: light)">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>Tessera koppeln</title>
 <style>
-:root{color-scheme:dark;--bg:#0b1415;--surface:#111d1f;--surface-2:#192a2d;--surface-3:#23383b;--line:#24383b;--line-strong:#36504f;--text:#e9e5db;--text-2:#a8b4b1;--text-3:#6d7f7d;--accent:#e0956a;--accent-ink:#1d0f06;--danger:#d9776c;--font:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
-@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#eef1ee;--surface:#f7f8f5;--surface-2:#fff;--surface-3:#e3e9e5;--line:#dbe2de;--line-strong:#c2cdc8;--text:#17211f;--text-2:#4a5957;--text-3:#81908d;--accent:#c0693a;--accent-ink:#fff;--danger:#b9473b}}
+:root{color-scheme:dark;--bg:#07110f;--surface:#0f1b19;--surface-2:#182825;--surface-3:#243733;--line:#243733;--line-strong:#3c4644;--text:#eef0e6;--text-2:#c4cfc8;--text-3:#adbbb3;--accent:#ecc170;--accent-ink:#221704;--danger:#d9776c;--font:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#eef3f2;--surface:#f5f8f8;--surface-2:#fbfcfc;--surface-3:#e3eaeb;--line:#dbe2e3;--line-strong:#c3cdcf;--text:#17222a;--text-2:#3c4c56;--text-3:#4f5f6a;--accent:#b5502f;--accent-ink:#fff;--danger:#b9473b}}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}

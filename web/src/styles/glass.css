@@ -29,7 +29,7 @@
 :root .sidebar,
 :root .tabbar,
 :root .dock,
-:root .m-bar:not(.m-bar-home),
+:root .m-bar,
 :root .m-fab-bar {
   background: var(--glass-1-bg);
   -webkit-backdrop-filter: var(--glass-blur-1);
@@ -55,7 +55,9 @@
 
 /* ── Glasbogen: große Inhalte im Tab und im Fokus. Text steht so nie direkt auf dem leuchtenden Grund. ── */
 :root .pane-body > :is(.chat-view, .note-view, .card-view, .web-view, .image-view, .view-empty),
-:root .focus-tile {
+:root .focus-tile,
+:root .m-view,
+:root .m-home .m-scroll {
   border: 1px solid var(--glass-border);
   border-radius: var(--r-lg);
   background: var(--glass-sheet-bg);
@@ -63,6 +65,10 @@
   backdrop-filter: var(--glass-blur-1);
   box-shadow: var(--glass-highlight), var(--float-shadow);
   overflow: hidden;
+}
+:root .m-view,
+:root .m-home .m-scroll {
+  margin: 0 var(--s2) var(--s2);
 }
 /* Kleine Glaspillen für Text, der sonst direkt auf dem Grund stünde. */
 :root .pathbar-crumbs,
