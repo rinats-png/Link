@@ -75,7 +75,7 @@ try {
   console.log('✓ settings: switch, QR, address, code');
 
   // ── the phone ──
-  const phone = await browser.newContext({ ...devices['iPhone 13'] });
+  const phone = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
   const m = await phone.newPage();
   m.on('pageerror', (err) => console.error('[pageerror phone]', err));
   const base = await phoneBase(url);
@@ -159,10 +159,38 @@ try {
   }, 8000, 'message in the chat file');
   console.log('✓ message sent from the phone');
 
+  // search finds other files; phone-irrelevant commands are not offered; a canvas can be panned and zoomed by touch
+  await m.getByRole('button', { name: 'Zurück' }).tap();
+  await m.getByRole('button', { name: 'Suchen' }).tap();
+  await m.getByPlaceholder(/Datei öffnen/).waitFor();
+  assert.equal(await m.getByText('Terminal zeigen').count(), 0, 'no terminal command on the phone');
+  assert.equal(await m.getByText('Dock ein- oder ausblenden').count(), 0);
+  await m.keyboard.type('Board');
+  await m.getByText('Board', { exact: true }).first().waitFor();
+  await m.keyboard.press('Enter');
+  await m.locator('.canvas-view').waitFor();
+  await m.waitForTimeout(800);
+  const view = () => m.evaluate(() => document.querySelector('.canvas-world')?.style.transform ?? '');
+  const zoomOf = (t) => Number(/scale\(([\d.]+)\)/.exec(t)?.[1]);
+  const cdp = await phone.newCDPSession(m);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  const before = await view();
+  await touch('touchStart', [[150, 400], [250, 400]]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [[150 - i * 10, 400], [250 + i * 10, 400]]);
+  await touch('touchEnd', []);
+  await m.waitForTimeout(300);
+  assert.ok(zoomOf(await view()) > zoomOf(before) * 1.5, 'two fingers zoom the canvas');
+  await m.screenshot({ path: path.join(SHOTS, 'remote-canvas-dark.png') });
+  await m.getByRole('button', { name: 'Zurück' }).tap();
+  console.log('✓ search, commands for the phone, canvas pinch');
+  await m.getByRole('button', { name: /Umbau/ }).first().tap();
+  await m.locator('.composer-input').waitFor();
+
   // menu as a sheet
   await m.getByRole('button', { name: 'Mehr' }).tap();
   const menu = m.getByRole('menu');
   await menu.waitFor();
+  await m.waitForTimeout(400); // the sheet slides in
   const mb = await menu.boundingBox();
   const vw = await m.evaluate(() => window.innerWidth);
   assert.ok(mb.width > vw - 24, 'menu spans the screen');
@@ -187,16 +215,16 @@ try {
   await m2.screenshot({ path: path.join(SHOTS, 'remote-chat-light.png') });
   await m2.getByRole('button', { name: 'Mehr' }).tap();
   await m2.getByRole('menu').waitFor();
+  await m2.waitForTimeout(400);
   await m2.screenshot({ path: path.join(SHOTS, 'remote-menu-light.png') });
   await m2.keyboard.press('Escape');
   await m2.getByRole('button', { name: 'Zurück' }).tap();
   await m2.getByRole('heading', { level: 1 }).waitFor({ timeout: 10000 });
   await m2.screenshot({ path: path.join(SHOTS, 'remote-home-light.png') });
-  const pair2 = await browser.newContext({ ...devices['iPhone 13'] });
+  const pair2 = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'light' });
   const p2 = await pair2.newPage();
   await p2.goto(`${base}/pair`);
   await p2.getByRole('heading', { name: 'Dieses Gerät koppeln' }).waitFor();
-  await p2.emulateMedia({ colorScheme: 'light' });
   await p2.screenshot({ path: path.join(SHOTS, 'remote-pair-light.png') });
   await pc.reload();
   await pc.keyboard.press('Control+,');

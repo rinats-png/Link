@@ -10,6 +10,7 @@ import { displayName, kindOfPath } from '../lib/paths';
 import { openMenu } from '../ui/overlays';
 import { KindIcon } from '../app/KindIcon';
 import { MobileHome } from './MobileHome';
+import { attachCanvasTouch } from './canvasTouch';
 import './mobile.css';
 
 /**
@@ -88,6 +89,24 @@ function OpenFile({ id, path, pushed }: { id: string; path: string; pushed: Reac
   const status = useChats((s) => (kind === 'chat' ? s.byPath[path]?.status : undefined));
   const name = useVault((s) => s.index[path]?.name) ?? displayName(path);
 
+  // The canvas engine has no touch gestures of its own; give it pan (one finger) and pinch (two) from outside.
+  const viewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (kind !== 'canvas') return;
+    let detach: (() => void) | undefined;
+    const attach = () => {
+      const root = viewRef.current?.querySelector<HTMLElement>('.canvas-view');
+      if (root && !detach) detach = attachCanvasTouch(root);
+      return !!root;
+    };
+    // The canvas view mounts a moment after this one.
+    const poll = setInterval(() => attach() && clearInterval(poll), 100);
+    return () => {
+      clearInterval(poll);
+      detach?.();
+    };
+  }, [kind, path]);
+
   const back = () => {
     if (pushed.current && history.state?.tessera === 'open') history.back();
     else useTabs.getState().close(id);
@@ -112,7 +131,7 @@ function OpenFile({ id, path, pushed }: { id: string; path: string; pushed: Reac
           <MoreHorizontal size={20} strokeWidth={1.75} />
         </button>
       </header>
-      <div className="m-view">
+      <div className="m-view" ref={viewRef}>
         <EntryView path={path} mode="tab" active />
       </div>
     </>
