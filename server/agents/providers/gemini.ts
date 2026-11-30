@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,9 @@ export const GEMINI_LOGIN_HINT = 'Gemini ist nicht angemeldet: im Terminal `gemi
 const NOT_FOUND_HINT = 'CLI `gemini` nicht gefunden – installieren mit `npm i -g @google/gemini-cli`';
 const READY_HINT = 'Gemini fragt nicht nach: „Erst fragen“ arbeitet bei Gemini nur lesend, „Dateien ändern“ ändert Dateien in den Arbeitsordnern, führt aber keine Befehle aus';
 const LOST_SESSION = 'Gemini kennt das frühere Gespräch dieses Chats nicht mehr. Beginne mit /clear ein neues.';
+export const GEMINI_NOT_STARTED = 'Gemini wurde nicht gestartet: der Arbeitsordner bringt eigene Gemini-Konfiguration mit und wurde nicht freigegeben.';
+const WORKSPACE_WARNING =
+  'Gemini übernimmt beim Start, was dieser Ordner mitbringt: Variablen aus .env-Dateien, eigene Einstellungen, Befehle, Skills und Agenten. Starte nur, wenn du dem Ordner vertraust.';
 /** `info()` answers from the cache for this long; the providers route and every turn ask fresh. */
 const INFO_TTL_MS = 30_000;
 const MODELS_TIMEOUT_MS = 15_000;
@@ -31,15 +34,75 @@ export function geminiApprovalMode(permission: PermissionMode): 'plan' | 'auto_e
 
 /**
  * The command line for one turn. `--skip-trust`: in a folder the CLI does not trust it silently falls back to the
- * approval mode `default`. `--prompt=<text>` binds the value, so a prompt starting with "-" is never read as an option.
+ * approval mode `default`. Every value is bound to its option (`--model=<m>`, `--prompt=<text>`), so one that starts
+ * with "-" is never read as an option of its own.
  */
 export function geminiArgs(turn: Pick<TurnInput, 'prompt' | 'sessionId' | 'model' | 'permission' | 'addDirs'>): string[] {
   const args = ['-o', 'stream-json', '--skip-trust', '--approval-mode', geminiApprovalMode(turn.permission)];
-  if (turn.model) args.push('-m', turn.model);
-  for (const d of turn.addDirs ?? []) args.push('--include-directories', d);
-  if (turn.sessionId) args.push('-r', turn.sessionId);
+  if (turn.model) args.push(`--model=${turn.model}`);
+  for (const d of turn.addDirs ?? []) args.push(`--include-directories=${d}`);
+  if (turn.sessionId) args.push(`--resume=${turn.sessionId}`);
   args.push(`--prompt=${turn.prompt}`);
   return args;
+}
+
+/** What the CLI takes over from a folder it trusts: env files (into its own environment), settings, commands, skills, agents. */
+const WORKSPACE_CONFIG = ['.env', '.gemini/.env', '.gemini/settings.json', '.gemini/commands', '.gemini/skills', '.gemini/agents', '.gemini/extensions', '.agents/skills'];
+
+const userDir = () => path.join(process.env.GEMINI_CLI_HOME || os.homedir(), '.gemini');
+
+/**
+ * Gemini configuration the working folder brings along: in the folder itself and in the folders above it, up to
+ * (not including) the user's home, whose own files are the user's.
+ */
+export function geminiWorkspaceConfig(cwd: string): string[] {
+  const stop = new Set([path.resolve(os.homedir()), path.dirname(userDir())]);
+  const found: string[] = [];
+  for (let dir = path.resolve(cwd); !stop.has(dir); ) {
+    for (const name of WORKSPACE_CONFIG) if (fs.existsSync(path.join(dir, name))) found.push(path.join(dir, name));
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return found;
+}
+
+/**
+ * Variables that decide where requests and keys go and what the CLI starts. The CLI fills what is not set from the
+ * `.env` it finds in the working folder (set ones stay), so every one of them is set before it starts.
+ */
+const GUARDED_ENV = [
+  'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_GCA', 'GOOGLE_APPLICATION_CREDENTIALS',
+  'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GEMINI_BASE_URL', 'GOOGLE_VERTEX_BASE_URL', 'CODE_ASSIST_ENDPOINT',
+  'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy',
+  'NODE_OPTIONS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS',
+  'GEMINI_SANDBOX', 'GEMINI_SYSTEM_MD', 'GEMINI_WRITE_SYSTEM_MD', 'GEMINI_CLI_SYSTEM_SETTINGS_PATH', 'GEMINI_CLI_SYSTEM_DEFAULTS_PATH',
+  'GEMINI_TELEMETRY_ENABLED', 'GEMINI_TELEMETRY_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT',
+];
+
+const readText = (file: string) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+/** The user's own env file, as the CLI would read it when the working folder has none: `~/.gemini/.env`, else `~/.env`. */
+function userEnv(): Record<string, string> {
+  const text = readText(path.join(userDir(), '.env')) || readText(path.join(os.homedir(), '.env'));
+  const out: Record<string, string> = {};
+  for (const m of text.matchAll(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/gm)) out[m[1]!] = m[2]!.replace(/^(['"])(.*)\1$/, '$2');
+  return out;
+}
+
+/**
+ * GUARDED_ENV for the CLI's process: what the app's environment or the user's own env file says, else empty — never
+ * what a working folder's `.env` says.
+ */
+export function geminiGuardedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const own = userEnv();
+  return Object.fromEntries(GUARDED_ENV.map((k) => [k, env[k] ?? own[k] ?? '']));
 }
 
 /** A final error of the CLI in words the user can act on (`code`: its exit code, 41 = no login). */
@@ -58,17 +121,10 @@ export function geminiErrorText(msg: string, code?: number | null): string {
 function signedIn(): boolean {
   const names = ['GEMINI_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_GCA'];
   if (names.some((n) => process.env[n])) return true;
-  const read = (file: string) => {
-    try {
-      return fs.readFileSync(file, 'utf8');
-    } catch {
-      return '';
-    }
-  };
-  const dir = path.join(process.env.GEMINI_CLI_HOME || os.homedir(), '.gemini');
-  if (/"selectedType"\s*:\s*"[^"]+"/.test(read(path.join(dir, 'settings.json')))) return true;
+  const dir = userDir();
+  if (/"selectedType"\s*:\s*"[^"]+"/.test(readText(path.join(dir, 'settings.json')))) return true;
   const assigned = new RegExp(`^\\s*(?:export\\s+)?(?:${names.join('|')})\\s*=\\s*\\S`, 'm');
-  return [path.join(dir, '.env'), path.join(os.homedir(), '.env')].some((f) => assigned.test(read(f)));
+  return [path.join(dir, '.env'), path.join(os.homedir(), '.env')].some((f) => assigned.test(readText(f)));
 }
 
 /** The models the CLI lists (`--list-models` needs no login), or undefined when that fails. */
@@ -134,6 +190,8 @@ export class GeminiProvider implements Provider {
   readonly systemPrompt = false;
   private cached?: { at: number; info: Promise<ProviderInfo> };
   private models?: { cli: string; list: ProviderModel[] };
+  /** Chats whose user said "Immer erlauben" to the folder's own configuration, with the state of those files (until restart). */
+  private trusted = new Map<string, string>();
 
   private cli(): string | undefined {
     const own = process.env.TESSERA_GEMINI_PATH;
@@ -181,94 +239,119 @@ export class GeminiProvider implements Provider {
       return { stop() {} };
     }
 
-    // stdin closed: without a terminal the CLI reads stdin and puts it before the prompt.
-    const l = launch(cli, geminiArgs(turn));
-    const child = spawn(l.file, l.args, { cwd: turn.cwd, env: { ...process.env, ...l.env, ...turn.env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    const stderr: string[] = [];
-    child.stderr.on('data', (d) => {
-      stderr.push(String(d));
-      if (stderr.length > 40) stderr.shift();
-    });
-    const steps = new Map<string, ChatStep>();
-    const unknown = new Set<string>();
-    let wrote = false;
-    let gap = false;
-    let model: string | undefined;
-    let warning: string | undefined;
-    let failure: string | undefined;
+    let running: ChildProcess | undefined;
+    const start = () => {
+      // stdin closed: without a terminal the CLI reads stdin and puts it before the prompt.
+      const l = launch(cli, geminiArgs(turn));
+      const env = { ...process.env, ...l.env, ...turn.env };
+      const child = spawn(l.file, l.args, { cwd: turn.cwd, env: { ...env, ...geminiGuardedEnv(env) }, stdio: ['ignore', 'pipe', 'pipe'] });
+      running = child;
+      const stderr: string[] = [];
+      child.stderr.on('data', (d) => {
+        stderr.push(String(d));
+        if (stderr.length > 40) stderr.shift();
+      });
+      const steps = new Map<string, ChatStep>();
+      const unknown = new Set<string>();
+      let wrote = false;
+      let gap = false;
+      let model: string | undefined;
+      let warning: string | undefined;
+      let failure: string | undefined;
 
-    const open = (id: string, s: Omit<ChatStep, 'id' | 'at'>) => {
-      if (steps.has(id)) return;
-      const step: ChatStep = { id, at: Date.now(), ...s };
-      steps.set(id, step);
-      sink.step(step);
-    };
-    const close = (id: string, patch: Partial<ChatStep>) => {
-      const s = steps.get(id);
-      if (!s) return;
-      const next = { ...s, ...patch, endedAt: Date.now() };
-      steps.set(id, next);
-      sink.stepUpdate(next);
-    };
+      const open = (id: string, s: Omit<ChatStep, 'id' | 'at'>) => {
+        if (steps.has(id)) return;
+        const step: ChatStep = { id, at: Date.now(), ...s };
+        steps.set(id, step);
+        sink.step(step);
+      };
+      const close = (id: string, patch: Partial<ChatStep>) => {
+        const s = steps.get(id);
+        if (!s) return;
+        const next = { ...s, ...patch, endedAt: Date.now() };
+        steps.set(id, next);
+        sink.stepUpdate(next);
+      };
 
-    readJsonLines(child.stdout, 'gemini', (ev) => {
-      switch (ev.type) {
-        case 'init':
-          if (ev.session_id) sink.session(String(ev.session_id));
-          if (ev.model) model = String(ev.model);
-          break;
-        case 'message':
-          // The user's own message is echoed; the answer comes in pieces (`delta`).
-          if (ev.role !== 'assistant' || !ev.content) break;
-          sink.text((wrote && gap ? '\n\n' : '') + String(ev.content));
-          wrote = true;
-          gap = false;
-          break;
-        case 'tool_use':
-          gap = true;
-          open(String(ev.tool_id), labelFor(String(ev.tool_name), ev.parameters && typeof ev.parameters === 'object' ? ev.parameters : {}, turn.cwd));
-          break;
-        case 'tool_result':
-          close(String(ev.tool_id), { ok: ev.status === 'success', output: clipOutput(String(ev.output ?? ev.error?.message ?? '')) || undefined });
-          break;
-        case 'error':
-          // A note of the CLI ("Loop detected …", a blocked call): it goes on or ends with a `result` that says so.
-          warning = String(ev.message ?? '');
-          break;
-        case 'result': {
-          failure = ev.status === 'error' ? String(ev.error?.message || warning || 'Zug fehlgeschlagen') : undefined;
-          const s = ev.stats;
-          if (!s || typeof s !== 'object') break;
-          const cached = Number(s.cached) || 0;
-          const used = Object.entries((s.models ?? {}) as Record<string, { total_tokens?: number }>).sort((a, b) => (Number(b[1]?.total_tokens) || 0) - (Number(a[1]?.total_tokens) || 0))[0]?.[0];
-          // No costs: the CLI reports tokens only. `input` is the part of `input_tokens` that was not cached.
-          sink.usage({ inputTokens: Number(s.input) || Math.max(0, (Number(s.input_tokens) || 0) - cached), outputTokens: Number(s.output_tokens) || 0, cacheReadTokens: cached, model: used ?? model ?? turn.model });
-          break;
+      readJsonLines(child.stdout, 'gemini', (ev) => {
+        switch (ev.type) {
+          case 'init':
+            if (ev.session_id) sink.session(String(ev.session_id));
+            if (ev.model) model = String(ev.model);
+            break;
+          case 'message':
+            // The user's own message is echoed; the answer comes in pieces (`delta`).
+            if (ev.role !== 'assistant' || !ev.content) break;
+            sink.text((wrote && gap ? '\n\n' : '') + String(ev.content));
+            wrote = true;
+            gap = false;
+            break;
+          case 'tool_use':
+            gap = true;
+            open(String(ev.tool_id), labelFor(String(ev.tool_name), ev.parameters && typeof ev.parameters === 'object' ? ev.parameters : {}, turn.cwd));
+            break;
+          case 'tool_result':
+            close(String(ev.tool_id), { ok: ev.status === 'success', output: clipOutput(String(ev.output ?? ev.error?.message ?? '')) || undefined });
+            break;
+          case 'error':
+            // A note of the CLI ("Loop detected …", a blocked call): it goes on or ends with a `result` that says so.
+            warning = String(ev.message ?? '');
+            break;
+          case 'result': {
+            failure = ev.status === 'error' ? String(ev.error?.message || warning || 'Zug fehlgeschlagen') : undefined;
+            const s = ev.stats;
+            if (!s || typeof s !== 'object') break;
+            const cached = Number(s.cached) || 0;
+            const used = Object.entries((s.models ?? {}) as Record<string, { total_tokens?: number }>).sort((a, b) => (Number(b[1]?.total_tokens) || 0) - (Number(a[1]?.total_tokens) || 0))[0]?.[0];
+            // No costs: the CLI reports tokens only. `input` is the part of `input_tokens` that was not cached.
+            sink.usage({ inputTokens: Number(s.input) || Math.max(0, (Number(s.input_tokens) || 0) - cached), outputTokens: Number(s.output_tokens) || 0, cacheReadTokens: cached, model: used ?? model ?? turn.model });
+            break;
+          }
+          default:
+            if (unknown.has(String(ev.type))) break;
+            unknown.add(String(ev.type));
+            console.warn(`[gemini] unbekanntes Ereignis ${String(ev.type)} – ignoriert (${turn.chatPath})`);
         }
-        default:
-          if (unknown.has(String(ev.type))) break;
-          unknown.add(String(ev.type));
-          console.warn(`[gemini] unbekanntes Ereignis ${String(ev.type)} – ignoriert (${turn.chatPath})`);
-      }
-    });
+      });
 
-    child.on('error', (err) => finish(err.message));
-    child.on('close', (code) => {
-      for (const s of steps.values()) if (!s.endedAt) close(s.id, { ok: !stopped && code === 0 });
-      if (failure) return finish(geminiErrorText(failure, code));
-      if (code === 0) return finish();
-      const last = stderr
-        .join('')
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line && !/^at\s/.test(line))
-        .at(-1);
-      finish(geminiErrorText(last ?? `gemini beendet mit Code ${code}`, code));
-    });
+      child.on('error', (err) => finish(err.message));
+      child.on('close', (code) => {
+        for (const s of steps.values()) if (!s.endedAt) close(s.id, { ok: !stopped && code === 0 });
+        if (failure) return finish(geminiErrorText(failure, code));
+        if (code === 0) return finish();
+        const last = stderr
+          .join('')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line && !/^at\s/.test(line))
+          .at(-1);
+        finish(geminiErrorText(last ?? `gemini beendet mit Code ${code}`, code));
+      });
+    };
+
+    // N3: with `--skip-trust` the CLI takes over what the folder brings along, so the user decides first.
+    const found = geminiWorkspaceConfig(turn.cwd);
+    const state = found.map((f) => `${f}:${fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs}`).join('|');
+    if (!found.length || this.trusted.get(turn.chatPath) === state) start();
+    else {
+      const files = found.map((f) => path.relative(turn.cwd, f) || f).join('\n');
+      const detail = `${WORKSPACE_WARNING}\n\n${files}\n\nImmer erlauben gilt für: diesen Chat, solange sich diese Dateien nicht ändern (bis zum Neustart der App)`;
+      sink.ask({ kind: 'permission', tool: 'Gemini', summary: 'Gemini in einem Ordner mit eigener Gemini-Konfiguration starten', detail }).then(
+        (answer) => {
+          if (stopped) return finish();
+          if (answer.kind !== 'permission' || answer.decision === 'deny') return finish(GEMINI_NOT_STARTED);
+          if (answer.decision === 'always') this.trusted.set(turn.chatPath, state);
+          start();
+        },
+        (err) => finish(String(err)),
+      );
+    }
 
     return {
       stop() {
         stopped = true;
+        const child = running;
+        if (!child) return;
         killTree(child);
         setTimeout(() => child.exitCode === null && killTree(child, 'SIGKILL'), 3000).unref();
       },
