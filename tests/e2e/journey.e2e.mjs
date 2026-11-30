@@ -210,6 +210,7 @@ await scenario('journey', { demoSpeed: 6, timeoutMs: 240_000, failOnPageError: t
   await snap('f-card');
   await page.reload();
   await view.waitFor();
+  await nodeEl(cardNode).waitFor({ state: 'attached' }); // the board is loaded and the card is among the nodes
   await view.focus();
   await page.keyboard.press('Shift+!');
   await page.frameLocator(`.canvas-node[data-id="${cardNode.id}"] iframe.card-frame`).locator('#count').getByText('3', { exact: true }).waitFor();

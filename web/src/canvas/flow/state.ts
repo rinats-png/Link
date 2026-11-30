@@ -85,7 +85,12 @@ export function reportError(err: unknown, what: string): void {
   toast(`${what}: ${(err as Error).message}`);
 }
 
+/** Counts `flow.waiting` events per flow: an answer to a load that started before one is older than the event. */
+const waitingEvents = new Map<string, number>();
+
 async function loadFlow(canvas: string, groupId: string): Promise<void> {
+  const key = flowKey(canvas, groupId);
+  const seen = waitingEvents.get(key) ?? 0;
   const [waiting, log, state] = await Promise.all([
     api.flows.waiting(canvas, groupId).catch((err) => (reportError(err, 'Flow'), null)),
     api.flows.log(canvas, groupId).catch(() => null),
@@ -93,7 +98,7 @@ async function loadFlow(canvas: string, groupId: string): Promise<void> {
   ]);
   const doneAt = lastDone(log);
   patch(canvas, groupId, (f) => ({
-    waiting: Array.isArray(waiting) ? waiting : f.waiting,
+    waiting: Array.isArray(waiting) && (waitingEvents.get(key) ?? 0) === seen ? waiting : f.waiting,
     runId: state?.runId ?? f.runId,
     state: state ? (state.state === 'idle' ? undefined : state.state) : f.state,
     paused: state?.paused ?? f.paused,
@@ -193,6 +198,7 @@ export function applyFlowEvent(event: ServerEvent): void {
       break;
     case 'flow.waiting':
       // Kept for every flow, shown or not: "Braucht dich" lists them.
+      waitingEvents.set(flowKey(event.canvas, event.groupId), (waitingEvents.get(flowKey(event.canvas, event.groupId)) ?? 0) + 1);
       patch(event.canvas, event.groupId, () => ({ waiting: event.items }));
       if (event.items.length) void nameFlows(event.canvas);
       if (isShown(event.canvas, event.groupId)) syncWaitingEdges(event.canvas, event.groupId);

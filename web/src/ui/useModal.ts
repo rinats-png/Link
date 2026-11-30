@@ -61,7 +61,12 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
       stack.splice(stack.indexOf(token), 1);
       document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);
-      if (back instanceof HTMLElement && document.contains(back)) requestAnimationFrame(() => back.focus({ preventScroll: true }));
+      // Give the focus back a frame later — but only if nobody took it meanwhile (another dialog opened at once).
+      if (back instanceof HTMLElement && document.contains(back))
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          if (!now || now === document.body) back.focus({ preventScroll: true });
+        });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

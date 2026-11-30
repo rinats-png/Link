@@ -98,7 +98,8 @@ await scenario('modes', { env: onlyDemoEnv() }, async ({ app, browser, step, sho
   assert.equal(checker.permission, 'readonly');
   const bar = page.locator('.canvas-group.is-flow .canvas-group-bar');
   await bar.waitFor();
-  await eventually(async () => /arbeitet|läuft/.test(await bar.locator('.flow-state').innerText()), 15_000, 'the flow is running');
+  // The demo agents are fast: a slow window may first see the flow when it is already through. Step 7 checks what it did.
+  await eventually(async () => /arbeitet|läuft|fertig/.test(await bar.locator('.flow-state').innerText()), 15_000, 'the flow has started');
   await shot(page, 'modes-running');
 
   step('Die Prüfrunde läuft ohne Zutun durch: FAIL, Nachbesserung, PASS, Ergebnis in der Notiz');

@@ -201,6 +201,8 @@ function Board({ path, active }: { path: string; active: boolean }) {
   );
 
   const fitAll = useCallback(() => {
+    // Not loaded yet: nothing to fit, and a view committed now would be remembered and win over the initial fit.
+    if (!canvas.state.doc) return;
     const b = bounds((canvas.state.doc?.nodes ?? []).map(rectOf));
     if (b) showRect(b);
     else commitView({ x: canvas.state.size.width / 2, y: canvas.state.size.height / 2, zoom: 1 });
