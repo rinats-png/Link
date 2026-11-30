@@ -6,7 +6,7 @@ import express, { type Express } from 'express';
 import type { ChatFile, ChatMessage, FileChange, TurnChanges, TurnDiff } from '@shared/types';
 import type { ServerContext, TurnInfo } from '../context';
 import { HttpError, requireString } from '../errors';
-import { displayName } from '../vault/paths';
+import { displayName, normalizeVaultPath } from '../vault/paths';
 import { Checkpoints, LIMITS, secretChanges, type CheckpointMeta, type SkipReason, type Snapshot, type Store } from './checkpoints';
 import { formatReview, parseComments } from './review';
 import { isSecretPath } from '../secrets';
@@ -218,6 +218,7 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
               id: info.messageId,
               workdir: store.workdir,
               chat: info.path,
+              chatId: info.chat.id,
               messageId: info.messageId,
               before: state.before.tree,
               after: snap.tree,
@@ -245,11 +246,18 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     },
   });
 
-  async function metaFor(ch: TurnChanges | undefined): Promise<{ meta: CheckpointMeta; store: Store } | null> {
+  /**
+   * The shadow copy a message of `chat` names — only if it really is the copy of that turn of that chat. The
+   * reference stands in the chat file, which an agent can write; without this check it could point undo at the
+   * copy (and so the folder) of another chat.
+   */
+  async function metaFor(chat: ChatFile, chatPath: string, m: ChatMessage): Promise<{ meta: CheckpointMeta; store: Store } | null> {
+    const ch = m.changes;
     if (!ch?.checkpoint) return null;
     const [key, id] = ch.checkpoint.split('.');
     const meta = await cp.load(key, id ?? '');
     if (!meta) return null;
+    if (meta.messageId !== m.id || (meta.chatId !== undefined ? meta.chatId !== chat.id : meta.chat !== chatPath)) return null;
     const store = await cp.locate(meta.workdir).catch(() => null);
     if (!store || store.key !== key) return null;
     return { meta, store };
@@ -286,10 +294,10 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
 
   const inexact = (files: FileChange[]): TurnDiffX => ({ files, patches: files.map((f) => ({ path: f.path })), exact: false });
 
-  async function turnDiff(chat: ChatFile, m: ChatMessage, focus?: string): Promise<TurnDiffX> {
+  async function turnDiff(chat: ChatFile, chatPath: string, m: ChatMessage, focus?: string): Promise<TurnDiffX> {
     const ch = m.changes;
     if (!ch?.files.length) return { files: [], patches: [], exact: true };
-    const found = await metaFor(ch);
+    const found = await metaFor(chat, chatPath, m);
     if (!found) return { ...inexact(ch.files), undone: ch.undone };
     const { meta, store } = found;
     return {
@@ -321,7 +329,7 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
     const workdir = await fsp.realpath(await ctx.chats.workdirFor(chatPath)).catch(() => null);
     const metas: { meta: CheckpointMeta; store: Store }[] = [];
     for (const m of turnsWithChanges) {
-      const f = await metaFor(m.changes);
+      const f = await metaFor(chat, chatPath, m);
       if (f && f.meta.workdir === workdir) metas.push(f);
     }
     if (!metas.length) return inexact([...merged.values()]);
@@ -357,13 +365,13 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
   }
 
   async function undoRedo(direction: 'undo' | 'redo', body: Record<string, unknown>): Promise<UndoResult> {
-    const chatPath = requireString(body.path, 'path');
+    const chatPath = normalizeVaultPath(requireString(body.path, 'path'));
     if (ctx.chats.isBusy(chatPath)) throw new HttpError(409, 'Nicht, während der Chat arbeitet');
     const chat = await ctx.chats.read(chatPath);
     const m = findMessage(chat, body.messageId);
     const ch = m.changes;
     if (!ch?.files.length) throw new HttpError(400, 'Dieser Zug hat nichts geändert');
-    const found = await metaFor(ch);
+    const found = await metaFor(chat, chatPath, m);
     if (!found) throw new HttpError(409, 'Für diesen Zug gibt es keine Schattenkopie mehr; rückgängig machen geht nicht.');
     const { meta, store } = found;
 
@@ -421,12 +429,12 @@ export function registerChanges(app: Express, ctx: ServerContext): void {
   const r = express.Router();
 
   r.get('/chats/changes', async (req, res) => {
-    const chatPath = requireString(req.query.path, 'path');
+    const chatPath = normalizeVaultPath(requireString(req.query.path, 'path'));
     const chat = await ctx.chats.read(chatPath);
     const id = req.query.messageId;
     // Extension: `file` returns only that file's patch, with the whole file as context.
     const focus = typeof req.query.file === 'string' && req.query.file ? req.query.file : undefined;
-    res.json(typeof id === 'string' && id ? await turnDiff(chat, findMessage(chat, id), focus) : await chatDiff(chatPath, chat, focus));
+    res.json(typeof id === 'string' && id ? await turnDiff(chat, chatPath, findMessage(chat, id), focus) : await chatDiff(chatPath, chat, focus));
   });
 
   r.post('/chats/undo', async (req, res) => {

@@ -7,6 +7,7 @@ import type { CanvasFile, CanvasFileNode, EntryKind } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { corruptText } from '../health';
+import { callerOf } from '../security';
 import { readJson, withLock, writeJson } from '../vault/fsutil';
 import { kindOfPath, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
@@ -59,6 +60,13 @@ export function placeNode(canvas: CanvasFile, file: string, opts: PlaceOptions =
   nodes.push(node);
   canvas.edges ??= [];
   return node;
+}
+
+/** True when the node's centre lies in a flow frame (that is how the flow engine decides who takes part). */
+export function inFlowFrame(canvas: CanvasFile, node: { x: number; y: number; width: number; height: number }): boolean {
+  const cx = node.x + node.width / 2;
+  const cy = node.y + node.height / 2;
+  return (canvas.nodes ?? []).some((g) => g.type === 'group' && !!g.flow && cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height);
 }
 
 const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -132,9 +140,20 @@ export function registerCards(app: Express, ctx: ServerContext): void {
     if (!fileRel) throw new HttpError(400, '"file" fehlt');
     const fileStat = await fs.stat(await vault.abs(fileRel)).catch(() => null);
     if (!fileStat) throw new HttpError(404, 'Datei nicht gefunden');
+    // Only the window places on behalf of the user. An agent (tessera-ctl place) or a paired device may put things on a
+    // canvas, but a chat lying inside a flow's frame takes part in the flow — that stays a decision made at the computer.
+    const trusted = callerOf(req)?.kind === 'window';
     let node: CanvasFileNode | undefined;
     await vault
-      .updateJson<CanvasFile>(canvasRel, (canvas) => void (node = placeNode(canvas, fileRel, { x, y, width, height })), () => ({ nodes: [], edges: [] }))
+      .updateJson<CanvasFile>(
+        canvasRel,
+        (canvas) => {
+          node = placeNode(canvas, fileRel, { x, y, width, height });
+          if (!trusted && kindOfPath(fileRel) === 'chat' && inFlowFrame(canvas, node)) throw new HttpError(403, 'Einen Chat in den Rahmen eines Flows legen geht nur am Rechner.');
+        },
+        () => ({ nodes: [], edges: [] }),
+        { trusted },
+      )
       .catch((err) => {
         throw err instanceof HttpError && err.status === 422 ? new HttpError(422, 'Canvas-Datei ist kein gültiges JSON') : err;
       });

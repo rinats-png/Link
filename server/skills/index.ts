@@ -5,6 +5,7 @@ import express, { type Express } from 'express';
 import type { Skill } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
+import { callerOf } from '../security';
 import { writeFileAtomic } from '../vault/fsutil';
 import { SEED_SKILLS } from './seed';
 
@@ -125,9 +126,11 @@ export function registerSkills(app: Express, ctx: ServerContext): void {
 
   const r = express.Router();
 
-  r.get('/skills', async (_req, res) => {
+  r.get('/skills', async (req, res) => {
     await ready;
-    res.json([...(await readOwn(dir)), ...(await readClaudeSkills(claudeSkillsDir()))]);
+    // The user's own Claude Code skills (~/.claude/skills) lie outside the vault: a paired device does not get them.
+    const claude = callerOf(req)?.kind === 'device' ? [] : await readClaudeSkills(claudeSkillsDir());
+    res.json([...(await readOwn(dir)), ...claude]);
   });
 
   r.put('/skills', async (req, res) => {

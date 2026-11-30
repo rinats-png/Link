@@ -25,6 +25,20 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: 'Ungültiges JSON' });
     return;
   }
+  // The body parsers' own refusals are the client's fault, not a server error worth a log line.
+  const parser: Record<string, [number, string]> = {
+    'entity.too.large': [413, 'Anfrage zu groß'],
+    'encoding.unsupported': [415, 'Komprimierte Anfragen werden nicht angenommen'],
+    'charset.unsupported': [415, 'Zeichensatz wird nicht unterstützt'],
+    'request.aborted': [400, 'Anfrage abgebrochen'],
+    'request.size.invalid': [400, 'Ungültige Anfrage'],
+    'entity.verify.failed': [400, 'Ungültige Anfrage'],
+  };
+  const known = typeof err?.type === 'string' ? parser[err.type] : undefined;
+  if (known) {
+    res.status(known[0]).json({ error: known[1] });
+    return;
+  }
   console.error('[tessera]', err);
   res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
 };

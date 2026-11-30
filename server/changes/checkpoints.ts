@@ -104,6 +104,8 @@ export interface CheckpointMeta {
   id: string;
   workdir: string;
   chat: string;
+  /** Id of the chat in the register; ties the copy to its chat whatever the chat file says. */
+  chatId?: string;
   messageId: string;
   before: string;
   after: string;

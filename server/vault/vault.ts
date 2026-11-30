@@ -52,9 +52,19 @@ const MAX_CHAT_BYTES = 50 * 1024 * 1024;
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 
 /** Everything that touches files in the vault goes through here. All paths are vault paths. */
+export interface WriteOptions {
+  /**
+   * false: the content comes from a paired device or was triggered by an agent. Default true: the server writes on
+   * behalf of the user at this computer. Decides whether a changed flow on a canvas counts as confirmed.
+   */
+  trusted?: boolean;
+}
+
 export class Vault {
   readonly root: string;
   readonly appDir: string;
+  /** Told about every canvas written through the vault, with the text before and after (set by the flow engine). */
+  onCanvasWrite?: (vaultPath: string, before: string | null, after: string, trusted: boolean) => Promise<void>;
   private trashDir: string;
   private orderFile: string;
 
@@ -146,7 +156,7 @@ export class Vault {
    * Reads the JSON file, lets `mutate` change it (in place or by returning a new value) and writes it back,
    * all under the path's lock. A blank file starts as `empty()`; a file that is not JSON is refused (422).
    */
-  updateJson<T>(vaultPath: string, mutate: (data: T) => T | void | Promise<T | void>, empty?: () => T): Promise<{ data: T; mtime: number }> {
+  updateJson<T>(vaultPath: string, mutate: (data: T) => T | void | Promise<T | void>, empty?: () => T, opts?: WriteOptions): Promise<{ data: T; mtime: number }> {
     return this.withLock(vaultPath, async () => {
       const { content } = await this.readFile(vaultPath);
       let data: T;
@@ -156,18 +166,18 @@ export class Vault {
         throw new HttpError(422, 'Datei ist kein gültiges JSON');
       }
       data = (await mutate(data)) ?? data;
-      const { mtime } = await this.writeUnlocked(vaultPath, JSON.stringify(data, null, 2) + '\n');
+      const { mtime } = await this.writeUnlocked(vaultPath, JSON.stringify(data, null, 2) + '\n', undefined, opts);
       return { data, mtime };
     });
   }
 
   /** Writes atomically; with `ifMtime` only if the file still has that mtime (checked under the path's lock, else 409). */
-  writeFile(vaultPath: string, content: string, ifMtime?: number): Promise<{ mtime: number }> {
-    return this.withLock(vaultPath, () => this.writeUnlocked(vaultPath, content, ifMtime));
+  writeFile(vaultPath: string, content: string, ifMtime?: number, opts?: WriteOptions): Promise<{ mtime: number }> {
+    return this.withLock(vaultPath, () => this.writeUnlocked(vaultPath, content, ifMtime, opts));
   }
 
   /** writeFile for callers that already hold the path's lock. */
-  async writeUnlocked(vaultPath: string, content: string, ifMtime?: number): Promise<{ mtime: number }> {
+  async writeUnlocked(vaultPath: string, content: string, ifMtime?: number, opts: WriteOptions = {}): Promise<{ mtime: number }> {
     const rel = normalizeVaultPath(vaultPath);
     if (rel === '') throw new HttpError(400, 'Pfad fehlt');
     const abs = await this.abs(rel);
@@ -176,7 +186,10 @@ export class Vault {
     if (typeof ifMtime === 'number' && st && Math.abs(st.mtimeMs - ifMtime) > 1) {
       throw new HttpError(409, 'Datei wurde inzwischen geändert', { mtime: st.mtimeMs });
     }
+    const hook = rel.toLowerCase().endsWith('.canvas') ? this.onCanvasWrite : undefined;
+    const before = hook ? await fs.readFile(abs, 'utf8').catch(() => null) : null;
     await writeFileAtomic(abs, content);
+    await hook?.(rel, before, content, opts.trusted !== false).catch((err) => console.error('[vault] canvas hook failed:', err));
     return { mtime: (await fs.stat(abs)).mtimeMs };
   }
 

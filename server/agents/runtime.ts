@@ -21,6 +21,8 @@ import { WorktreeRegistry } from '../changes/worktree';
 import type { ChatService, QueuedItem, SendOptions, ServerContext, TurnHooks, TurnInfo } from '../context';
 import { HttpError } from '../errors';
 import { corruptText } from '../health';
+import { PERMISSION_RANK } from '../security';
+import { ChatRegister, SESSION_RE, applyRecord, fileExistsIn, recordOf } from '../vault/chat-register';
 import { backupFile, readJson, writeJson } from '../vault/fsutil';
 import { dirnameOf, displayName, isSameOrBelow, joinVault, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
@@ -73,7 +75,17 @@ export const RESTART_ERROR = 'Beim Neustart unterbrochen';
 /** Where the options of queued messages live, so they survive a restart (`.chat` keeps only id, text, at). */
 export const QUEUE_OPTIONS_FILE = 'chat-queue.json';
 
-type StoredQueueOpts = Record<string, { path: string; opts: SendOptions }>;
+/** `text` since the queue's authority moved here; older entries without it take the text from the chat file. */
+type StoredQueueOpts = Record<string, { path: string; opts: SendOptions; text?: string }>;
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** A model name as the CLIs take it: letters, digits and a few separators — never something that reads as an option. */
+export const MODEL_RE = /^[A-Za-z0-9][\w.:\/@\[\]-]{0,119}$/;
+
+function isInsideDir(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
 
 interface PendingAsk {
   request: AgentRequest;
@@ -107,6 +119,8 @@ interface Run {
   idleError?: string;
   /** finalize ran (it must run once only). */
   finalized?: boolean;
+  /** Ends the agent's API token of this turn. */
+  revoke?: () => void;
   asks: Map<string, PendingAsk>;
   flushTimer?: NodeJS.Timeout;
 }
@@ -186,7 +200,7 @@ export class ChatRuntime implements ChatService {
   private runs = new Map<string, Run>();
   private locks = new Map<string, Promise<unknown>>();
   /** Options of queued messages by queue id (persisted in QUEUE_OPTIONS_FILE). */
-  private queueOpts = new Map<string, { path: string; opts: SendOptions }>();
+  private queueOpts = new Map<string, { path: string; opts: SendOptions; text?: string }>();
   private queueLoaded: Promise<void>;
   private queueFile: string;
   private queueWrite: Promise<void> = Promise.resolve();
@@ -199,12 +213,20 @@ export class ChatRuntime implements ChatService {
   private activityTimer?: NodeJS.Timeout;
   private recentFile: string;
   private worktrees: WorktreeRegistry;
+  /** Rights, KI, id and instructions of every chat: the file only shows them. */
+  readonly register: ChatRegister;
   /** Content of chat files already set aside because of broken entries (so a re-read does not copy again). */
   private backedUp = new Map<string, string>();
 
   constructor(private ctx: ServerContext) {
     this.recentFile = path.join(ctx.config.appDir, 'activity.json');
     this.worktrees = new WorktreeRegistry(ctx.config.appDir);
+    this.register = new ChatRegister(ctx.config.appDir, {
+      settings: () => ctx.settings.get(),
+      knownProvider: (id) => this.providers.has(id),
+      fileExists: fileExistsIn(ctx.config.root),
+      health: ctx.health,
+    });
     this.queueFile = path.join(ctx.config.appDir, QUEUE_OPTIONS_FILE);
     this.queueLoaded = readJson<StoredQueueOpts>(this.queueFile, {}, {
       onCorrupt: (backup) =>
@@ -223,6 +245,8 @@ export class ChatRuntime implements ChatService {
     }
     ctx.bus.on('vault.moved', ({ from, to }) => this.onMoved(from, to));
     ctx.bus.on('vault.deleted', ({ path: p }) => this.onDeleted(p));
+    ctx.bus.on('vault.moved', ({ from, to }) => this.register.moved(from, to));
+    ctx.bus.on('vault.deleted', ({ path: p }) => this.register.deleted(p));
     ctx.bus.on('settings.changed', () => this.wakeWaiters());
     ctx.onClose?.(() => this.close());
   }
@@ -262,7 +286,12 @@ export class ChatRuntime implements ChatService {
     return next;
   }
 
+  /** Reads the file and puts the register's record over it. `fix`: the file said something else (or was broken). */
   private async readDisk(p: string): Promise<ChatFile> {
+    return (await this.readChecked(p)).chat;
+  }
+
+  private async readChecked(p: string): Promise<{ chat: ChatFile; fix: boolean }> {
     const { content } = await this.ctx.vault.readFile(p);
     let chat: ChatFile;
     try {
@@ -282,7 +311,8 @@ export class ChatRuntime implements ChatService {
         `chat-corrupt:${p}`,
       );
     }
-    return chat;
+    const fix = applyRecord(chat, await this.register.resolve(p, chat));
+    return { chat, fix };
   }
 
   private async writeDisk(p: string, chat: ChatFile): Promise<void> {
@@ -291,10 +321,10 @@ export class ChatRuntime implements ChatService {
 
   /** Reads from disk and repairs turns that were cut off by a restart. Call inside the lock. */
   private async readRepaired(p: string): Promise<ChatFile> {
-    const chat = await this.readDisk(p);
+    const { chat, fix } = await this.readChecked(p);
     // `worktree` in the file is display only; the trusted record is <appDir>/worktrees.json.
     const wt = await this.worktrees.get(chat.id);
-    const wtFix = JSON.stringify(wt ?? null) !== JSON.stringify(chat.worktree ?? null);
+    const wtFix = fix || JSON.stringify(wt ?? null) !== JSON.stringify(chat.worktree ?? null);
     if (wtFix) {
       if (wt) chat.worktree = wt;
       else delete chat.worktree;
@@ -329,6 +359,10 @@ export class ChatRuntime implements ChatService {
       const cur = this.live.get(p) ?? (await this.readRepaired(p));
       const next = mutate(cur) ?? cur;
       next.updatedAt = Date.now();
+      // Callers are the server's own actions (meta route, templates, own copies …): what they set becomes the record.
+      const rec = recordOf(next);
+      await this.register.set(p, rec);
+      applyRecord(next, rec);
       const run = this.runs.get(p);
       const running = !!run && !run.finished;
       if (running) this.live.set(p, next);
@@ -341,6 +375,27 @@ export class ChatRuntime implements ChatService {
       this.ctx.hub.broadcast({ type: 'chat.updated', path: p, chat: out });
       return out;
     });
+  }
+
+  /**
+   * Records a chat the server has just created with the default settings on behalf of the caller. `max` caps the
+   * rights (a chat created by an agent never gets more than the agent's own chat has).
+   */
+  async registerCreated(path: string, max?: ChatFile['permission']): Promise<void> {
+    const p = this.norm(path);
+    await this.lock(p, async () => {
+      const { content } = await this.ctx.vault.readFile(p);
+      const chat = JSON.parse(content) as ChatFile;
+      const rec = recordOf(chat);
+      if (max && PERMISSION_RANK[rec.permission] > PERMISSION_RANK[max]) rec.permission = max;
+      await this.register.set(p, rec);
+      if (applyRecord(chat, rec)) await this.writeDisk(p, chat);
+    });
+  }
+
+  /** The rights of a chat as the register has them (what an agent's token is measured against). */
+  async permissionOf(path: string): Promise<ChatFile['permission']> {
+    return (await this.read(path)).permission;
   }
 
   async workdirFor(path: string): Promise<string> {
@@ -366,11 +421,10 @@ export class ChatRuntime implements ChatService {
     if (this.runs.has(p)) {
       const id = nanoid(10);
       await this.queueLoaded;
-      // Options first: the turn may end while the chat file is written and take this item right away.
-      if (Object.keys(opts).length) {
-        this.queueOpts.set(id, { path: p, opts });
-        this.saveQueueOpts();
-      }
+      // Record first: the turn may end while the chat file is written and take this item right away. The record
+      // (app data) is what gets sent later; the queue in the chat file only shows it.
+      this.queueOpts.set(id, { path: p, opts, text: body });
+      this.saveQueueOpts();
       try {
         await this.update(p, (c) => {
           (c.queue ??= []).push({ id, text: body, at: Date.now() });
@@ -507,6 +561,11 @@ export class ChatRuntime implements ChatService {
       this.addStep(run, { id: nanoid(10), kind: 'other', label: `Modell: ${r.model} · automatisch gewählt`, detail: r.reasons.join(' · ') || 'normale Aufgabe', ok: true, at: now, endedAt: now });
     }
     run.model = model;
+    // Model, effort and session id end up on a command line. They are checked here, for every provider alike:
+    // a known model or at least a plain name, a known effort level, a session id that looks like one.
+    if (model !== undefined && !info.models.some((m) => m.id === model) && !MODEL_RE.test(model)) throw new Error(`Ungültiger Modellname „${truncate(model, 60)}“`);
+    if (chat.effort !== undefined && !EFFORTS.includes(chat.effort)) throw new Error('Ungültige Aufwandsstufe');
+    if (chat.sessionId !== undefined && !SESSION_RE.test(String(chat.sessionId))) delete chat.sessionId;
 
     // A failing hook never fails the turn, but the chat says so (the agent may lack its brief or a shadow copy).
     const failedStep = (label: string, err: unknown) => {
@@ -525,7 +584,13 @@ export class ChatRuntime implements ChatService {
         failedStep('Kontext konnte nicht geladen werden', err);
       }
     }
-    const { prompt, systemAppend, addDirs, attachments } = this.buildPrompt(run, chat, provider, extra);
+    const { prompt, systemAppend, addDirs, attachments } = await this.buildPrompt(run, chat, provider, extra);
+    // The app data (registers, devices, rights) must never lie inside a folder the agent works in.
+    const appReal = await fs.realpath(this.ctx.config.appDir).catch(() => path.resolve(this.ctx.config.appDir));
+    for (const dir of [run.workdir, ...addDirs]) {
+      const real = await fs.realpath(dir).catch(() => path.resolve(dir));
+      if (isInsideDir(real, appReal)) throw new Error(`Der Ordner ${dir} enthält die App-Daten von Aether; darin kann kein Agent arbeiten.`);
+    }
     for (const h of this.hooks) {
       if (!h.before) continue;
       try {
@@ -537,7 +602,9 @@ export class ChatRuntime implements ChatService {
     if (run.stopped) return undefined;
 
     const { config } = this.ctx;
-    const host = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host;
+    // The agent's own, narrow access for tessera-ctl: only for this turn, measured against this chat's rights.
+    const grant = this.ctx.auth.grantAgent({ chat: () => run.path, permission: () => this.live.get(run.path)?.permission ?? 'readonly' });
+    run.revoke = grant.revoke;
     const input: TurnInput = {
       cwd: run.workdir,
       prompt,
@@ -551,7 +618,8 @@ export class ChatRuntime implements ChatService {
       attachments,
       chatPath: run.path,
       env: {
-        TESSERA_URL: `http://${host}:${config.port}`,
+        TESSERA_URL: `http://${config.host}:${config.port}`,
+        AETHER_TOKEN: grant.token,
         TESSERA_CHAT: run.path,
         TESSERA_VAULT: config.root,
         TESSERA_CTL: path.join(config.appRoot, 'bin', 'tessera-ctl.mjs'),
@@ -614,8 +682,9 @@ export class ChatRuntime implements ChatService {
         },
         session: (id) => {
           const c = this.live.get(run.path);
-          if (c && c.sessionId !== id) {
+          if (c && c.sessionId !== id && SESSION_RE.test(id)) {
             c.sessionId = id;
+            void this.register.set(run.path, recordOf(c)).catch((err) => console.error('[agents] saving the session failed:', err));
             this.dirty(run);
           }
         },
@@ -634,7 +703,23 @@ export class ChatRuntime implements ChatService {
     });
   }
 
-  private buildPrompt(run: Run, chat: ChatFile, provider: Provider, extra: string[] = []) {
+  /**
+   * Folders agents work in anyway: a linked working folder, an own copy, a folder of the vault. Only these may come
+   * along as an absolute attachment (the flow engine passes the sender's folder) — never a path somebody typed.
+   */
+  private async isWorkRoot(dir: string): Promise<boolean> {
+    const real = await fs.realpath(dir).catch(() => null);
+    if (!real || !(await fs.stat(real).catch(() => null))?.isDirectory()) return false;
+    const { config, projects } = this.ctx;
+    const same = async (other: string) => (await fs.realpath(other).catch(() => null)) === real;
+    for (const l of projects.list()) if (await same(l.workdir)) return true;
+    const copies = await fs.realpath(this.worktrees.dir).catch(() => null);
+    if (copies && real !== copies && isInsideDir(copies, real)) return true;
+    const vault = await fs.realpath(config.root);
+    return isInsideDir(vault, real) && !path.relative(vault, real).split(path.sep).some((seg) => seg.startsWith('.'));
+  }
+
+  private async buildPrompt(run: Run, chat: ChatFile, provider: Provider, extra: string[] = []) {
     const { config, projects } = this.ctx;
     const conv = chat.messages.slice(chat.clearedAt ?? 0).filter((m) => m.id !== run.messageId);
     conv.pop(); // the user message of this turn
@@ -659,13 +744,16 @@ export class ChatRuntime implements ChatService {
 
     const addDirs = new Set<string>();
     if (assistantMode && path.resolve(run.workdir) !== path.resolve(config.root)) addDirs.add(config.root);
-    const attachments = (run.opts.attachments ?? []).map((a) => {
-      const abs = a.vault ? path.join(config.root, ...normalizeVaultPath(a.path).split('/')) : path.resolve(a.path);
+    const attachments: (Attachment & { abs: string })[] = [];
+    for (const a of run.opts.attachments ?? []) {
+      // Vault attachments are resolved like every path from a client (no hidden name, no link out of the vault).
+      const abs = a.vault ? await this.ctx.vault.abs(a.path) : path.resolve(a.path);
       const dir = a.kind === 'folder' ? abs : path.dirname(abs);
+      if (!a.vault && !(a.kind === 'folder' && (await this.isWorkRoot(abs)))) throw new HttpError(400, `Anhang außerhalb der Vault: ${a.name}`);
       const rel = path.relative(run.workdir, dir);
       if (rel.startsWith('..') || path.isAbsolute(rel)) addDirs.add(dir);
-      return { ...a, abs };
-    });
+      attachments.push({ ...a, abs });
+    }
 
     let systemAppend: string | undefined;
     if (provider.systemPrompt) {
@@ -829,6 +917,7 @@ export class ChatRuntime implements ChatService {
     if (run.flushTimer) clearTimeout(run.flushTimer);
     run.flushTimer = undefined;
     run.alive = undefined;
+    run.revoke?.();
     this.releaseSlot(run);
     if (run.idleError) error = run.idleError;
     let status: RunStatus = run.idleError ? 'error' : run.stopped ? 'stopped' : error ? 'error' : 'done';
@@ -927,7 +1016,11 @@ export class ChatRuntime implements ChatService {
       await this.queueLoaded;
       this.pruneQueueOpts(run.path, base.queue.map((q) => q.id));
       this.saveQueueOpts();
-      await this.startQueued(run.path, base.queue[0]);
+      // Entries the server did not queue itself (written into the file from outside) are never sent.
+      const unknown = base.queue.filter((q) => !this.queueOpts.has(q.id)).map((q) => q.id);
+      if (unknown.length) await this.update(run.path, (c) => void (c.queue = (c.queue ?? []).filter((q) => !unknown.includes(q.id)))).catch(() => {});
+      const next = base.queue.find((q) => this.queueOpts.has(q.id));
+      if (next) await this.startQueued(run.path, next);
     }
   }
 
@@ -938,9 +1031,10 @@ export class ChatRuntime implements ChatService {
   private async startQueued(p: string, next: { id: string; text: string }): Promise<void> {
     await this.queueLoaded;
     if (this.closing || this.runs.has(p)) return; // a turn that started meanwhile takes the queue along when it ends
-    const opts = this.queueOpts.get(next.id)?.opts ?? {};
+    const stored = this.queueOpts.get(next.id);
+    if (!stored) return;
     try {
-      await this.startTurn(p, next.text, opts, next.id);
+      await this.startTurn(p, stored.text ?? next.text, stored.opts, next.id);
     } catch (err) {
       if (err instanceof QueueItemGone) return;
       console.error('[agents] sending queued message failed:', err);
@@ -960,7 +1054,7 @@ export class ChatRuntime implements ChatService {
       if (this.closing) return;
       if (this.runs.has(p)) continue;
       const chat = await this.read(p).catch(() => null);
-      const first = chat?.queue?.[0];
+      const first = chat?.queue?.find((q) => this.queueOpts.has(q.id));
       if (!first || this.runs.has(p)) continue;
       const stored = this.queueOpts.get(first.id);
       if (!stored || stored.opts.tag !== undefined) continue;
@@ -1032,6 +1126,7 @@ export class ChatRuntime implements ChatService {
     const next: ChatFile = { version: 1, id: nanoid(12), provider: chat.provider, permission: chat.permission, messages, createdAt: now, updatedAt: now };
     for (const k of ['model', 'assistant', 'icon', 'instructions', 'effort'] as const) if (chat[k] !== undefined) (next as any)[k] = chat[k];
     if (chat.clearedAt !== undefined && chat.clearedAt <= idx) next.clearedAt = chat.clearedAt;
+    await this.register.set(target, recordOf(next));
     await this.writeDisk(target, next);
     return { path: target };
   }
@@ -1184,7 +1279,8 @@ export class ChatRuntime implements ChatService {
             y = hit.y + hit.height + PLACE_GAP;
           }
           placeNode(canvas, file, { x, y, width: w, height: h });
-          await vault.writeUnlocked(c, JSON.stringify(canvas, null, 2) + '\n');
+          // Triggered by an agent: this write confirms nothing on the canvas.
+          await vault.writeUnlocked(c, JSON.stringify(canvas, null, 2) + '\n', undefined, { trusted: false });
           placed = true;
         });
         if (placed) canvases.push(c);

@@ -103,6 +103,38 @@ export function startNodes(flow: Flow): Member[] {
 
 export const outgoing = (flow: Flow, nodeId: string) => flow.edges.filter((e) => e.fromNode === nodeId);
 
+/**
+ * What a flow may do, in a stable form: who takes part (every chat, and everything an arrow touches), the arrows with
+ * their rules, and the settings including the schedule. The engine acts on a flow only while this equals what the user
+ * last confirmed at the computer — a canvas file can be written by agents and paired devices.
+ * Positions, sizes, the label and cards or notes without an arrow are not part of it.
+ */
+export interface FlowDef {
+  members: [id: string, file: string | null][];
+  edges: [id: string, from: string, to: string, mode: string, when: string, tries: number | null][];
+  config: unknown[];
+}
+
+export function flowDef(flow: Flow): FlowDef {
+  const touched = new Set(flow.edges.flatMap((e) => [e.fromNode, e.toNode]));
+  const byId = <T extends [string, ...unknown[]]>(list: T[]) => list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const c = flow.config ?? {};
+  const s = c.schedule;
+  return {
+    members: byId([...flow.members.values()].filter((m) => m.kind === 'chat' || touched.has(m.id)).map((m) => [m.id, m.file ?? null] as [string, string | null])),
+    edges: byId(flow.edges.map((e) => [String(e.id), e.fromNode, e.toNode, edgeMode(e), e.when?.trim() ?? '', typeof e.tries === 'number' ? e.tries : null] as FlowDef['edges'][number])),
+    config: [
+      c.brief ?? '',
+      byId(Object.entries(c.jobs ?? {}).map(([k, v]) => [k, String(v)] as [string, string])),
+      s ? [s.every, s.at ?? '', s.weekday ?? null, s.text ?? '', !!s.paused] : null,
+      c.freshRuns !== false,
+      [c.budget?.maxHops ?? null, c.budget?.maxCostUsd ?? null],
+      [...(c.start ?? [])].sort(),
+      !!c.oneTaskPerLine,
+    ],
+  };
+}
+
 /** True if `nodeId` can reach itself again — work can come back to it. */
 export function inLoop(flow: Flow, nodeId: string): boolean {
   const seen = new Set<string>();

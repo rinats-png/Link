@@ -280,6 +280,7 @@ export function deviceForbidden(method: string, url: string): string | null {
   if (p === '/api/schedules' && write) return 'Zeitpläne lassen sich nur am Rechner ändern.';
   if (p === '/api/skills' && write) return 'Skills lassen sich nur am Rechner ändern.';
   if (p === '/api/chats/worktree') return 'Eigene Kopien lassen sich nur am Rechner anlegen oder auflösen.';
+  if (p === '/api/chats/undo' || p === '/api/chats/redo') return 'Änderungen im Arbeitsordner lassen sich nur am Rechner zurücknehmen.';
   if (p === '/api/flows/from-template') return 'Flows aus Vorlagen lassen sich nur am Rechner anlegen.';
   return null;
 }

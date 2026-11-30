@@ -217,14 +217,10 @@ export class Scheduler {
     if (changed) await this.save();
   }
 
+  /** Inside the server, without the HTTP route: a schedule starts only flows the user confirmed, and confirms none itself. */
   private defaultFlowStart = async (canvas: string, groupId: string, text: string): Promise<void> => {
-    const res = await fetch(`http://127.0.0.1:${this.ctx.config.port}/api/flows/start`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ canvas, groupId, text }),
-      signal: AbortSignal.timeout(FLOW_START_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(`Flow-Start: HTTP ${res.status}`);
+    if (!this.ctx.startFlow) throw new Error('Flows sind nicht verfügbar');
+    await this.ctx.startFlow(canvas, groupId, text);
   };
 
   private async onMoved(from: string, to: string): Promise<void> {

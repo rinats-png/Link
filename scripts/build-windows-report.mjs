@@ -301,14 +301,14 @@ if (mode === 'lock') {
 
   const lock = rootJson('package-lock.json').packages;
   for (const name of ['express', 'ws', 'chokidar', 'react', 'react-dom', 'marked', 'dompurify']) {
-    say(Boolean(version(name)) && version(name) === lock[`node_modules/${name}`]?.version, `${name} ${version(name) ?? 'fehlt'} steht in der Stückliste wie im Lockfile (${lock[`node_modules/${name}`]?.version})`);
+    say(Boolean(version(name)) && version(name) === lock[`node_modules/${name}`]?.version, `${name}: Stückliste ${version(name) ?? 'fehlt'}, Lockfile ${lock[`node_modules/${name}`]?.version}`);
   }
   // Two bundled packages carry their version in their code: the bundle must hold the one the SBOM names.
   const assets = path.join(unpacked, 'dist/web/assets');
   const web = fs.readdirSync(assets).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(assets, f), 'utf8')).join('\n');
   for (const name of ['react-dom', 'dompurify']) {
     const v = version(name) ?? '';
-    say(Boolean(v) && new RegExp(`version\\s*[:=]\\s*["'\`]${v.replace(/\./g, '\\.')}["'\`]`, 'i').test(web), `das Web-Bündel enthält ${name} ${v || 'fehlt'} wie in der Stückliste`);
+    say(Boolean(v) && new RegExp(`version\\s*[:=]\\s*["'\`]${v.replace(/\./g, '\\.')}["'\`]`, 'i').test(web), `${name}: das Web-Bündel enthält die Version der Stückliste (${v || 'fehlt'})`);
   }
 } else {
   console.error('usage: build-windows-report.mjs lock|web|sbom|audit|report|verify …');

@@ -20,7 +20,10 @@ import { registerSkills } from './skills';
 import { registerRemote } from './remote';
 import { registerVaultRoutes } from './vault/routes';
 import { watchVault } from './vault/watcher';
-import { appHeaders, guard, guardUpgrades, rawRefusal } from './security';
+import { appHeaders, guard, guardUpgrades, loginRoute, rawRefusal } from './security';
+import { Health } from './health';
+import { migrateLegacyAppData } from './vault/appdata';
+import { flowStartGate } from './flows/engine';
 import { registerHealth } from './health';
 import { findExecutable } from './agents/providers/exec';
 
@@ -30,13 +33,17 @@ export interface Tessera {
   ctx: ServerContext;
   /** Resolves with the actual port (useful with port 0 in tests). */
   listen(): Promise<number>;
+  /** A fresh sign-in address (`/auth?token=…`, works once). `announce`: print the next one whenever one was used. */
+  loginUrl(opts?: { announce?: boolean }): string;
   close(): Promise<void>;
 }
 
 export async function createTessera(over: ConfigOverrides & { watch?: boolean } = {}): Promise<Tessera> {
   const config = await loadConfig(over);
   await prepareVault(config);
-  const ctx = await createContext(config);
+  const health = new Health();
+  await migrateLegacyAppData(config, health);
+  const ctx = await createContext(config, health);
   // Git is not bundled (desktop app): without it there are no per-turn snapshots, diffs or undo.
   if (!findExecutable('git'))
     ctx.health.add('warn', 'Git wurde nicht gefunden. Ohne Git gibt es keine Schattenkopien, keine Diffs und kein Rückgängig für Agenten-Züge. Git installieren (https://git-scm.com) und die App neu starten.', 'git');
@@ -52,7 +59,16 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
     if (reason) res.status(403).json({ error: `Abgelehnt: ${reason}` });
     else next();
   });
-  app.use(express.json({ limit: '25mb' }));
+  // No compressed bodies: browsers and tessera-ctl send none, and unpacking is a way around the size limits.
+  app.use(express.json({ limit: '25mb', inflate: false }));
+  /** Sign-in address for a browser on this computer; each token works once, then the next one is printed. */
+  const printLogin = () => {
+    if (announce) console.log(`[aether] Im Browser öffnen: ${loginUrl()}`);
+  };
+  let announce = false;
+  const loginUrl = () => `http://localhost:${config.dev ? Number(process.env.VITE_PORT ?? 5173) : config.port}/auth?token=${ctx.auth.newLogin()}`;
+  app.get('/auth', loginRoute(ctx.auth, printLogin));
+  app.post('/api/flows/start', flowStartGate(ctx));
 
   registerVaultRoutes(app, ctx);
   registerCards(app, ctx);
@@ -100,6 +116,10 @@ export async function createTessera(over: ConfigOverrides & { watch?: boolean } 
     app,
     server,
     ctx,
+    loginUrl: (opts = {}) => {
+      if (opts.announce) announce = true;
+      return loginUrl();
+    },
     listen: () =>
       new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -128,7 +148,10 @@ if (isMain) {
   const t = await createTessera();
   const port = await t.listen();
   const { config } = t.ctx;
-  console.log(`[tessera] http://localhost:${port}  vault: ${config.root}${config.dev ? '  (dev, web via vite :5173)' : ''}`);
+  console.log(`[aether] Server auf Port ${port}  Vault: ${config.root}  App-Daten: ${config.appDir}${config.dev ? '  (dev, Oberfläche über Vite)' : ''}`);
+  console.log(`[aether] Im Browser öffnen: ${t.loginUrl({ announce: true })}`);
+  // Whoever started this server as a child with an IPC channel (the E2E harness) gets the window cookie that way.
+  process.send?.({ type: 'ready', port, cookie: t.ctx.auth.windowCookie(), vault: config.root });
   const stop = async () => {
     await t.close();
     process.exit(0);

@@ -21,8 +21,8 @@ Ergebnis in `dist/windows/` (per `.gitignore` ausgeschlossen, wird nirgends ver�
 | `Aether-Setup-x64.exe` | eigenständiger NSIS-Installer (kein Web-Installer: das ganze Programm steckt darin) |
 | `Aether-Portable-x64.exe` | portable Variante, entpackt sich bei jedem Start in einen Temp-Ordner |
 | `SHA256SUMS.txt` | Prüfsummen der beiden exe |
-| `SBOM.json` | CycloneDX, nur die tatsächlich mitgelieferten Pakete (Electron, Agent-SDK, node-pty) |
-| `BUILD-REPORT.json` | Werkzeuge mit Versionen, Git-Commit, Start/Ende/Dauer, Dateien mit Größe und SHA-256 |
+| `SBOM.json` | CycloneDX: jedes ausgelieferte Paket mit Name, Version, Lizenz und Prüfsumme — auch die in Server und Oberfläche gebündelten (siehe [Stückliste und Audit](#stückliste-und-audit)) |
+| `BUILD-REPORT.json` | Werkzeuge mit Versionen, Git-Commit, Start/Ende/Dauer, Prüfsumme des Lockfiles, Ergebnis des Abhängigkeits-Audits, Dateien mit Größe und SHA-256 |
 | `INSTALLATION.md` | für Endnutzer: installieren, SmartScreen, Voraussetzungen, Daten, Update, Deinstallation |
 | `build.log` | vollständiges Protokoll des Laufs |
 
@@ -32,14 +32,66 @@ Ein Lauf dauert hier rund 4 Minuten (davon gut 2 für die 7z-Kompression).
 ## Ablauf von `build-windows.sh`
 
 1. Voraussetzungen: Node 22+, npm, Wine, 7z, installierte npm-Abhängigkeiten, node-pty-Prebuild für `win32-x64`.
+   Danach die Lockfile-Prüfung: `node_modules` muss `package-lock.json` entsprechen, sonst bricht der Lauf ab
+   (siehe [Stückliste und Audit](#stückliste-und-audit)).
 2. Caches außerhalb von `dist/`: `.build-cache/electron` (`ELECTRON_CACHE`), `.build-cache/electron-builder`
    (`ELECTRON_BUILDER_CACHE`: NSIS, winCodeSign/rcedit, 7-Zip), `.build-cache/wine-build` (eigener `WINEPREFIX`).
    Folgeläufe laden nichts mehr nach.
-3. `npm run build` (Oberfläche) → `npm run build:server` (esbuild-Bündel) → `npm run build:desktop` (Icons, Hülle).
+3. Oberfläche (`build-windows-report.mjs web`: derselbe Vite-Build wie `npm run build`, dazu die Paketliste
+   `dist/meta/web.json`) → `npm run build:server` (esbuild-Bündel, Paketliste `dist/meta/server.json`) →
+   `npm run build:desktop` (Icons, Hülle).
 4. `electron-builder --win --x64` mit `desktop/electron-builder.yml`, Version über `extraMetadata.version`.
    `desktop/after-pack.cjs` entfernt node-pty-Binärdateien anderer Plattformen; `desktop/installer.nsh` ergänzt die
    Seite „Verknüpfung auf dem Desktop“.
-5. Kopie nach `dist/windows/`, SBOM (`npm sbom --omit dev`, gefiltert auf das Paket), Prüfsummen, Bericht.
+5. Stückliste über alles Ausgelieferte, dann das Abhängigkeits-Audit darüber. Fällt es durch, endet der Lauf hier:
+   in `dist/windows/` liegen dann nur `SBOM.json`, `BUILD-REPORT.json` und `build.log`, kein Installer.
+6. Kopie nach `dist/windows/`, Prüfsummen, Bericht.
+
+## Stückliste und Audit
+
+**Der Build liefert, was das Lockfile sagt.** Vor dem Bauen vergleicht `build-windows-report.mjs lock` jedes
+installierte Paket mit `package-lock.json`: Version, Quelle (`resolved`) und Prüfsumme (`integrity`) aus npms eigenem
+Protokoll der Installation (`node_modules/.package-lock.json`), die Version in der `package.json` jedes Pakets auf der
+Platte, nichts fehlt, nichts ist zusätzlich da, und `package.json` nennt dieselben Abhängigkeiten wie das Lockfile.
+Dazu läuft `npm ls --all`. Jede Abweichung bricht den Lauf mit der Liste der betroffenen Pakete ab; Abhilfe ist `npm ci`.
+Die Prüfung lädt nichts und löscht nichts — `node_modules` und die Download-Caches bleiben, wie sie sind.
+Grenze: verglichen wird, was npm installiert hat, nicht jede einzelne Datei in `node_modules`. Wer einem Rechner nicht
+traut, baut dort nach einem frischen `npm ci` (das entpackt jedes Paket neu aus dem gegen die Prüfsumme geprüften Archiv).
+
+**Die Stückliste nennt alles Ausgelieferte.** Der Server ist ein esbuild-Bündel, die Oberfläche ein Vite-Bündel: express,
+ws, chokidar, react, marked, dompurify … stehen als devDependencies in `package.json`, stecken aber im Programm.
+`SBOM.json` entsteht deshalb aus dem, was tatsächlich gebaut und gepackt wurde:
+
+| Weg ins Programm (`aether:shipped-as`) | Quelle |
+|---|---|
+| `server-bundle` | esbuild-Metafile des Server-Bündels (`dist/meta/server.json`) |
+| `web-bundle` | Module, die der Vite-Build in die Oberfläche geschrieben hat (`dist/meta/web.json`) |
+| `desktop-bundle` | esbuild-Auswertung der Desktop-Hülle (`desktop/main.ts`, `desktop/server-host.ts`); derzeit ohne npm-Pakete |
+| `node_modules` | die Pakete im gepackten `resources/app.asar.unpacked/node_modules` (Agent-SDK, node-pty) |
+| `runtime` | Electron |
+
+Name, Version, Lizenz, Prüfsumme und Herkunft jeder Komponente kommen aus `npm sbom` über alle installierten Pakete.
+Ein ausgeliefertes Paket, das dort fehlt, oder eine andere Version im Paket als installiert, bricht den Lauf ab.
+Build-Werkzeuge, die selbst nicht ausgeliefert werden (electron-builder, vite, esbuild, typescript …), stehen nicht in
+der Stückliste, sondern mit Version in `BUILD-REPORT.json`.
+
+**Das Audit läuft über alles Ausgelieferte.** `npm audit` prüft alle installierten Pakete (ohne `--omit=dev`); gewertet
+werden die Meldungen zu Paketen der Stückliste. Die Konsole zeigt die Zahlen je Stufe, getrennt nach ausgeliefert und
+nicht ausgeliefert; dasselbe steht mit den einzelnen Meldungen unter `audit` in `BUILD-REPORT.json`.
+Eine Meldung der Stufe **hoch** oder **kritisch** in einem ausgelieferten Paket lässt den Build scheitern, ebenso ein
+Audit, das nicht laufen konnte (keine Verbindung zur npm-Registry). Abhilfe: das Paket aktualisieren und das Lockfile
+einchecken. Wer bewusst trotzdem bauen will (etwa weil die Meldung den benutzten Teil nicht betrifft):
+
+```bash
+TESSERA_BUILD_ALLOW_VULNERABILITIES=1 scripts/build-windows.sh
+```
+
+Der Lauf zeigt dann eine Warnung, und `BUILD-REPORT.json` hält unter `audit.overriddenBy` fest, dass übergangen wurde.
+
+`verify-windows-build.sh` prüft die Stückliste gegen den entpackten Installer: jedes Paket aus dem mitgelieferten
+`node_modules` steht mit seiner Version darin, die Electron-Version der Stückliste ist die in `Aether.exe`, die
+Hauptpakete der Bündel (express, ws, chokidar, react, react-dom, marked, dompurify) stehen mit der Version des Lockfiles
+darin, und react-dom und dompurify stecken in genau dieser Version im Web-Bündel.
 
 ## Was im Installer steckt
 
@@ -50,7 +102,7 @@ Ein Lauf dauert hier rund 4 Minuten (davon gut 2 für die 7z-Kompression).
   `conpty_console_list.node`, `conpty.dll`, `OpenConsole.exe`, `winpty-agent.exe`): PE32+ x86-64, unabhängig von der
   Electron-ABI, also ohne Kompilieren unter Linux. `@lydell/node-pty` ist deshalb nicht nötig. Fällt node-pty trotzdem aus,
   nutzt das Terminal den eingebauten Ersatz ohne PTY.
-- Nicht drin: Tests, Docs, Quelltexte, Source-Maps, `.tools`, `.claude`, `.env*`, devDependencies, die Claude-Binärdateien
+- Nicht drin: Tests, Docs, Quelltexte, Source-Maps, `.tools`, `.claude`, `.env*`, Build-Werkzeuge, die Claude-Binärdateien
   des Agent-SDK (je ≈ 380 MB; Aether startet das `claude` des Nutzers). `verify-windows-build.sh` prüft das.
 - Installer: Assistent (kein One-Click), pro Benutzer ohne Administratorrechte als Standard, „für alle Benutzer“ als
   Option, Ordner wählbar, Desktop-Verknüpfung abwählbar, Startmenü-Eintrag, Eintrag unter „Installierte Apps“ mit Version
@@ -78,7 +130,8 @@ scripts/build-windows.sh
   `npx electron-builder --config desktop/electron-builder.yml --win --x64 --dir -c.win.signAndEditExecutable=false`.
   Dann trägt `Aether.exe` Electrons Icon und Versionsinfo, und für NSIS fehlt der Deinstaller-Schritt (der läuft unter Wine).
 - **Unter Windows nativ:** `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 [-Version x.y.z]`
-  (gleicher Ablauf, Node 22+ nötig, kein Wine). **Ungetestet** — gebaut und geprüft wurde bisher nur unter Linux.
+  (gleicher Ablauf einschließlich Lockfile-Prüfung, Stückliste und Audit; Node 22+ nötig, kein Wine). **Ungetestet** —
+  gebaut und geprüft wurde bisher nur unter Linux.
 - **arm64** (nicht Teil des Standardlaufs): node-pty hat Prebuilds für `win32-arm64`;
   `npx electron-builder --config desktop/electron-builder.yml --win nsis --arm64 -c.nsis.artifactName='Aether-Setup-arm64.${ext}'`.
   Ungetestet.
@@ -91,6 +144,8 @@ scripts/build-windows.sh
 | `Aether is running` beim Installieren unter Wine, stilles Setup endet ohne Dateien | Wines eingebautes `powershell.exe` ist ein Stub, der für jede Abfrage 0 liefert; electron-builders Prüfung „läuft die App noch?“ glaubt deshalb, Aether laufe. Nur unter Wine: `WINEDLLOVERRIDES="powershell.exe=d"` setzen. Unter Windows ist die Prüfung korrekt. |
 | `makensis process failed` mit `Error in macro _isUpdated` | Makros von electron-builder dürfen in `desktop/installer.nsh` nur innerhalb der `custom…`-Makros benutzt werden (sie sind beim Einlesen der Datei noch nicht definiert). |
 | Paket plötzlich hunderte MB groß, `.claude`, `tests` u. Ä. darin | `files` in einem Plattform-Abschnitt (`win:`, `mac:`, `linux:`) ersetzt die Whitelist durch `**/*`. Nur die oberste `files`-Liste verwenden; Plattformspezifisches in `desktop/after-pack.cjs`. |
+| `node_modules entspricht nicht package-lock.json` | Installiert ist etwas anderes, als das Lockfile festlegt (die Liste darüber nennt die Pakete). `npm ci` stellt den Stand des Lockfiles her. |
+| `Audit nicht bestanden` | Ein ausgeliefertes Paket hat eine Meldung der Stufe hoch/kritisch, oder `npm audit` kam nicht zur Registry. Siehe [Stückliste und Audit](#stückliste-und-audit). |
 | `ERR_ELECTRON_BUILDER_CANNOT_EXECUTE` beim Download | Proxy/Netz: die Caches in `.build-cache/` lassen sich auf einem Rechner mit Netz füllen (`setup-build-environment.sh`) und mitnehmen. |
 | Server startet nicht (Dialog „Aether konnte nicht starten“) | Grund steht im Dialog, Details in `%APPDATA%\Aether\logs\server.log`. |
 

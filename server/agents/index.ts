@@ -1,8 +1,10 @@
-import express, { type Express } from 'express';
+import express, { type Express, type Request } from 'express';
 import type { AgentAnswer, Attachment, ChatFile, ChatMessage, PermissionMode } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
-import { ChatRuntime } from './runtime';
+import { PERMISSION_RANK, callerOf } from '../security';
+import { normalizeVaultPath } from '../vault/paths';
+import { ChatRuntime, MODEL_RE } from './runtime';
 
 const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -20,8 +22,12 @@ function parseAttachments(v: unknown): Attachment[] | undefined {
   if (!Array.isArray(v)) throw new HttpError(400, '"attachments" muss eine Liste sein');
   return v.map((a) => {
     if (!a || typeof a.path !== 'string' || !a.path) throw new HttpError(400, 'Anhang ohne Pfad');
+    // Over HTTP only files of the vault: an absolute path would become a folder the agent may work in.
+    if (a.vault !== true) throw new HttpError(400, 'Anhänge müssen in der Vault liegen');
+    const rel = normalizeVaultPath(a.path);
+    if (!rel) throw new HttpError(400, 'Anhang ohne Pfad');
     const kind = a.kind === 'image' || a.kind === 'folder' ? a.kind : 'file';
-    return { path: a.path, name: typeof a.name === 'string' && a.name ? a.name : a.path.split('/').pop(), kind, ...(a.vault ? { vault: true } : {}) };
+    return { path: rel, name: typeof a.name === 'string' && a.name ? a.name.slice(0, 200) : rel.split('/').pop()!, kind, vault: true };
   });
 }
 
@@ -32,6 +38,18 @@ function parseAttachments(v: unknown): Attachment[] | undefined {
 export function registerAgents(app: Express, ctx: ServerContext): void {
   const chats = ctx.chats as ChatRuntime;
   const r = express.Router();
+
+  /**
+   * An agent calling through its token reaches only chats that may do no more than its own chat: otherwise a
+   * read-only agent could have a chat with wider rights do the work for it.
+   */
+  const agentMayReach = async (req: Request, target: string): Promise<void> => {
+    const caller = callerOf(req);
+    if (caller?.kind !== 'agent') return;
+    const theirs = await chats.permissionOf(target);
+    if (PERMISSION_RANK[theirs] > PERMISSION_RANK[caller.grant.permission()])
+      throw new HttpError(403, 'Dieser Chat hat mehr Rechte als deiner. Ein Agent kann ihn nicht steuern; das geht nur am Rechner.');
+  };
 
   r.get('/providers', async (_req, res) => {
     res.json(await Promise.all([...chats.providers.values()].map((p) => p.info({ fresh: true }))));
@@ -48,6 +66,8 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
 
   r.post('/chats/send', async (req, res) => {
     const b = req.body ?? {};
+    await agentMayReach(req, requireString(b.path, 'path'));
+    if (typeof b.model === 'string' && b.model && !MODEL_RE.test(b.model)) throw new HttpError(400, 'Ungültiger Modellname');
     const result = await chats.send(requireString(b.path, 'path'), typeof b.text === 'string' ? b.text : '', {
       via: parseVia(b.via),
       attachments: parseAttachments(b.attachments),
@@ -58,6 +78,7 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
   });
 
   r.post('/chats/stop', async (req, res) => {
+    await agentMayReach(req, requireString(req.body?.path, 'path'));
     await chats.stop(requireString(req.body?.path, 'path'));
     res.json({});
   });
@@ -71,8 +92,17 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
     for (const k of ['model', 'icon', 'instructions'] as const) {
       if (k in b && b[k] !== null && typeof b[k] !== 'string') throw new HttpError(400, `Ungültiger Wert für "${k}"`);
     }
+    if (typeof b.model === 'string' && b.model.trim() && !MODEL_RE.test(b.model.trim())) throw new HttpError(400, 'Ungültiger Modellname');
     if (typeof b.icon === 'string' && b.icon.length > 16) throw new HttpError(400, 'Icon zu lang');
     if (typeof b.instructions === 'string' && b.instructions.length > 20000) throw new HttpError(400, 'Anweisungen zu lang');
+    // An agent's token: only chats it created in this turn, only KI and model, and rights never above its own.
+    const caller = callerOf(req);
+    if (caller?.kind === 'agent') {
+      if (!caller.grant.created.has(normalizeVaultPath(p))) throw new HttpError(403, 'Ein Agent kann nur Chats einrichten, die er selbst gerade angelegt hat.');
+      for (const k of Object.keys(b)) if (!['path', 'provider', 'model', 'permission'].includes(k)) throw new HttpError(403, `„${k}“ lässt sich nur am Rechner ändern.`);
+      if (typeof b.permission === 'string' && PERMISSION_RANK[b.permission as PermissionMode] > PERMISSION_RANK[caller.grant.permission()])
+        throw new HttpError(403, 'Ein Agent kann einem Chat nicht mehr Rechte geben, als sein eigener Chat hat.');
+    }
 
     const chat = await chats.update(p, (c: ChatFile) => {
       if (typeof b.provider === 'string' && b.provider !== c.provider) {

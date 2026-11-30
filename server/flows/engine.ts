@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
-import type { Attachment, CanvasEdge, FlowLogEntry, FlowStateInfo, FlowWaitingItem, RunStatus, TurnUsage } from '@shared/types';
+import type { RequestHandler } from 'express';
+import type { Attachment, CanvasEdge, FlowLogEntry, FlowStateInfo, FlowWaitingItem, PermissionMode, RunStatus, TurnUsage } from '@shared/types';
+import { PERMISSION_RANK, callerOf } from '../security';
+import { normalizeVaultPath } from '../vault/paths';
 import { RESTART_ERROR } from '../agents/runtime';
 import { updateCardData } from '../cards';
 import type { ServerContext, TurnInfo } from '../context';
 import { HttpError } from '../errors';
 import { corruptText } from '../health';
-import { exists, readJson, writeJson } from '../vault/fsutil';
+import { exists, readJson, withLock, writeJson } from '../vault/fsutil';
 import { remapPath } from '../vault/refs';
 import {
   DEFAULT_MAX_HOPS,
@@ -18,6 +21,7 @@ import {
   changesOverview,
   howToLook,
   edgeMode,
+  flowDef,
   flowFromCanvas,
   flowsOfCanvas,
   hiddenContextFor,
@@ -32,6 +36,7 @@ import {
   tail,
   verdictOf,
   type Flow,
+  type FlowDef,
   type Member,
 } from './model';
 
@@ -49,6 +54,18 @@ const START_FROM = 'Start';
 /** A state file that could not be written is tried again after this. */
 const FLUSH_RETRY_MS = 1000;
 const USER_FROM = 'Rückmeldung';
+/** Even a flow set to "no limit" (0) stops here and asks: nobody means an endless loop. */
+const HARD_MAX_HOPS = 500;
+const UNCONFIRMED = 'Dieser Flow wurde außerhalb der App angelegt oder geändert. Starte ihn einmal am Rechner selbst, dann gilt er wieder.';
+
+/** A flow as the user last confirmed it at the computer (`<appDir>/flows-confirmed.json`). */
+interface Confirmed {
+  canvas: string;
+  groupId: string;
+  def: FlowDef;
+}
+
+const byCtx = new WeakMap<ServerContext, FlowEngine>();
 
 /** A turn the engine asked a chat for. `msgId` once the runtime started it, `queueId` while it waits in chat.queue. */
 interface TurnRec {
@@ -175,12 +192,27 @@ export class FlowEngine {
   private ignored = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
   private dir: string;
+  private confirmed = new Map<string, Confirmed>();
+  private confirmedFile: string;
+  private confirmedLoaded: Promise<void>;
+  /** Definitions the user was already told about (key → definition), so a notice appears once per change. */
+  private noticed = new Map<string, string>();
   private timer?: NodeJS.Timeout;
   private retryTimer?: NodeJS.Timeout;
   private closed = false;
 
   constructor(private ctx: ServerContext) {
     this.dir = path.join(ctx.config.appDir, 'flows');
+    this.confirmedFile = path.join(ctx.config.appDir, 'flows-confirmed.json');
+    this.confirmedLoaded = readJson<Record<string, Confirmed>>(this.confirmedFile, {})
+      .then((raw) => {
+        for (const [k, v] of Object.entries(raw ?? {})) if (v && typeof v.canvas === 'string' && typeof v.groupId === 'string' && v.def) this.confirmed.set(k, v);
+      })
+      .catch((err) => console.error('[flows] reading confirmed flows failed:', err));
+    byCtx.set(ctx, this);
+    ctx.vault.onCanvasWrite = (p, before, after, trusted) => this.onCanvasWrite(p, before, after, trusted);
+    // Schedules start flows through this; it never confirms anything.
+    ctx.startFlow = (canvas, groupId, text) => this.ready.then(() => this.start(canvas, groupId, text));
     ctx.bus.on('chat.started', (e) => this.exclusive(() => this.matchQueued(e.path, e.messageId, e.tag)));
     ctx.bus.on('chat.finished', (e) => this.exclusive(() => this.onFinished(e)));
     ctx.bus.on('vault.moved', ({ from, to }) => this.exclusive(async () => this.onMoved(from, to)));
@@ -335,11 +367,103 @@ export class FlowEngine {
     }
   }
 
-  private async readFlow(canvas: string, groupId: string): Promise<Flow | null> {
+  /** The flow as the canvas file has it right now, confirmed or not. */
+  private async readRaw(canvas: string, groupId: string): Promise<Flow | null> {
     try {
       return flowFromCanvas(canvas, parseCanvas((await this.ctx.vault.readFile(canvas)).content), groupId);
     } catch {
       return null;
+    }
+  }
+
+  /** The flow, if it is still what the user confirmed. Everything the engine does on its own goes through here. */
+  private async readFlow(canvas: string, groupId: string): Promise<Flow | null> {
+    await this.confirmedLoaded;
+    const flow = await this.readRaw(canvas, groupId);
+    if (!flow || this.isConfirmed(flow)) return flow;
+    this.noteUnconfirmed(flow);
+    return null;
+  }
+
+  // ───────────── confirmed flows ─────────────
+
+  private isConfirmed(flow: Flow): boolean {
+    const c = this.confirmed.get(flowKey(flow.canvas, flow.groupId));
+    return !!c && JSON.stringify(c.def) === JSON.stringify(flowDef(flow));
+  }
+
+  private noteUnconfirmed(flow: Flow): void {
+    const key = flowKey(flow.canvas, flow.groupId);
+    const def = JSON.stringify(flowDef(flow));
+    if (this.noticed.get(key) === def) return;
+    this.noticed.set(key, def);
+    this.ctx.health.add(
+      'warn',
+      `Der Flow „${flow.label}“ auf „${flow.canvas}“ wurde außerhalb der App angelegt oder geändert. Er reicht nichts weiter und läuft nicht nach Zeitplan, bis du ihn am Rechner einmal selbst startest.`,
+      `flow-unconfirmed:${key}`,
+    );
+  }
+
+  private saveConfirmed(): Promise<void> {
+    return withLock(this.confirmedFile, () => writeJson(this.confirmedFile, Object.fromEntries(this.confirmed)));
+  }
+
+  /**
+   * Takes the flow as it is on the canvas now as confirmed. Only for what the user does at the computer
+   * (starting the flow in the window); never for a paired device, an agent or a schedule.
+   */
+  async confirm(canvas: string, groupId: string): Promise<void> {
+    await this.confirmedLoaded;
+    const flow = await this.readRaw(canvas, groupId);
+    if (!flow || this.isConfirmed(flow)) return;
+    this.confirmed.set(flowKey(canvas, groupId), { canvas, groupId, def: flowDef(flow) });
+    await this.saveConfirmed();
+  }
+
+  /**
+   * A canvas was written through the server. A write on behalf of the user at this computer confirms the flows that
+   * are new in it and those that were confirmed just before; a flow that was changed outside the app stays unconfirmed,
+   * whoever saves the canvas afterwards. A write from a device or triggered by an agent confirms nothing.
+   */
+  private async onCanvasWrite(canvas: string, before: string | null, after: string, trusted: boolean): Promise<void> {
+    if (!trusted) return;
+    await this.confirmedLoaded;
+    const read = (text: string | null): Flow[] => {
+      try {
+        return text === null ? [] : flowsOfCanvas(canvas, parseCanvas(text));
+      } catch {
+        return [];
+      }
+    };
+    const prev = read(before);
+    const next = read(after);
+    let changed = false;
+    for (const f of next) {
+      const key = flowKey(canvas, f.groupId);
+      const was = prev.find((x) => x.groupId === f.groupId);
+      if (was && !this.isConfirmed(was)) continue;
+      const def = flowDef(f);
+      if (JSON.stringify(this.confirmed.get(key)?.def) === JSON.stringify(def)) continue;
+      this.confirmed.set(key, { canvas, groupId: f.groupId, def });
+      changed = true;
+    }
+    for (const [key, c] of [...this.confirmed]) {
+      if (c.canvas === canvas && !next.some((f) => f.groupId === c.groupId)) changed = this.confirmed.delete(key) || changed;
+    }
+    if (changed) await this.saveConfirmed();
+  }
+
+  /** For a start through an agent's token: only a confirmed flow, and only one whose chats may do no more than the agent's own. */
+  async agentMayStart(canvas: string, groupId: string, own: PermissionMode): Promise<void> {
+    await this.confirmedLoaded;
+    const flow = await this.readRaw(canvas, groupId);
+    if (!flow) return; // the route answers 404
+    if (!this.isConfirmed(flow)) throw new HttpError(409, UNCONFIRMED);
+    for (const m of flow.members.values()) {
+      if (m.kind !== 'chat' || !m.file) continue;
+      const chat = await this.ctx.chats.read(m.file).catch(() => null);
+      if (chat && PERMISSION_RANK[chat.permission] > PERMISSION_RANK[own])
+        throw new HttpError(403, `Im Flow arbeitet „${m.name}“ mit mehr Rechten als dein Chat. Ein Agent kann ihn nicht starten; das geht nur am Rechner.`);
     }
   }
 
@@ -364,6 +488,7 @@ export class FlowEngine {
   // ───────────── boot / recovery ─────────────
 
   private async boot(): Promise<void> {
+    await this.confirmedLoaded;
     // One broken flow must not keep the others from coming back.
     for (const name of await fs.readdir(this.dir).catch(() => [] as string[])) {
       if (!name.endsWith('.json')) continue;
@@ -586,13 +711,19 @@ export class FlowEngine {
     return parts.join('\n\n') || undefined;
   }
 
+  /** Confirmed flows `chatPath` takes part in. A flow somebody wrote into a canvas file passes nothing on and adds nothing to a prompt. */
   private async flowsWithChat(chatPath: string): Promise<Flow[]> {
+    await this.confirmedLoaded;
     const out: Flow[] = [];
     for (const c of await this.ctx.vault.listFiles((f) => f.endsWith('.canvas'))) {
       try {
         const canvas = parseCanvas((await this.ctx.vault.readFile(c)).content);
         if (!canvas.nodes.some((n) => n.type === 'file' && n.file === chatPath)) continue;
-        for (const f of flowsOfCanvas(c, canvas)) if ([...f.members.values()].some((m) => m.kind === 'chat' && m.file === chatPath)) out.push(f);
+        for (const f of flowsOfCanvas(c, canvas)) {
+          if (![...f.members.values()].some((m) => m.kind === 'chat' && m.file === chatPath)) continue;
+          if (this.isConfirmed(f)) out.push(f);
+          else this.noteUnconfirmed(f);
+        }
       } catch {
         // unreadable canvas: not a flow
       }
@@ -605,6 +736,17 @@ export class FlowEngine {
   }
 
   private onMoved(from: string, to: string): void {
+    // A rename through the app is no change of the flow: the confirmed definition follows the files.
+    let moved = false;
+    for (const [key, c] of [...this.confirmed]) {
+      const canvas = remapPath(c.canvas, from, to) ?? c.canvas;
+      const members = c.def.members.map(([id, file]) => [id, file === null ? null : (remapPath(file, from, to) ?? file)] as [string, string | null]);
+      if (canvas === c.canvas && JSON.stringify(members) === JSON.stringify(c.def.members)) continue;
+      this.confirmed.delete(key);
+      this.confirmed.set(flowKey(canvas, c.groupId), { canvas, groupId: c.groupId, def: { ...c.def, members } });
+      moved = true;
+    }
+    if (moved) void this.saveConfirmed().catch((err) => console.error('[flows] saving confirmed flows failed:', err));
     for (const [key, st] of [...this.states]) {
       for (const t of st.turns) t.path = remapPath(t.path, from, to) ?? t.path;
       for (const w of st.waiting) if (w.p.t === 'resend') w.p.path = remapPath(w.p.path, from, to) ?? w.p.path;
@@ -860,9 +1002,11 @@ export class FlowEngine {
         return;
       }
     }
-    const maxHops = flow.config.budget?.maxHops ?? DEFAULT_MAX_HOPS;
+    const set = flow.config.budget?.maxHops;
+    // 0 or nonsense in the canvas means "no limit of my own" — the hard ceiling still asks before it goes on.
+    const maxHops = typeof set === 'number' && Number.isFinite(set) && set > 0 ? Math.min(set, HARD_MAX_HOPS) : set === 0 ? HARD_MAX_HOPS : DEFAULT_MAX_HOPS;
     const hopLimit = run.hopLimit ?? maxHops;
-    if (maxHops > 0 && run.hops >= hopLimit) {
+    if (run.hops >= hopLimit) {
       const t = `${hopLimit} Weitergaben in diesem Lauf erreicht (${from} → ${target.name})`;
       this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge?.id, nodeId: target.id }, { ...payload, limit: 'hops' });
       this.log(st, run.id, 'limit', t, { from, to: target.name, cost: d.cost });
@@ -966,7 +1110,8 @@ export class FlowEngine {
 
   // ───────────── public API ─────────────
 
-  private async mustFlow(canvas: string, groupId: string): Promise<Flow> {
+  private async mustFlow(canvas: string, groupId: string, opts: { unconfirmed?: boolean } = {}): Promise<Flow> {
+    await this.confirmedLoaded;
     let content: string;
     try {
       content = (await this.ctx.vault.readFile(canvas)).content;
@@ -980,6 +1125,10 @@ export class FlowEngine {
       throw new HttpError(422, 'Canvas-Datei ist kein gültiges JSON');
     }
     if (!flow) throw new HttpError(404, 'Kein Flow mit dieser Kennung auf der Canvas');
+    if (!opts.unconfirmed && !this.isConfirmed(flow)) {
+      this.noteUnconfirmed(flow);
+      throw new HttpError(409, UNCONFIRMED);
+    }
     return flow;
   }
 
@@ -1004,6 +1153,7 @@ export class FlowEngine {
         const canvas = parseCanvas((await this.ctx.vault.readFile(c)).content);
         if (!canvas.nodes.some((n) => n.type === 'file' && n.file === file)) continue;
         for (const f of flowsOfCanvas(c, canvas)) {
+          if (!this.isConfirmed(f)) continue;
           for (const m of f.members.values()) {
             if (m.kind === 'card' && m.file === file && outgoing(f, m.id).length) out.push({ canvas: c, groupId: f.groupId, nodeId: m.id, flow: f.label });
           }
@@ -1107,7 +1257,7 @@ export class FlowEngine {
 
   pause(canvas: string, groupId: string, paused: boolean): Promise<void> {
     return this.exclusive(async () => {
-      await this.mustFlow(canvas, groupId);
+      await this.mustFlow(canvas, groupId, { unconfirmed: paused });
       const st = this.state(canvas, groupId);
       if (st.paused === paused) return;
       st.paused = paused;
@@ -1231,7 +1381,7 @@ export class FlowEngine {
         const tries = edges[0].tries ?? DEFAULT_TRIES;
         run.edgeLimit[edges[0].id] = (run.edgeLimit[edges[0].id] ?? tries) + tries;
       } else if (p.limit === 'hops') {
-        const max = flow.config.budget?.maxHops ?? DEFAULT_MAX_HOPS;
+        const max = flow.config.budget?.maxHops || DEFAULT_MAX_HOPS;
         run.hopLimit = (run.hopLimit ?? max) + max;
       } else if (p.limit === 'cost') {
         const max = flow.config.budget?.maxCostUsd ?? 0;
@@ -1283,6 +1433,11 @@ export class FlowEngine {
         for (const flow of flows) {
           const s = flow.config.schedule;
           if (!s || !['hour', 'day', 'week'].includes(s.every)) continue;
+          // A schedule counts only as part of a flow the user confirmed (not one written into the file by an agent or a device).
+          if (!this.isConfirmed(flow)) {
+            this.noteUnconfirmed(flow);
+            continue;
+          }
           const st = this.state(flow.canvas, flow.groupId);
           const key = scheduleKey(s);
           const last = st.schedule?.key === key && !s.paused ? st.schedule.lastCheck : undefined;
@@ -1306,4 +1461,25 @@ export class FlowEngine {
       }
     });
   }
+}
+
+/** The flow engine of a server. */
+export const engineOf = (ctx: ServerContext): FlowEngine | undefined => byCtx.get(ctx);
+
+/**
+ * Runs before `POST /api/flows/start`. Starting a flow in the window is the user's confirmation of the flow as the
+ * canvas shows it. A paired device and a schedule start only what is already confirmed; an agent's token on top of
+ * that only flows whose chats have no more rights than its own chat.
+ */
+export function flowStartGate(ctx: ServerContext): RequestHandler {
+  return async (req, _res, next) => {
+    const engine = byCtx.get(ctx);
+    const caller = callerOf(req);
+    const { canvas, groupId } = (req.body ?? {}) as { canvas?: unknown; groupId?: unknown };
+    if (!engine || typeof canvas !== 'string' || typeof groupId !== 'string') return next(); // the route answers 400
+    const rel = normalizeVaultPath(canvas);
+    if (caller?.kind === 'window') await engine.confirm(rel, groupId);
+    else if (caller?.kind === 'agent') await engine.agentMayStart(rel, groupId, caller.grant.permission());
+    next();
+  };
 }
