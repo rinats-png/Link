@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { ChatStep, ProviderInfo } from '@shared/types';
-import { commandDecision } from '../permissions';
+import { commandDecision, realPath, toolDecision, type ToolContext } from '../permissions';
 import { commandSummary } from '../labels';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
@@ -103,11 +103,15 @@ export class DemoProvider implements Provider {
         }
       }
 
+      // Reads and writes are judged like a real agent's: by where the real path leads, links included.
+      const writeRoots = [turn.cwd, ...(turn.addDirs ?? [])];
+      const gate: ToolContext = { cwd: turn.cwd, roots: [...writeRoots, ...(turn.readDirs ?? [])], writeRoots };
       const files = await fs.readdir(turn.cwd).catch(() => [] as string[]);
       const visible = files.filter((f) => !f.startsWith('.')).sort();
       const first = visible.find((f) => /\.(md|ts|js|json|txt)$/.test(f)) ?? visible[0];
       if (first) {
-        const content = await fs.readFile(path.join(turn.cwd, first), 'utf8').catch(() => '');
+        const file = path.join(turn.cwd, first);
+        const content = (await toolDecision(turn.permission, 'Read', { file_path: file }, gate)) === 'allow' ? await fs.readFile(realPath(file), 'utf8').catch(() => '') : '';
         await step('read', `liest ${first}`, first, content.split('\n').slice(0, 8).join('\n'));
       }
       await step('search', 'sucht nach `TODO`', 'TODO', `${visible.length} Dateien durchsucht, nichts gefunden`);
@@ -164,10 +168,12 @@ export class DemoProvider implements Provider {
 
       if (text.includes('datei')) {
         const target = path.join(turn.cwd, 'demo-notiz.md');
-        if (await allowed('edit', 'Write', 'Datei anlegen: demo-notiz.md', target)) {
+        const isLink = (await fs.lstat(target).catch(() => null))?.isSymbolicLink() ?? false;
+        const inRoots = !isLink && (await toolDecision('edits', 'Write', { file_path: target }, gate)) === 'allow';
+        if (inRoots && (await allowed('edit', 'Write', 'Datei anlegen: demo-notiz.md', target))) {
           const s: ChatStep = { id: nanoid(10), kind: 'create', label: 'legt demo-notiz.md an', detail: target, at: Date.now() };
           sink.step(s);
-          await fs.writeFile(target, `# Demo-Notiz\n\nAngelegt vom Demo-Agenten am ${new Date().toISOString()}.\n`);
+          await fs.writeFile(realPath(target), `# Demo-Notiz\n\nAngelegt vom Demo-Agenten am ${new Date().toISOString()}.\n`);
           await wait(150);
           sink.stepUpdate({ ...s, ok: true, output: '+3 Zeilen', endedAt: Date.now() });
           notes.push('Ich habe `demo-notiz.md` angelegt.');

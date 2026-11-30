@@ -16,6 +16,37 @@ export async function writeFileAtomic(file: string, data: string | Uint8Array): 
 }
 
 /**
+ * True when every folder from `root` down to `dir` is a real folder (no link) and `dir` really lies below the
+ * real `root`. Used before the server deletes, moves or writes inside a folder that people or agents can also reach.
+ */
+export async function isPlainDirIn(root: string, dir: string): Promise<boolean> {
+  const rel = path.relative(root, dir);
+  if (rel === '') return true;
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  try {
+    const realRoot = await fs.realpath(root);
+    const parts = rel.split(path.sep);
+    let cur = root;
+    for (const part of parts) {
+      cur = path.join(cur, part);
+      if (!(await fs.lstat(cur)).isDirectory()) return false;
+    }
+    return path.relative(path.join(realRoot, ...parts), await fs.realpath(cur)) === '';
+  } catch {
+    return false;
+  }
+}
+
+/** Like `isPlainDirIn`, but creates `dir` (one level) when nothing exists there yet. Never replaces or follows an existing entry. */
+export async function ensurePlainDir(root: string, dir: string): Promise<boolean> {
+  if (await isPlainDirIn(root, dir)) return true;
+  if (await fs.lstat(dir).then(() => true, () => false)) return false;
+  if (!(await isPlainDirIn(root, path.dirname(dir)))) return false;
+  await fs.mkdir(dir).catch(() => {});
+  return isPlainDirIn(root, dir);
+}
+
+/**
  * Windows refuses to replace a file another process holds open for a moment (virus scanner, indexer, an editor,
  * the watcher) with EPERM/EBUSY/EACCES. A few short retries ride that out; anything else fails at once.
  */

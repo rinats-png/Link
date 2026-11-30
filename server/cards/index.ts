@@ -8,7 +8,7 @@ import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { corruptText } from '../health';
 import { callerOf } from '../security';
-import { readJson, withLock, writeJson } from '../vault/fsutil';
+import { ensurePlainDir, isPlainDirIn, readJson, withLock, writeJson } from '../vault/fsutil';
 import { kindOfPath, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
 
@@ -77,6 +77,15 @@ export function cardDataFile(appDir: string, cardPath: string): string {
   return path.join(appDir, 'card-data', createHash('sha1').update(cardPath).digest('hex') + '.json');
 }
 
+/** Card data is used only while `card-data` is a real folder inside the vault; otherwise the user is told. */
+async function cardDirUsable(ctx: ServerContext, create = false): Promise<boolean> {
+  const dir = path.join(ctx.config.vaultDir, 'card-data');
+  const ok = create ? await ensurePlainDir(ctx.config.root, dir) : await isPlainDirIn(ctx.config.root, dir);
+  if (!ok && (await fs.lstat(dir).then(() => true, () => false)))
+    ctx.health.add('error', `Der Ordner für Kartendaten (${dir}) ist eine Verknüpfung oder liegt nicht in der Vault und wird nicht benutzt. Bitte die Verknüpfung entfernen.`, 'card-data-unusable');
+  return ok;
+}
+
 interface CardDataRecord {
   path: string;
   data: unknown;
@@ -97,6 +106,7 @@ async function readCardData(ctx: ServerContext, file: string, cardPath?: string)
 export function updateCardData(ctx: ServerContext, cardPath: string, mutate: (data: unknown) => unknown): Promise<unknown> {
   const file = cardDataFile(ctx.config.vaultDir, cardPath);
   return withLock(file, async () => {
+    if (!(await cardDirUsable(ctx, true))) throw new HttpError(409, 'Die Kartendaten sind nicht verfügbar (Verknüpfung statt Ordner).');
     const rec = await readCardData(ctx, file, cardPath);
     const data = mutate(rec?.data ?? null);
     await writeJson(file, { path: cardPath, data } satisfies CardDataRecord);
@@ -113,7 +123,7 @@ export function registerCards(app: Express, ctx: ServerContext): void {
   r.get('/cards/data', async (req, res) => {
     const p = normalizeVaultPath(requireString(req.query.path, 'path'));
     const file = cardDataFile(config.vaultDir, p);
-    const rec = await withLock(file, () => readCardData(ctx, file, p));
+    const rec = (await cardDirUsable(ctx)) ? await withLock(file, () => readCardData(ctx, file, p)) : null;
     res.json({ data: rec?.data ?? null });
   });
 
@@ -165,6 +175,7 @@ export function registerCards(app: Express, ctx: ServerContext): void {
   // Card data follows its card when it (or a parent folder) is renamed/moved.
   bus.on('vault.moved', async ({ from, to }) => {
     const dir = path.join(config.vaultDir, 'card-data');
+    if (!(await cardDirUsable(ctx))) return;
     const names = await fs.readdir(dir).catch(() => [] as string[]);
     for (const n of names) {
       if (!n.endsWith('.json')) continue;

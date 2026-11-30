@@ -101,17 +101,19 @@ describe('K1: app data lies outside the vault', () => {
     const s = await startServer(root);
     try {
       const settings = (await s.call<any>('GET', '/api/settings')).body;
-      expect(settings).toMatchObject({ theme: 'light', defaultProvider: 'demo', defaultPermission: 'edits' });
+      expect(settings).toMatchObject({ theme: 'light', defaultPermission: 'edits' });
+      expect(settings.defaultProvider).not.toBe('demo');
       expect(settings.editor).toBeUndefined();
       expect((await s.call<any>('GET', '/api/remote')).body).toMatchObject({ enabled: false, devices: [] });
       // the planted device opens nothing
       expect((await raw(s, 'GET', '/api/vault/tree', device)).status).toBe(403);
       expect((await s.call<any[]>('GET', '/api/schedules')).body).toEqual([]);
-      expect((await s.call<any[]>('GET', '/api/projects')).body).toEqual([{ folder: 'Projekt', workdir: work }]);
+      expect((await s.call<any[]>('GET', '/api/projects')).body).toEqual([]);
       const notice = (await s.call<any>('GET', '/api/health')).body.notices.find((n: any) => n.id === 'appdata-migrated');
       expect(notice.text).toMatch(/gekoppelte Geräte/);
       expect(notice.text).toMatch(/Zeitpläne/);
       expect(notice.text).toMatch(/Editor-Befehl/);
+      expect(notice.text).toContain(`Projekt → ${work}`);
       // renamed first, then taken over from the new name
       await expect(fs.stat(old)).rejects.toThrow();
       const left = await fs.readdir(now_);

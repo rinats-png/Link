@@ -17,7 +17,7 @@ import type { Bus } from '../bus';
 import { HttpError } from '../errors';
 import type { Health } from '../health';
 import { DEFAULT_NAME, EXT_BY_KIND, defaultContent } from './defaults';
-import { exists, readJson, renameRetrying, withLock, writeFileAtomic, writeJson } from './fsutil';
+import { ensurePlainDir, exists, isPlainDirIn, readJson, renameRetrying, withLock, writeFileAtomic, writeJson } from './fsutil';
 import { remapPath, rewriteCanvasRefs, rewriteFocusRefs } from './refs';
 import {
   dirnameOf,
@@ -288,14 +288,22 @@ export class Vault {
 
   // ───────────── trash ─────────────
 
+  /** The trash is used only while `.aether` and `trash` are real folders inside the vault; otherwise the user is told. */
+  private async trashUsable(create = false): Promise<boolean> {
+    const ok = create ? await ensurePlainDir(this.root, this.trashDir) : await isPlainDirIn(this.root, this.trashDir);
+    if (!ok && (await exists(this.trashDir)))
+      this.opts.health?.add('error', `Der Papierkorb (${this.trashDir}) ist eine Verknüpfung oder liegt nicht in der Vault und wird nicht benutzt. Bitte die Verknüpfung entfernen.`, 'trash-unusable');
+    return ok;
+  }
+
   async remove(vaultPath: string): Promise<{ trashId: string }> {
     const rel = normalizeVaultPath(vaultPath);
     if (!rel) throw new HttpError(400, 'Die Vault-Wurzel kann nicht gelöscht werden');
     const abs = await this.abs(rel);
     const st = await fs.lstat(abs);
+    if (!(await this.trashUsable(true))) throw new HttpError(409, 'Der Papierkorb ist nicht verfügbar (Verknüpfung statt Ordner).');
     const trashId = `${Date.now()}-${nanoid(8)}`;
     const item: TrashItem = { trashId, path: rel, kind: st.isDirectory() ? 'folder' : kindOfPath(rel), deletedAt: Date.now() };
-    await fs.mkdir(this.trashDir, { recursive: true });
     // Metadata first: an item without it would be cleaned up as an orphan.
     const metaFile = path.join(this.trashDir, `${trashId}.json`);
     await writeJson(metaFile, item);
@@ -311,6 +319,7 @@ export class Vault {
   }
 
   async listTrash(): Promise<TrashItem[]> {
+    if (!(await this.trashUsable())) return [];
     const names = await fs.readdir(this.trashDir).catch(() => [] as string[]);
     const items: TrashItem[] = [];
     for (const n of names) {
@@ -323,6 +332,7 @@ export class Vault {
 
   async restore(trashId: string): Promise<{ path: string }> {
     if (!/^[\w-]+$/.test(trashId ?? '')) throw new HttpError(400, 'Ungültige trashId');
+    if (!(await this.trashUsable())) throw new HttpError(409, 'Der Papierkorb ist nicht verfügbar (Verknüpfung statt Ordner).');
     const meta = await readJson<TrashItem | null>(path.join(this.trashDir, `${trashId}.json`), null);
     const stored = path.join(this.trashDir, trashId);
     if (!meta || !(await exists(stored))) throw new HttpError(404, 'Nicht im Papierkorb');
@@ -344,6 +354,7 @@ export class Vault {
 
   /** Permanently removes trash items older than `maxAgeMs`. Returns the number removed. */
   async cleanupTrash(maxAgeMs = TRASH_MAX_AGE_MS, now = Date.now()): Promise<number> {
+    if (!(await this.trashUsable())) return 0;
     const names = await fs.readdir(this.trashDir).catch(() => [] as string[]);
     let removed = 0;
     for (const n of names) {

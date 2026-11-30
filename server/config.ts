@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensurePlainDir } from './vault/fsutil';
 
 export interface Config {
   /** Absolute vault root. */
@@ -109,7 +110,8 @@ export async function prepareVault(config: Config, seedDir = path.join(APP_ROOT,
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
   }
-  await fs.mkdir(path.join(config.vaultDir, 'trash'), { recursive: true });
+  // Only real folders inside the vault; a link in their place is left alone (the vault reports it).
+  if (await ensurePlainDir(config.root, config.vaultDir)) await ensurePlainDir(config.root, path.join(config.vaultDir, 'trash'));
   await fs.mkdir(config.appDir, { recursive: true, mode: 0o700 });
   // For people looking into the app-data folder: which vault this is.
   await fs.writeFile(path.join(config.appDir, 'vault.json'), JSON.stringify({ root: config.root }, null, 2) + '\n').catch(() => {});
