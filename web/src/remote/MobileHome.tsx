@@ -8,9 +8,11 @@ import { useVault } from '../store/vault';
 import { displayName } from '../lib/paths';
 import { openMenu, type MenuItem } from '../ui/overlays';
 import { KindIcon } from '../app/KindIcon';
-import { useShellActivity, waitingLine } from '../app/inbox';
+import { finishedLine, folderOf, plainLine, sameNames, useShellActivity, waitingLine } from '../app/inbox';
+import { openWaitingFlow, useWaitingFlows, waitingFlowLine } from '../canvas/flow/state';
 import { createEntry } from '../app/entryOps';
 import { formatAge, openPalette, openSettings, useNow } from '../app/shell';
+import { PRODUCT_NAME } from '../lib/product';
 
 const RECENT_MAX = 6;
 
@@ -39,16 +41,18 @@ function folderChoices(root: VaultEntry | null): { path: string; label: string }
 /** Start screen on the phone: who needs you, who is working, what ran last, then the vault's folders with their chats. */
 export function MobileHome() {
   const tree = useVault((s) => s.tree);
-  const vaultName = useVault((s) => s.info?.name) ?? 'Tessera';
-  const { waiting, working, finished } = useShellActivity();
+  const vaultName = useVault((s) => s.info?.name) ?? PRODUCT_NAME;
+  const { all, waiting, working, finished } = useShellActivity();
+  const flows = useWaitingFlows();
+  const twins = useMemo(() => sameNames(all), [all]);
   const now = useNow(30_000);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const statusOf = useChats((s) => s.activity);
   const status = useMemo(() => new Map(statusOf.map((a) => [a.path, a.status] as const)), [statusOf]);
 
   const folders = useMemo(() => (tree?.children ?? []).filter((c) => c.kind === 'folder'), [tree]);
-  const rootChats = useMemo(() => (tree?.children ?? []).filter((c) => c.kind === 'chat'), [tree]);
-  const noChats = tree !== null && folders.every((f) => chatsBelow(f).length === 0) && rootChats.length === 0;
+  const allRootChats = useMemo(() => (tree?.children ?? []).filter((c) => c.kind === 'chat'), [tree]);
+  const noChats = tree !== null && folders.every((f) => chatsBelow(f).length === 0) && allRootChats.length === 0;
 
   const openChat = (path: string) => useTabs.getState().open(path);
 
@@ -63,20 +67,26 @@ export function MobileHome() {
     openMenu(e.currentTarget.getBoundingClientRect(), items);
   };
 
-  const row = (item: ActivityItem, line: string | undefined, key: string) => (
-    <li key={key}>
-      <button className="m-row" onClick={() => openChat(item.path)}>
-        <span className="dot" data-status={item.status} />
-        <span className="m-row-main">
-          <span className="m-row-name">{item.name || displayName(item.path)}</span>
-          {line ? <span className="m-row-line">{line}</span> : null}
-        </span>
-        <span className="m-row-age">{formatAge(item.since, now)}</span>
-      </button>
-    </li>
-  );
+  // Same name twice in the lists: the folder goes first in the second line.
+  const row = (item: ActivityItem, line: string | undefined, key: string) => {
+    const folder = twins.has(item.path) ? folderOf(item.path) : '';
+    const sub = [folder, plainLine(line)].filter(Boolean).join(' · ');
+    return (
+      <li key={key}>
+        <button className="m-row" onClick={() => openChat(item.path)}>
+          <span className="dot" data-status={item.status} />
+          <span className="m-row-main">
+            <span className="m-row-name">{item.name || displayName(item.path)}</span>
+            {sub ? <span className="m-row-line">{sub}</span> : null}
+          </span>
+          <span className="m-row-age">{formatAge(item.since, now)}</span>
+        </button>
+      </li>
+    );
+  };
 
   const recent = finished.slice(0, RECENT_MAX);
+  const shownAbove = new Set(recent.map((r) => r.path));
 
   return (
     <div className="m-home">
@@ -92,12 +102,26 @@ export function MobileHome() {
 
       <div className="m-scroll">
         <HealthLine className="m-health" />
-        {waiting.length > 0 && (
+        {waiting.length + flows.length > 0 && (
           <section className="m-section is-needs" aria-label="Braucht dich">
             <h2 className="section-title">
-              Braucht dich <span className="badge">{waiting.length}</span>
+              Braucht dich <span className="badge">{waiting.length + flows.length}</span>
             </h2>
-            <ul>{waiting.map((w) => row(w, waitingLine(w), `w:${w.path}`))}</ul>
+            <ul>
+              {waiting.map((w) => row(w, waitingLine(w), `w:${w.path}`))}
+              {flows.map((f) => (
+                <li key={`f:${f.canvas}#${f.groupId}`}>
+                  <button className="m-row" onClick={() => openWaitingFlow(f.canvas, f.groupId)}>
+                    <span className="dot" data-status="waiting" />
+                    <span className="m-row-main">
+                      <span className="m-row-name">{f.name}</span>
+                      <span className="m-row-line">{waitingFlowLine(f)}</span>
+                    </span>
+                    <span className="m-row-age">{formatAge(f.since, now)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
         {working.length > 0 && (
@@ -109,7 +133,7 @@ export function MobileHome() {
         {recent.length > 0 && (
           <section className="m-section" aria-label="Zuletzt">
             <h2 className="section-title">Zuletzt</h2>
-            <ul>{recent.map((w) => row(w, w.line, `z:${w.path}`))}</ul>
+            <ul>{recent.map((w) => row(w, twins.has(w.path) ? finishedLine({ ...w, line: undefined }) : finishedLine(w), `z:${w.path}`))}</ul>
           </section>
         )}
 
@@ -164,7 +188,8 @@ export function MobileHome() {
                 </li>
               );
             })}
-            {rootChats.map((c) => (
+            {/* A chat already listed under "Zuletzt" is not repeated here. */}
+            {allRootChats.filter((c) => !shownAbove.has(c.path)).map((c) => (
               <li key={c.path}>
                 <button className="m-row m-chat is-root" onClick={() => openChat(c.path)}>
                   <span className="dot" data-status={status.get(c.path) ?? 'idle'} />

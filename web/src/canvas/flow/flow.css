@@ -35,26 +35,34 @@
   background: var(--accent-soft);
 }
 .flow-actions {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-.canvas-group-bar:hover .flow-actions,
-.canvas-group-bar:focus-within .flow-actions,
-.canvas-group.is-selected .flow-actions,
-.flow-bar.is-open .flow-actions {
-  display: inline-flex;
 }
 .flow-actions .icon-btn[aria-pressed='true'] {
   color: var(--accent-2);
 }
-.icon-btn.flow-start {
+/* The one thing a flow at rest is for: a word, not just a triangle. */
+.flow-start {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  height: 22px;
+  padding: 0 var(--s2) 0 6px;
+  border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: transform var(--t-press) var(--ease-out);
 }
-.icon-btn.flow-start:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
+.flow-start:active {
+  transform: scale(0.97);
+}
+.fw-actions small {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 
 /* ── floating: start field, waiting popover ── */

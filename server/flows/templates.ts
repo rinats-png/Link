@@ -7,6 +7,7 @@ import type {
   CanvasNode,
   EdgeMode,
   EffortLevel,
+  FlowConfig,
   FlowTemplate,
   ModelRouting,
   PermissionMode,
@@ -21,14 +22,14 @@ import { createWorktree, WorktreeRegistry } from '../changes/worktree';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
 import { dirnameOf, normalizeVaultPath } from '../vault/paths';
-import { parseCanvas, type FlowConfigX } from './model';
+import { parseCanvas } from './model';
 
 const nodeId = customAlphabet('0123456789abcdef', 16);
 const GAP = 60;
 const PAD = 60;
 
 const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
-export const EFFORT_ORDER: EffortLevel[] = ['low', 'medium', 'high', 'max'];
+export const EFFORT_ORDER: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 export interface ChatSpec {
   key: string;
@@ -74,6 +75,9 @@ interface TemplateSpec {
   notes: NoteSpec[];
   edges: EdgeSpec[];
 }
+
+/** "Another KI" (reviewer, second builder, advisor): the first of these that is ready; Claude last, then on another model. */
+const OTHER: ProviderId[] = ['codex', 'gemini', 'grok', 'claude'];
 
 /** The two rules every reviewer gets: it changes nothing, and it judges the changes, not the builder's account of them. */
 const JUDGE =
@@ -152,7 +156,7 @@ export const TEMPLATES: TemplateSpec[] = [
         tier: 'heavy',
         effort: 'high',
         permission: 'readonly',
-        prefer: ['codex', 'claude'],
+        prefer: OTHER,
         apart: ['bau'],
         job: `Prüfe die Änderungen des Erbauers gegen die Aufgabe. Nenne jeden Mangel mit Datei, Stelle und Grund. ${VERDICT}`,
         role: `Du bist der Prüfer, eine andere KI als der Erbauer. ${JUDGE} Lob ist überflüssig. ${VERDICT}`,
@@ -180,7 +184,7 @@ export const TEMPLATES: TemplateSpec[] = [
         tier: 'planner',
         effort: 'high',
         permission: 'readonly',
-        prefer: ['codex', 'claude'],
+        prefer: OTHER,
         job:
           'Erste Antwort: ein knapper, nummerierter Plan (Schritte, betroffene Dateien) und prüfbare Abnahmekriterien; letzte Zeile FAIL, denn noch ist nichts abgenommen. ' +
           'Danach prüfst du jede Umsetzung gegen deine Kriterien: PASS, wenn alle erfüllt sind, sonst FAIL mit den offenen Punkten.',
@@ -230,7 +234,7 @@ export const TEMPLATES: TemplateSpec[] = [
         col: 0,
         tier: 'medium',
         permission: 'edits',
-        prefer: ['codex', 'claude'],
+        prefer: OTHER,
         apart: ['a'],
         worktree: true,
         job: 'Löse die Aufgabe vollständig auf deine Weise. Sag am Ende kurz, wie du vorgegangen bist und was offen ist.',
@@ -304,12 +308,13 @@ export const TEMPLATES: TemplateSpec[] = [
     name: 'Rat',
     purpose: 'Für Fragen und Entscheidungen, bei denen mehrere unabhängige Meinungen helfen.',
     steps:
-      'Drei Berater – auf allen bereiten KIs, sonst auf verschiedenen Modellen – beantworten die Frage unabhängig; der Zusammenfasser wartet auf alle und nennt Einigkeit, Widerspruch und eine Empfehlung.',
+      'Drei Berater – auf bis zu drei verschiedenen bereiten KIs, sonst auf verschiedenen Modellen – beantworten die Frage unabhängig; der Zusammenfasser wartet auf alle und nennt Einigkeit, Widerspruch und eine Empfehlung.',
     brief: 'Beantwortet die gestellte Frage. Ziel ist eine belastbare Empfehlung aus mehreren Blickwinkeln.',
     chats: [
       advisor(1, 'heavy', ['claude']),
-      advisor(2, 'medium', ['codex', 'claude'], ['b1']),
-      advisor(3, 'light', ['claude'], ['b1', 'b2']),
+      advisor(2, 'medium', OTHER, ['b1']),
+      // A third KI when one is ready; otherwise Claude once more, on its light model.
+      advisor(3, 'light', ['claude', 'gemini', 'grok'], ['b1', 'b2']),
       summarizer(
         'zus',
         'Zusammenfasser',
@@ -370,7 +375,7 @@ export const TEMPLATES: TemplateSpec[] = [
     steps: 'Drei Prüfer lesen dieselben Änderungen parallel – Sicherheit, Tests, Lesbarkeit –; die Zusammenfassung wartet auf alle und liefert eine nach Schwere geordnete Liste.',
     brief: 'Eine Durchsicht der genannten Änderungen (ohne Angabe: die nicht übernommenen Änderungen im Arbeitsordner, `git diff`).',
     chats: [
-      expert('sich', 'Sicherheit', 'Sicherheit (Eingaben, Rechte, Geheimnisse, Pfade, Befehle)', 'heavy', ['codex', 'claude']),
+      expert('sich', 'Sicherheit', 'Sicherheit (Eingaben, Rechte, Geheimnisse, Pfade, Befehle)', 'heavy', OTHER),
       expert('tests', 'Tests', 'Tests (fehlende Fälle, Randfälle, ob die Tests das Verhalten wirklich prüfen)', 'medium', ['claude', 'codex']),
       expert('lesb', 'Lesbarkeit', 'Lesbarkeit (Namen, Aufbau, unnötige Komplexität, Kommentare)', 'medium', ['claude', 'codex']),
       summarizer(
@@ -550,7 +555,7 @@ export interface Cast {
 }
 
 /** Real KIs in this order when a role names none of the ready ones. */
-const RANK = ['claude', 'codex'];
+const RANK = ['claude', 'codex', 'gemini', 'grok'];
 
 /** The level a KI knows that is nearest to `effort` (ties go down); undefined when it knows none. */
 export function mapEffort(effort: EffortLevel | undefined, known: EffortLevel[] | undefined): EffortLevel | undefined {
@@ -599,10 +604,11 @@ export function castRoles(chats: ChatSpec[], infos: ProviderInfo[], defaultProvi
     let note: string | undefined;
     const first = chain[0];
     if (provider !== first) {
-      const why = ready(first)
-        ? 'damit zwei verschiedene KIs arbeiten'
-        : (info.get(first)?.hint ?? (info.has(first) ? `${nameOf(first)} ist nicht bereit` : `${first} ist nicht eingerichtet`));
-      note = `${nameOf(provider)} statt ${nameOf(first)} – ${why}`;
+      const why = (id: string) => info.get(id)?.hint ?? (info.has(id) ? `${nameOf(id)} ist nicht bereit` : `${id} ist nicht eingerichtet`);
+      // Every KI of the chain that was passed over because it is not ready gets its reason.
+      const upTo = chain.includes(provider) ? chain.indexOf(provider) : chain.length;
+      const passed = chain.slice(1, upTo).filter((p) => info.has(p) && !ready(p));
+      note = `${nameOf(provider)} statt ${nameOf(first)} – ${ready(first) ? 'damit zwei verschiedene KIs arbeiten' : [first, ...passed].map(why).join(' · ')}`;
     } else if (used.size && model !== pool[0]) {
       note = `${nameOf(provider)} mit Modell ${model} – keine zweite KI bereit`;
     }
@@ -746,7 +752,7 @@ export async function createFromTemplate(
     const node: CanvasFileNode = { id, type: 'file', file: entry.path, x: frame.x + it.dx, y: frame.y + it.dy, width: it.w, height: it.h };
     nodes.push(node);
   }
-  const flow: FlowConfigX = { brief: tpl.brief, jobs, freshRuns: true, ...(tpl.oneTaskPerLine ? { oneTaskPerLine: true } : {}) };
+  const flow: FlowConfig = { brief: tpl.brief, jobs, freshRuns: true, ...(tpl.oneTaskPerLine ? { oneTaskPerLine: true } : {}) };
   if (tpl.start) flow.start = tpl.start.map((k) => ids.get(k)!);
   const group: CanvasGroupNode = { id: groupId, type: 'group', label: tpl.name, ...frame, flow };
   const colOf = new Map(items.map((i) => [i.key, i.col]));

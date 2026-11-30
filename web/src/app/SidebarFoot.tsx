@@ -6,7 +6,10 @@ import { useActivePath, useTabs, activeTab } from '../store/tabs';
 import { resolvedTheme, toggleTheme, useSettings } from '../store/settings';
 import { formatShortcut } from '../lib/commands';
 import { displayName } from '../lib/paths';
-import { useShellActivity, waitingLine } from './inbox';
+import { useShallow } from 'zustand/react/shallow';
+import { useChats } from '../store/chats';
+import { openWaitingFlow, useWaitingFlows, waitingFlowLine } from '../canvas/flow/state';
+import { finishedLine, folderOf, plainLine, sameNames, useShellActivity, waitingLine } from './inbox';
 import { formatAge, openPalette, openSettings, useNow, useShell } from './shell';
 import { PATH_TYPE } from './SidebarTree';
 import { HealthLine } from './HealthLine';
@@ -26,7 +29,9 @@ function dragStart(e: DragEvent, path: string) {
 
 /** "Braucht dich" (only while something waits), "Weiter", and the bottom buttons. */
 export function SidebarFoot() {
-  const { waiting, working, finished } = useShellActivity();
+  const { all, waiting, working, finished } = useShellActivity();
+  const flows = useWaitingFlows();
+  const needs = waiting.length + flows.length;
   const now = useNow();
   const needsOpen = useShell((s) => s.needsOpen);
   const continueOpen = useShell((s) => s.continueOpen);
@@ -52,8 +57,8 @@ export function SidebarFoot() {
   };
 
   const summary =
-    waiting.length > 0
-      ? { text: `${waiting.length} ${plural(waiting.length, 'braucht', 'brauchen')} dich`, status: 'waiting' }
+    needs > 0
+      ? { text: `${needs} ${plural(needs, 'braucht', 'brauchen')} dich`, status: 'waiting' }
       : working.length > 0
         ? { text: `${working.length} ${plural(working.length, 'arbeitet', 'arbeiten')}`, status: 'working' }
         : unseen.length > 0
@@ -65,16 +70,27 @@ export function SidebarFoot() {
   const hidden = Math.min(finished.length, MORE_MAX - working.length) - finishedShown.length;
   const empty = working.length === 0 && finished.length === 0;
 
+  // Second line of every row: the folder where names repeat, else what happened last.
+  const twins = sameNames(all);
+  const changed = useChats(
+    useShallow((s) => {
+      const out: Record<string, number> = {};
+      for (const it of finishedShown) out[it.path] = s.byPath[it.path]?.chat?.messages.at(-1)?.changes?.files.length ?? 0;
+      return out;
+    }),
+  );
+  const where = (it: ActivityItem, line: string) => (twins.has(it.path) && folderOf(it.path) ? `${folderOf(it.path)} · ${line}` : line);
+
   return (
     <div className="sidebar-foot">
       <HealthLine />
       <FirstSteps />
-      {waiting.length > 0 && (
+      {needs > 0 && (
         <section className="foot-section needs" aria-label="Braucht dich">
           <button className="foot-head" aria-expanded={needsOpen} onClick={() => useShell.setState({ needsOpen: !needsOpen })}>
             <ChevronRight size={13} className={`foot-chevron${needsOpen ? ' open' : ''}`} aria-hidden />
             <span className="foot-title">Braucht dich</span>
-            <span className="badge">{waiting.length}</span>
+            <span className="badge">{needs}</span>
           </button>
           {needsOpen && (
             <ul className="foot-list">
@@ -84,7 +100,17 @@ export function SidebarFoot() {
                     <span className="dot" data-status="waiting" />
                     <span className="foot-name">{nameOf(it)}</span>
                     <span className="foot-age">{formatAge(it.since, now)}</span>
-                    <span className="foot-line">{waitingLine(it)}</span>
+                    <span className="foot-line">{where(it, plainLine(waitingLine(it)))}</span>
+                  </button>
+                </li>
+              ))}
+              {flows.map((f) => (
+                <li key={`${f.canvas}#${f.groupId}`}>
+                  <button className="foot-item" onClick={() => openWaitingFlow(f.canvas, f.groupId)} title={`Flow „${f.name}“: ${waitingFlowLine(f)}`}>
+                    <span className="dot" data-status="waiting" />
+                    <span className="foot-name">{f.name}</span>
+                    <span className="foot-age">{formatAge(f.since, now)}</span>
+                    <span className="foot-line">{waitingFlowLine(f)}</span>
                   </button>
                 </li>
               ))}
@@ -106,7 +132,7 @@ export function SidebarFoot() {
                 <button className="foot-item" draggable onDragStart={(e) => dragStart(e, it.path)} onClick={() => open(it)} title={it.line ?? nameOf(it)}>
                   <span className="dot" data-status="working" />
                   <span className="foot-name">{nameOf(it)}</span>
-                  <span className="foot-line">{it.line || 'Arbeitet …'}</span>
+                  <span className="foot-line">{where(it, plainLine(it.line) || 'arbeitet')}</span>
                 </button>
               </li>
             ))}
@@ -116,6 +142,7 @@ export function SidebarFoot() {
                   {it.status === 'error' ? <span className="dot" data-status="error" /> : isUnseen(it) ? <span className="dot" data-status="done" /> : <span className="dot-gap" />}
                   <span className="foot-name">{nameOf(it)}</span>
                   <span className="foot-age">{formatAge(it.since, now)}</span>
+                  <span className="foot-line">{where(it, twins.has(it.path) && folderOf(it.path) ? finishedLine({ ...it, line: undefined }) : finishedLine(it, changed[it.path]))}</span>
                 </button>
               </li>
             ))}

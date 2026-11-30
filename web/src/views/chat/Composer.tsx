@@ -6,7 +6,7 @@ import { displayName } from '../../lib/paths';
 import { KindIcon } from '../../app/KindIcon';
 import { openMenu, toast, type MenuItem } from '../../ui/overlays';
 import { useChats } from '../../store/chats';
-import { useSettings } from '../../store/settings';
+import { useIsMobile } from '../../remote/useMobile';
 import { useTabs } from '../../store/tabs';
 import { useVault } from '../../store/vault';
 import { markStep } from '../../store/firstSteps';
@@ -65,6 +65,16 @@ function modelLabel(chat: ChatFile, prov?: ProviderInfo): string {
   return `${prov?.name ?? chat.provider} · ${model}`;
 }
 
+/** What a model is good for, next to its name. Models not listed here show their name alone. */
+const MODEL_HINT: Record<string, string | undefined> = {
+  auto: 'wählt je Nachricht',
+  'demo-schnell': 'schnell, günstig',
+  'demo-gruendlich': 'gründlich, langsamer',
+  haiku: 'schnell, günstig',
+  sonnet: 'ausgewogen',
+  opus: 'gründlich, langsamer',
+};
+
 function setMeta(path: string, patch: Parameters<ReturnType<typeof useChats.getState>['setMeta']>[1]) {
   void useChats
     .getState()
@@ -89,16 +99,20 @@ function menuAt(el: HTMLElement, items: MenuItem[]) {
 
 function modelMenu(path: string, chat: ChatFile, providers: ProviderInfo[]): MenuItem[] {
   const prov = providers.find((p) => p.id === chat.provider);
+  const def = prov?.defaultModel;
   const items: MenuItem[] = [
     { kind: 'label', label: 'Modell' },
-    { label: 'Automatisch (Routing)', checked: chat.model === 'auto', onSelect: () => setMeta(path, { model: 'auto' }) },
+    { label: 'Automatisch', hint: MODEL_HINT.auto, checked: chat.model === 'auto', onSelect: () => setMeta(path, { model: 'auto' }) },
     {
-      label: 'Standard',
-      checked: !chat.model,
-      hint: prov?.models.find((m) => m.id === prov.defaultModel)?.label ?? prov?.defaultModel,
+      // The KI's own default; a model row that means the same model is left out below.
+      label: def ? `Vorgabe der KI (${prov?.models.find((m) => m.id === def)?.label ?? def})` : 'Vorgabe der KI',
+      hint: def ? MODEL_HINT[def] : undefined,
+      checked: !chat.model || chat.model === 'default' || chat.model === def,
       onSelect: () => setMeta(path, { model: '' }),
     },
-    ...realModels(prov).map((m): MenuItem => ({ label: m.label, checked: chat.model === m.id, onSelect: () => setMeta(path, { model: m.id }) })),
+    ...realModels(prov)
+      .filter((m) => m.id !== def)
+      .map((m): MenuItem => ({ label: m.label, hint: MODEL_HINT[m.id], checked: chat.model === m.id, onSelect: () => setMeta(path, { model: m.id }) })),
     'sep',
   ];
   if (chat.provider !== 'demo')
@@ -107,7 +121,8 @@ function modelMenu(path: string, chat: ChatFile, providers: ProviderInfo[]): Men
       hint: chat.effort ? EFFORT_LABEL[chat.effort] : 'Automatisch',
       submenu: [
         { label: 'Automatisch', checked: !chat.effort, onSelect: () => setMeta(path, { effort: '' as never }) },
-        ...(Object.keys(EFFORT_LABEL) as (keyof typeof EFFORT_LABEL)[]).map(
+        // Only the levels this KI knows (the contract lists them per KI); without a list, the common four.
+        ...(prov?.efforts ?? (['low', 'medium', 'high', 'max'] as const)).map(
           (e): MenuItem => ({ label: EFFORT_LABEL[e], checked: chat.effort === e, onSelect: () => setMeta(path, { effort: e }) }),
         ),
       ],
@@ -202,7 +217,7 @@ export function Composer({
   const [dismissed, setDismissed] = useState<number | null>(null);
   const files = useAttachments((s) => s.byChat[path]) ?? NO_FILES;
   const providers = useChats((s) => s.providers);
-  const defaultPerm = useSettings((s) => s.settings.defaultPermission);
+  const phone = useIsMobile();
   const queue = chat.queue ?? [];
   const busy = status === 'working' || status === 'waiting';
   const prov = providers.find((p) => p.id === chat.provider);
@@ -446,7 +461,6 @@ export function Composer({
     input.click();
   };
 
-  const permOff = chat.permission !== defaultPerm || chat.permission === 'full';
   const hasContent = text.trim() !== '' || files.length > 0;
   const mode: 'send' | 'stop' | 'queue' = busy ? (hasContent ? 'queue' : 'stop') : 'send';
 
@@ -506,7 +520,7 @@ export function Composer({
           rows={1}
           value={text}
           aria-label="Nachricht"
-          placeholder={busy ? 'Nachricht einreihen …' : 'Nachricht schreiben … Enter sendet'}
+          placeholder={busy ? 'Nachricht einreihen …' : phone ? 'Nachricht schreiben …' : 'Nachricht schreiben … Enter sendet'}
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart);
@@ -528,16 +542,15 @@ export function Composer({
             <span className="chat-model-label">{modelLabel(chat, prov)}</span>
             <ChevronDown size={12} strokeWidth={1.75} />
           </button>
-          {permOff && (
-            <button
-              className={`perm-chip${chat.permission === 'full' ? ' warn' : ''}`}
-              onClick={(e) => menuAt(e.currentTarget, rightsItems(path, chat))}
-              aria-label={`Rechte: ${PERMISSION_LABEL[chat.permission]}`}
-            >
-              <Shield size={12} strokeWidth={1.75} />
-              <span>{PERMISSION_LABEL[chat.permission]}</span>
-            </button>
-          )}
+          <button
+            className={`perm-chip${chat.permission === 'full' ? ' warn' : ''}`}
+            onClick={(e) => menuAt(e.currentTarget, rightsItems(path, chat))}
+            aria-label={`Rechte: ${PERMISSION_LABEL[chat.permission]}`}
+            title={`Rechte: ${PERMISSION_LABEL[chat.permission]} – ${PERMISSION_HINT[chat.permission]}`}
+          >
+            <Shield size={12} strokeWidth={1.75} />
+            <span>{PERMISSION_LABEL[chat.permission]}</span>
+          </button>
           <button className="icon-btn sm attach" aria-label="Datei anhängen" title="Datei anhängen" onClick={pickFiles}>
             <Paperclip size={14} strokeWidth={1.75} />
           </button>
@@ -545,6 +558,7 @@ export function Composer({
           {mode === 'stop' ? (
             <button className="send stop" aria-label="Stopp" title="Stopp" onClick={() => void useChats.getState().stop(path).catch((e: Error) => toast(`Stoppen ging nicht: ${e.message}`))}>
               <Square size={13} strokeWidth={0} fill="currentColor" />
+              <span>Stopp</span>
             </button>
           ) : mode === 'queue' ? (
             <button className="send queue-btn" aria-label="Einreihen" title="Einreihen" disabled={sending || uploading} onClick={() => void submit()}>
@@ -566,7 +580,7 @@ const NO_FILES: Att[] = [];
 
 export const COMMANDS: { name: string; arg?: string; desc: string }[] = [
   { name: '/clear', desc: 'Neues Gespräch beginnen' },
-  { name: '/model', arg: ' <name>', desc: 'Modell wechseln (auto, default)' },
+  { name: '/model', arg: ' <name>', desc: 'Modell wechseln (auto, standard)' },
   { name: '/review', desc: 'Nicht committete Änderungen prüfen lassen' },
   { name: '/copy', desc: 'Letzte Antwort kopieren' },
   { name: '/stop', desc: 'Laufenden Zug stoppen' },

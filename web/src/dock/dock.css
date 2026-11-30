@@ -66,12 +66,26 @@
   flex: 0 0 auto;
 }
 .dock-tab {
-  width: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  height: 26px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .dock-tab:hover {
+    color: var(--text);
+  }
 }
 .dock-tab[aria-selected='true'] {
   background: var(--surface-3);
   color: var(--text);
 }
+
 .dock-spacer {
   flex: 1;
 }

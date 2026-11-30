@@ -42,6 +42,8 @@ export interface Requests {
   'open-project-file': { folder: string; path: string; line?: number };
   /** Open the settings dialog, optionally on a section. */
   'open-settings': { section?: string };
+  /** Pick the working folder of a vault folder (the link dialog). */
+  'link-folder': { folder: string };
 }
 
 const handlers: { [K in keyof Requests]?: (payload: Requests[K]) => void } = {};

@@ -5,7 +5,7 @@ import { HttpError, requireString } from '../errors';
 import { ChatRuntime } from './runtime';
 
 const PERMISSIONS: PermissionMode[] = ['readonly', 'ask', 'edits', 'full'];
-const EFFORTS = ['low', 'medium', 'high', 'max'] as const;
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const VIA_KINDS = ['flow', 'card', 'schedule', 'broadcast', 'review'];
 
 function parseVia(v: unknown): ChatMessage['via'] | undefined {

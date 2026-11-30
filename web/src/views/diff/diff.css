@@ -105,6 +105,9 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
+.dv-hints .btn {
+  margin-left: var(--s2);
+}
 .dv-hints p::before {
   content: '';
   display: inline-block;
@@ -200,15 +203,24 @@
   font-weight: 600;
   text-align: center;
 }
-.dv-letter[data-status='added'] {
+.dv-letter[data-status='added'],
+.dv-status[data-status='added'] {
   color: var(--dv-ok-ink);
 }
 .dv-letter[data-status='modified'],
-.dv-letter[data-status='renamed'] {
+.dv-letter[data-status='renamed'],
+.dv-status[data-status='modified'],
+.dv-status[data-status='renamed'] {
   color: var(--dv-warn-ink);
 }
-.dv-letter[data-status='deleted'] {
+.dv-letter[data-status='deleted'],
+.dv-status[data-status='deleted'] {
   color: var(--dv-danger-ink);
+}
+.dv-status,
+.dv-lines {
+  flex: none;
+  font-size: var(--fs-xs);
 }
 .dv-path {
   display: flex;

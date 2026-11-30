@@ -442,18 +442,34 @@
     background: var(--surface-3);
   }
 }
-.first-steps .foot-head {
-  padding-right: 0;
+.first-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
-@media (hover: hover) {
-  .first-steps .foot-head:hover {
-    background: none;
-    color: var(--text-2);
-  }
+.first-head .foot-head {
+  flex: 1;
+  min-width: 0;
 }
 .first-count {
   color: var(--text-3);
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+/* Progress as a 2 px line: "arbeitet / fließt" is --accent-2. */
+.first-bar {
+  flex: none;
+  width: 40px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  overflow: hidden;
+}
+.first-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent-2);
+  transition: width var(--t-med) var(--ease-out);
 }
 .first-step {
   grid-template-columns: 13px minmax(0, 1fr);
@@ -795,12 +811,40 @@
   align-content: safe center;
   overflow-y: auto;
 }
+/* The task field: the chat's own input, in its normal size. */
+.start-field {
+  width: min(640px, 100%);
+  margin-top: var(--s2);
+  text-align: left;
+}
+.start-field-meta {
+  height: 24px;
+  padding: 0 var(--s1);
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+@media (hover: hover) {
+  .start-field-meta:hover {
+    color: var(--text-2);
+  }
+}
+.start-or,
+.start-kis-title {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.start-or {
+  width: min(640px, 100%);
+  margin-top: var(--s2);
+  text-align: left;
+}
 .start-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s3);
   width: min(640px, 100%);
-  margin-top: var(--s2);
 }
 .start-tile {
   display: grid;
@@ -1002,6 +1046,9 @@
 }
 .palette-group {
   padding: var(--s3) var(--s2) var(--s1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
 }
 .palette-row {
   display: flex;
@@ -1172,7 +1219,8 @@
   margin-top: var(--s1);
   color: var(--text-2);
 }
-.settings-body .field > label {
+.settings-body .field > label,
+.pal-head > label {
   color: var(--text);
   font-weight: 500;
 }
@@ -1468,15 +1516,15 @@
   background: transparent;
   cursor: pointer;
 }
-.pal-foot {
+/* The reset sits next to the label: reachable without scrolling the dialog. */
+.pal-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2) var(--s3);
-  margin-top: var(--s2);
+  gap: var(--s3);
+  min-height: 24px;
 }
-.pal-foot .btn {
+.pal-head .btn {
   display: inline-flex;
   align-items: center;
   gap: var(--s1);

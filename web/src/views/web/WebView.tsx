@@ -9,6 +9,7 @@ import { useFileJson } from '../../store/vault';
 import { promptDialog, toast } from '../../ui/overlays';
 import { embeddable, openExternal, safeHttpUrl as normalizeAddress } from '../../lib/urls';
 import './web.css';
+import { PRODUCT_NAME } from '../../lib/product';
 
 const LOAD_HINT_MS = 5000;
 const HINT_KEY = 'tessera.web.hint-dismissed';
@@ -176,7 +177,7 @@ export function WebView({ path, mode, active }: ViewProps) {
         ) : !canEmbed ? (
           <div className="view-empty">
             <strong>Diese Adresse lässt sich nicht einbetten</strong>
-            <span>Tessera selbst und Adressen ohne http(s) werden nicht angezeigt.</span>
+            <span>{PRODUCT_NAME} selbst und Adressen ohne http(s) werden nicht angezeigt.</span>
             <button className="btn sm" onClick={() => openExternal(url)}>
               Im Browser öffnen
             </button>

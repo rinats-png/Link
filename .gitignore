@@ -12,3 +12,7 @@ playwright-report/
 
 # Download-Cache für den Windows-Build (Electron, NSIS)
 .build-cache/
+
+# unlazy: Gate-Ledger und Laufzustand (lokal)
+.unlazy/
+.unlazy-hook-state.json

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArchiveRestore, CornerDownLeft, Search, Terminal } from 'lucide-react';
+import { AppWindow, ArchiveRestore, CornerDownLeft, PanelTop, Plus, Search, Settings, SquareTerminal, Terminal, type LucideIcon } from 'lucide-react';
 import type { EntryKind, SearchHit, TrashItem, VaultEntry } from '@shared/types';
 import { api, ApiError } from '../lib/api';
 import { listCommands, runCommand, type Command } from '../lib/commands';
@@ -45,6 +45,16 @@ function highlight(text: string, words: string[]): ReactNode {
   if (!words.length) return text;
   const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
   return text.split(re).map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : <Fragment key={i}>{part}</Fragment>));
+}
+
+/** One icon per command group, so the list is not a wall of the same sign. */
+const GROUP_ICON: Record<string, LucideIcon> = { Neu: Plus, Dock: SquareTerminal, Ansicht: AppWindow, Tabs: PanelTop, Allgemein: Settings };
+
+/** A search snippet: `code` spans as code, the query words marked. */
+function snippet(text: string, words: string[]): ReactNode {
+  const parts = text.split('`');
+  if (parts.length < 3 || parts.length % 2 === 0) return highlight(text, words);
+  return parts.map((part, i) => (i % 2 ? <code key={i} className="ic">{highlight(part, words)}</code> : <Fragment key={i}>{highlight(part, words)}</Fragment>));
 }
 
 const HIT_GROUP: Record<string, string> = { chat: 'Chats', note: 'Notizen', 'project-file': 'Projektdateien' };
@@ -93,6 +103,7 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
     const fileItem = (e: VaultEntry, group: string): Item => ({ id: `f:${e.path}`, group, kind: 'file', entry: e, hint: folderHint(e.path) });
 
     if (searching) {
+      out.push({ id: 'search', group: 'Suche', kind: 'search' });
       for (const hit of searching.hits) out.push({ id: `h:${hit.kind}:${hit.path}:${hit.messageId ?? ''}:${hit.line ?? ''}`, group: HIT_GROUP[hit.kind] ?? 'Weitere Treffer', kind: 'hit', hit });
       return out;
     }
@@ -152,7 +163,8 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
     return out;
   }, [mode, words, files, index, recent, trash, searching, phone]);
 
-  useEffect(() => setActive(0), [q, mode, searching?.hits.length]);
+  // With full-text hits the first hit is the active row (the "search everywhere" row stays above it).
+  useEffect(() => setActive(searching?.hits.length ? 1 : 0), [q, mode, searching?.hits.length]);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -171,6 +183,15 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
       setSearch({ q, loading: false, hits: [], error: missing ? 'Die Volltextsuche ist noch nicht verfügbar.' : `Suche fehlgeschlagen: ${(err as Error).message}` });
     }
   };
+
+  // Nothing but the "search everywhere" row: search right away, so an empty list is not mistaken for "nothing there".
+  const onlySearchRow = mode === 'all' && !searching && items.length === 1 && items[0]!.kind === 'search';
+  useEffect(() => {
+    if (!onlySearchRow) return;
+    const t = setTimeout(() => void runSearch(), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlySearchRow, q]);
 
   const choose = (item: Item) => {
     switch (item.kind) {
@@ -256,7 +277,7 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
 
         <div className="palette-list" id="palette-list" role="listbox" ref={listRef}>
           {items.map((item, i) => {
-            const head = item.group !== lastGroup ? ((lastGroup = item.group), <div key={`g:${item.group}:${i}`} className="palette-group section-title">{item.group}</div>) : null;
+            const head = item.group !== lastGroup ? ((lastGroup = item.group), <div key={`g:${item.group}:${i}`} className="palette-group">{item.group}</div>) : null;
             return (
               <Fragment key={item.id}>
                 {head}
@@ -314,12 +335,14 @@ function PaletteRow({
       title = highlight(item.entry.name, words);
       detail = item.hint;
       break;
-    case 'command':
-      icon = <Terminal size={14} aria-hidden />;
+    case 'command': {
+      const GroupIcon = GROUP_ICON[item.command.group ?? ''] ?? Terminal;
+      icon = <GroupIcon size={14} aria-hidden />;
       title = item.command.title;
       detail = item.command.group && item.group !== item.command.group ? item.command.group : null;
       right = item.command.shortcut ? <span className="kbd">{prettyShortcut(item.command.shortcut)}</span> : null;
       break;
+    }
     case 'restore':
       icon = <ArchiveRestore size={14} aria-hidden />;
       title = <>Wiederherstellen „{displayName(item.item.path)}“</>;
@@ -336,7 +359,7 @@ function PaletteRow({
       icon = <KindIcon kind={kind} size={14} />;
       title = hit.kind === 'project-file' ? basename(hit.path) : displayName(hit.path);
       detail = hit.kind === 'project-file' ? `${dirname(hit.path) || hit.folder || ''}${hit.line ? `:${hit.line}` : ''}` : dirname(hit.path);
-      sub = <span className="palette-snippet">{highlight(hit.snippet, words)}</span>;
+      sub = <span className="palette-snippet">{snippet(hit.snippet, words)}</span>;
       break;
     }
   }

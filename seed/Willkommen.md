@@ -1,6 +1,6 @@
-# Willkommen in Tessera
+# Willkommen in Aether
 
-Tessera ist ein ruhiger Arbeitsplatz für mehrere KI-Agenten. Alles, was hier entsteht, liegt als normale Datei in diesem Ordner, deiner **Vault**. Die Seitenleiste links zeigt genau diesen Ordner.
+Aether ist ein ruhiger Arbeitsplatz für mehrere KI-Agenten. Alles, was hier entsteht, liegt als normale Datei in diesem Ordner, deiner **Vault**. Die Seitenleiste links zeigt genau diesen Ordner.
 
 Was du hier findest:
 

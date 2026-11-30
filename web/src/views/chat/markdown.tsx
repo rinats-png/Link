@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useMemo, useSyncExternalStore, type MouseEvent } from 'react';
+import { memo, useDeferredValue, useMemo, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Marked, type Token, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/core';
@@ -123,6 +123,13 @@ function onClick(e: MouseEvent<HTMLDivElement>) {
     btn.textContent = 'Kopiert';
     setTimeout(() => (btn.textContent = 'Kopieren'), 1200);
   });
+}
+
+/** One line with its `code` spans set as code instead of showing the backticks (step labels, search snippets, card titles). */
+export function inlineCode(text: string): ReactNode {
+  const parts = text.split('`');
+  if (parts.length < 3 || parts.length % 2 === 0) return text;
+  return parts.map((part, i) => (i % 2 ? <code key={i} className="ic">{part}</code> : part));
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {

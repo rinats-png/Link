@@ -7,18 +7,21 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
+  Ellipsis,
   Frame,
   LayoutGrid,
   Link2,
-  Maximize,
   Megaphone,
+  Minus,
   Palette,
+  Plus,
   Search,
   Send,
   X,
 } from 'lucide-react';
 import type { CanvasNode } from '@shared/types';
 import { api } from '../lib/api';
+import { formatShortcut } from '../lib/commands';
 import { kindOfPath } from '../lib/paths';
 import { useChats } from '../store/chats';
 import { openMenu, toast, type MenuItem } from '../ui/overlays';
@@ -30,6 +33,7 @@ import { colorVar } from './NodeView';
 import { connectMenuItems } from './flow/connect';
 
 const I = { size: 15, strokeWidth: 1.75 } as const;
+const MI = { size: 14, strokeWidth: 1.75 } as const;
 
 export function colorItems(canvas: CanvasStore, ids: string[]): MenuItem[] {
   const current = ids.length === 1 ? canvas.state.index[ids[0]!]?.color : undefined;
@@ -97,6 +101,20 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
           else n.zoom = z;
         }
     });
+  // Everything that is not the point of a selection lives behind "⋯".
+  const more: MenuItem[] = [
+    { label: 'Rahmen', icon: <Frame {...MI} />, hint: formatShortcut('Mod+G'), onSelect: () => groupSelection(canvas) },
+    ...(nodes.filter((n) => n.type !== 'group').length >= 2 ? [{ label: 'Ordentliches Raster', icon: <LayoutGrid {...MI} />, onSelect: () => arrangeGrid(canvas) }] : []),
+    { label: 'Farbe', icon: <Palette {...MI} />, submenu: colorItems(canvas, ids) },
+    ...(groupsOnly
+      ? []
+      : [
+          { label: 'Text größer', icon: <AArrowUp {...MI} />, onSelect: () => step(0.1) },
+          { label: 'Text kleiner', icon: <AArrowDown {...MI} />, onSelect: () => step(-0.1) },
+        ]),
+    'sep',
+    { label: 'Vom Canvas nehmen', icon: <X {...MI} />, hint: 'Entf', onSelect: () => removeFromCanvas(canvas, ids) },
+  ];
   const send = async () => {
     const text = broadcast?.trim();
     if (!text) return;
@@ -154,31 +172,12 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
               <span>Fokus</span>
             </button>
           )}
-          <button className="icon-btn" aria-label="Rahmen (Strg+G)" title="Rahmen (Strg+G)" onClick={() => groupSelection(canvas)}>
-            <Frame {...I} />
-          </button>
-          {nodes.filter((n) => n.type !== 'group').length >= 2 && (
-            <button className="icon-btn" aria-label="Ordentliches Raster" title="Ordentliches Raster" onClick={() => arrangeGrid(canvas)}>
-              <LayoutGrid {...I} />
-            </button>
-          )}
-          <button className="icon-btn" aria-label="Farbe" title="Farbe" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), colorItems(canvas, ids))}>
-            <Palette {...I} />
-          </button>
-          {!groupsOnly && (
-            <>
-              <span className="toolbar-sep" />
-              <button className="icon-btn" aria-label="Text kleiner" title="Text kleiner" onClick={() => step(-0.1)}>
-                <AArrowDown {...I} />
-              </button>
-              <button className="icon-btn" aria-label="Text größer" title="Text größer" onClick={() => step(0.1)}>
-                <AArrowUp {...I} />
-              </button>
-            </>
-          )}
           {chats.length >= 2 && (
             <>
-              <span className="toolbar-sep" />
+              <button className="icon-btn tb-text" aria-label="An alle senden" title="Eine Nachricht an alle gewählten Chats" onClick={() => setBroadcast('')}>
+                <Megaphone {...I} />
+                <span>An alle senden</span>
+              </button>
               <button
                 className="icon-btn tb-text"
                 aria-label="Verbinden"
@@ -189,14 +188,10 @@ export const SelectionToolbar = memo(function SelectionToolbar() {
                 <Link2 {...I} />
                 <span>Verbinden</span>
               </button>
-              <button className="icon-btn" aria-label="An alle senden" title="An alle senden" onClick={() => setBroadcast('')}>
-                <Megaphone {...I} />
-              </button>
             </>
           )}
-          <span className="toolbar-sep" />
-          <button className="icon-btn" aria-label="Vom Canvas nehmen" title="Vom Canvas nehmen (Entf)" onClick={() => removeFromCanvas(canvas, ids)}>
-            <X {...I} />
+          <button className="icon-btn" aria-label="Mehr" aria-haspopup="menu" title="Mehr" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), more)}>
+            <Ellipsis {...I} />
           </button>
         </>
       )}
@@ -208,7 +203,7 @@ const MAP_W = 208;
 const MAP_H = 136;
 
 /** Minimap + zoom readout, bottom right. */
-export const MapHud = memo(function MapHud({ onFit, onZoom100, setView }: { onFit(): void; onZoom100(): void; setView(x: number, y: number): void }) {
+export const MapHud = memo(function MapHud({ onFit, onZoom100, onZoomStep, setView }: { onFit(): void; onZoom100(): void; onZoomStep(dir: 1 | -1): void; setView(x: number, y: number): void }) {
   const { canvas } = useBoard();
   const doc = useStore(canvas.store, (s) => s.doc);
   const view = useStore(canvas.store, (s) => s.view);
@@ -295,11 +290,17 @@ export const MapHud = memo(function MapHud({ onFit, onZoom100, setView }: { onFi
         <button className="icon-btn sm" aria-label={open ? 'Übersichtskarte einklappen' : 'Übersichtskarte zeigen'} title={open ? 'Karte einklappen' : 'Karte zeigen'} onClick={toggle}>
           {open ? <ChevronDown size={14} strokeWidth={1.75} /> : <ChevronUp size={14} strokeWidth={1.75} />}
         </button>
+        <button className="icon-btn sm" aria-label="Verkleinern" title="Verkleinern (Strg+−)" onClick={() => onZoomStep(-1)}>
+          <Minus size={14} strokeWidth={1.75} />
+        </button>
         <button className="canvas-zoom" aria-label="Zoom auf 100 %" title="Auf 100 % (Strg+0)" onClick={onZoom100}>
           {Math.round(view.zoom * 100)} %
         </button>
-        <button className="icon-btn sm" aria-label="Alles zeigen" title="Alles zeigen (Umschalt+1)" onClick={onFit}>
-          <Maximize size={14} strokeWidth={1.75} />
+        <button className="icon-btn sm" aria-label="Vergrößern" title="Vergrößern (Strg++)" onClick={() => onZoomStep(1)}>
+          <Plus size={14} strokeWidth={1.75} />
+        </button>
+        <button className="canvas-fit" aria-label="Alles zeigen" title="Alles zeigen (Umschalt+1)" onClick={onFit}>
+          Alles zeigen
         </button>
       </div>
     </div>

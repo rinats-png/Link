@@ -7,6 +7,7 @@ import { useVault } from '../store/vault';
 import { markStep } from '../store/firstSteps';
 import { useFlowUi } from '../canvas/flow/menus';
 import { sizeFor } from '../canvas/ops';
+import { revealInCanvas } from '../canvas/api';
 import { toast } from '../ui/overlays';
 import { createEntry, newProject } from './entryOps';
 import { revealInSidebar } from './shell';
@@ -41,10 +42,11 @@ async function run(what: string, body: () => Promise<void>): Promise<void> {
   }
 }
 
-/** One chat in a tab, its input focused. */
-export const startChat = () =>
+/** One chat in a tab, its input focused; with `task`, the chat is made and the task sent at once. */
+export const startChat = (task?: string) =>
   run('Anlegen', async () => {
-    await createEntry('', 'chat'); // a chat in a tab focuses its input by itself
+    const path = await createEntry('', 'chat'); // a chat in a tab focuses its input by itself
+    if (path && task) useChats.getState().fillComposer(path, task, true);
   });
 
 /** A folder with a canvas and two chats side by side; the first one's input focused. */
@@ -76,6 +78,7 @@ export const startPingPong = () =>
     useFlowUi.setState({ start: { canvas, groupId } });
     revealInSidebar(canvas);
     useTabs.getState().open(canvas);
+    revealInCanvas(canvas, groupId); // large enough to read, not "everything in view"
     markStep('connect');
   });
 

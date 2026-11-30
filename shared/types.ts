@@ -189,7 +189,7 @@ export interface ChatFile {
   /** Dauer-Anweisungen: die Rolle dieses Chats, gelten in jedem Gespräch und mit jeder KI. */
   instructions?: string;
   /** Aufwand/Denktiefe, soweit das Modell Stufen kennt. */
-  effort?: 'low' | 'medium' | 'high' | 'max';
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   /** Arbeitet der Chat in einer eigenen Kopie des Repos (Git-Worktree)? Nur Anzeige: maßgeblich ist `.tessera/worktrees.json`. */
   worktree?: Worktree;
   /** Offene Rückfragen des Agenten. */
@@ -299,6 +299,8 @@ export interface FlowConfig {
   freshRuns?: boolean;
   /** Obergrenzen je Lauf. Ohne Angabe: 24 Weitergaben. */
   budget?: { maxHops?: number; maxCostUsd?: number };
+  /** Start-Chats ausdrücklich benannt (Knoten-IDs). Ohne Angabe ergeben sie sich aus den Pfeilen. */
+  start?: string[];
 }
 
 /**

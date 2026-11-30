@@ -1,4 +1,4 @@
-import type { AgentAnswer, AgentQuestion, Attachment, ChatStep, PermissionMode, ProviderInfo, TurnUsage } from '@shared/types';
+import type { AgentAnswer, AgentQuestion, Attachment, ChatStep, EffortLevel, PermissionMode, ProviderInfo, TurnUsage } from '@shared/types';
 
 /** Everything a provider needs for one turn. The runtime has already composed the prompt. */
 export interface TurnInput {
@@ -11,7 +11,7 @@ export interface TurnInput {
   /** Continue this CLI session. */
   sessionId?: string;
   model?: string;
-  effort?: 'low' | 'medium' | 'high' | 'max';
+  effort?: EffortLevel;
   permission: PermissionMode;
   /** Appended to the CLI's system prompt (only for providers with `systemPrompt: true`). */
   systemAppend?: string;

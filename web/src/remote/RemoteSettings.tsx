@@ -10,6 +10,7 @@ import {
   type RemoteInfoPlus,
 } from "./remoteApi";
 import "./remote.css";
+import { PRODUCT_NAME } from '../lib/product';
 
 const POLL_MS = 4000;
 
@@ -97,7 +98,7 @@ export function RemoteSettings() {
       {onPhone ? (
         <p className="hint">
           Dieses Gerät ist mit dem Rechner gekoppelt. Fernzugriff und gekoppelte
-          Geräte verwaltest du in Tessera am Rechner selbst.
+          Geräte verwaltest du in {PRODUCT_NAME} am Rechner selbst.
         </p>
       ) : (
         <div className="switch-row">
@@ -127,7 +128,7 @@ export function RemoteSettings() {
           {info.urls.length === 0 ? (
             <p className="hint warn">
               Keine Netzwerkadresse gefunden. Verbinde den Rechner mit WLAN oder
-              Kabel; Tessera sucht von selbst weiter.
+              Kabel; {PRODUCT_NAME} sucht von selbst weiter.
             </p>
           ) : (
             <section className="remote-pair" aria-label="Handy koppeln">

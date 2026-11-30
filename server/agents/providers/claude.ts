@@ -64,8 +64,7 @@ export class ClaudeProvider implements Provider {
       available: !!cli,
       hint: cli ? undefined : 'CLI `claude` nicht gefunden – Claude Code installieren (Installer von claude.com/claude-code oder `npm i -g @anthropic-ai/claude-code`), einmal `claude` zum Anmelden starten, dann die App neu starten',
       models: MODELS,
-      // The SDK also knows 'xhigh'; the contract's levels stop at 'max'.
-      efforts: ['low', 'medium', 'high', 'max'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     };
   }
 

@@ -224,6 +224,22 @@ function Board({ path, active }: { path: string; active: boolean }) {
       if (!n) return false;
       const { width, height } = canvas.state.size;
       const v = curView();
+      if (n.type === 'group') {
+        // A frame: large enough to read names and arrow labels (80 % at least). If it does not fit like that,
+        // its beginning (top left, where the name bar is) is shown rather than all of it too small.
+        const pad = 64;
+        const bar = 40;
+        const zoom = clampZoom(Math.min(1, Math.max(0.8, Math.min((width - pad * 2) / n.width, (height - pad * 2 - bar) / n.height))));
+        const fitsX = n.width * zoom <= width - pad * 2;
+        const fitsY = n.height * zoom <= height - pad * 2 - bar;
+        commitView({
+          zoom,
+          x: fitsX ? width / 2 - (n.x + n.width / 2) * zoom : pad - n.x * zoom,
+          y: fitsY ? (height + bar) / 2 - (n.y + n.height / 2) * zoom : pad + bar - n.y * zoom,
+        });
+        canvas.select([n.id]);
+        return true;
+      }
       // Keep the zoom if the element fits, else zoom out just enough.
       const zoom = clampZoom(Math.min(Math.max(v.zoom, 0.6), (width - 80) / n.width, (height - 80) / n.height, 1));
       commitView({ zoom, x: width / 2 - (n.x + n.width / 2) * zoom, y: height / 2 - (n.y + n.height / 2) * zoom });
@@ -927,7 +943,7 @@ function Board({ path, active }: { path: string; active: boolean }) {
           onSelect: () =>
             void api.flows
               .fromTemplate(path, t.id, Math.round(at.x), Math.round(at.y))
-              .then(({ groupId }) => canvas.select([groupId]))
+              .then(({ groupId }) => showNew(groupId))
               .catch(() => toast('Flow-Vorlagen gehen gerade nicht')),
         });
     } else
@@ -983,6 +999,21 @@ function Board({ path, active }: { path: string; active: boolean }) {
     return { groups: groups.map((g) => g.id), nodes };
   }, [doc, view, size, selection, busyChats]);
   const zoom100 = useCallback(() => zoomAt(1 / curView().zoom), [zoomAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** One step of ten percentage points, to the next full ten. */
+  const zoomStep = useCallback((dir: 1 | -1) => {
+    const tens = curView().zoom * 10;
+    zoomAt(Math.max(1, dir > 0 ? Math.floor(tens + 1e-6) + 1 : Math.ceil(tens - 1e-6) - 1) / tens);
+  }, [zoomAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A flow just made from a template: into view once the file change has arrived. */
+  const showNew = (groupId: string) => {
+    if (canvas.state.index[groupId]) return void reveal(groupId);
+    const off = canvas.store.subscribe((s) => {
+      if (!s.index[groupId]) return;
+      off();
+      reveal(groupId);
+    });
+    setTimeout(off, 5000);
+  };
 
   const dot = 20 * view.zoom < 9 ? 40 * view.zoom : 20 * view.zoom;
   const empty = doc && doc.nodes.length === 0;
@@ -996,7 +1027,7 @@ function Board({ path, active }: { path: string; active: boolean }) {
     void api.flows
       .fromTemplate(path, 'ping-pong', Math.round(at.x - 500), Math.round(at.y - 300))
       .then(({ groupId }) => {
-        canvas.select([groupId]);
+        showNew(groupId);
         markStep('connect');
       })
       .catch((err: Error) => toast(`Anlegen ging nicht: ${err.message}`));
@@ -1011,7 +1042,7 @@ function Board({ path, active }: { path: string; active: boolean }) {
         role="application"
         aria-label="Canvas"
         aria-roledescription="Canvas"
-        style={{ backgroundSize: `${dot}px ${dot}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
+        style={{ backgroundSize: `${dot}px ${dot}px`, backgroundPosition: `${view.x}px ${view.y}px`, ['--head-k' as string]: headScale(view.zoom) }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -1076,13 +1107,24 @@ function Board({ path, active }: { path: string; active: boolean }) {
             onJump={reveal}
           />
         )}
-        <MapHud onFit={fitAll} onZoom100={zoom100} setView={centerOn} />
+        <MapHud onFit={fitAll} onZoom100={zoom100} onZoomStep={zoomStep} setView={centerOn} />
       </div>
     </BoardContext.Provider>
   );
 }
 
 const icon = (C: LucideIcon) => <C size={14} strokeWidth={1.75} />;
+
+/**
+ * How much the head of an element grows when the view is zoomed out, so its name stays about 11 px on screen.
+ * In steps, not continuously: a step re-lays out the elements, which must not happen on every zoom frame.
+ */
+const HEAD_STEPS = [0.92, 0.75, 0.6, 0.48, 0.38, 0.3, 0.22];
+function headScale(zoom: number): number {
+  if (zoom >= HEAD_STEPS[0]!) return 1;
+  const low = HEAD_STEPS.find((s) => zoom >= s) ?? 0.17;
+  return Math.round((11 / (12 * low)) * 100) / 100;
+}
 
 /** The selection rectangle while dragging over the background (own subscription: the board does not re-render per frame). */
 const Marquee = memo(function Marquee() {

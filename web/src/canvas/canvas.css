@@ -68,16 +68,17 @@
   border-color: var(--accent-2);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-2) 45%, transparent);
 }
+/* Zoomed out, the head grows in steps (--head-k, set by the view) so the name stays readable on screen. */
 .cn-head {
   display: flex;
   align-items: center;
   gap: var(--s2);
   flex: none;
-  height: var(--titlebar-h);
+  height: calc(var(--titlebar-h) * var(--head-k, 1));
   padding: 0 var(--s1) 0 var(--s3);
   border-bottom: 1px solid var(--glass-border);
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: calc(var(--fs-sm) * var(--head-k, 1));
   cursor: grab;
   user-select: none;
   border-radius: var(--r-md) var(--r-md) 0 0;
@@ -97,6 +98,24 @@
   overflow: hidden;
   color: var(--text);
   font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cn-head > svg {
+  flex: none;
+  width: calc(14px * var(--head-k, 1));
+  height: calc(14px * var(--head-k, 1));
+}
+.cn-head > .dot {
+  width: calc(7px * var(--head-k, 1));
+  height: calc(7px * var(--head-k, 1));
+}
+/* The chat's role in its flow: gives way before the name does. */
+.cn-role {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -634,8 +653,22 @@
   backdrop-filter: var(--glass-blur-3);
   box-shadow: var(--glass-highlight);
 }
+.canvas-fit {
+  height: 22px;
+  padding: 0 var(--s2);
+  border-radius: 5px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .canvas-fit:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+}
 .canvas-zoom {
-  min-width: 52px;
+  min-width: 46px;
   height: 22px;
   padding: 0 var(--s1);
   border-radius: 5px;

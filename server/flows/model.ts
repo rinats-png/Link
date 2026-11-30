@@ -8,10 +8,6 @@ export const DONE_MARK = '[flow done]';
 
 export type MemberKind = 'chat' | 'note' | 'card' | 'other';
 
-// TODO Vertrag: FlowConfig.start?: string[] – start chats named explicitly (node ids). A loop A ⇄ B with one worded
-// arrow cannot tell from its arrows who begins (Bauer ⇄ Prüfer vs. Richtungsgeber ⇄ Erbauer).
-export type FlowConfigX = FlowConfig & { start?: string[] };
-
 export interface Member {
   id: string;
   kind: MemberKind;
@@ -87,12 +83,12 @@ export function flowsOfCanvas(canvasPath: string, canvas: CanvasFile): Flow[] {
 }
 
 /**
- * Start chats named in `flow.start`, else member chats without an incoming edge from another member. When every chat has one (a loop such as
+ * Start chats named in `flow.start` (a loop A ⇄ B with one worded arrow cannot tell from its arrows who begins), else member chats without an incoming edge from another member. When every chat has one (a loop such as
  * Bauer ⇄ Tester), conditional edges (`when`) do not count; failing that, the leftmost chat starts.
  */
 export function startNodes(flow: Flow): Member[] {
   const chats = [...flow.members.values()].filter((m) => m.kind === 'chat' && m.inside);
-  const named = chats.filter((m) => (flow.config as FlowConfigX).start?.includes(m.id));
+  const named = chats.filter((m) => flow.config.start?.includes(m.id));
   if (named.length) return named;
   const free = (edges: CanvasEdge[]) => {
     const fed = new Set(edges.filter((e) => e.fromNode !== e.toNode).map((e) => e.toNode));

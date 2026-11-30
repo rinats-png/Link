@@ -8,6 +8,7 @@ import { toast } from '../../ui/overlays';
 import { formatShortcut } from '../../lib/commands';
 import { getCanvasStore } from '../api';
 import { flowMembers } from './state';
+import { PRODUCT_NAME } from '../../lib/product';
 
 /** Renders a dialog in its own root above everything; `close` unmounts it. */
 export function mountOverlay(render: (close: () => void) => ReactNode): void {
@@ -123,6 +124,7 @@ export function openRoles(canvas: string, groupId: string): void {
 }
 
 type ChatMeta = { provider: string; model: string };
+const modelName = (p: { models: { id: string; label: string }[] } | undefined, id: string) => p?.models.find((x) => x.id === id)?.label ?? id;
 
 function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: string; close: () => void }) {
   const chats = flowMembers(canvas, groupId).filter((n): n is Extract<CanvasNode, { type: 'file' }> => n.type === 'file' && n.file.endsWith('.chat'));
@@ -131,12 +133,14 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
   // KI and model of each chat as they are now (`was`) and as chosen here (`meta`).
   const [was, setWas] = useState<Record<string, ChatMeta>>({});
   const [meta, setMeta] = useState<Record<string, ChatMeta>>({});
+  /** Per chat: the model name that was dropped because the newly chosen KI does not have it. */
+  const [reset, setReset] = useState<Record<string, string>>({});
   useEffect(() => {
     void useChats.getState().loadProviders(true).catch(() => {});
     for (const c of chats) {
       void fetchChat(c.file)
         .then((f) => {
-          const m = { provider: f.provider, model: f.model ?? 'default' };
+          const m = { provider: f.provider, model: f.model || 'default' };
           setWas((w) => ({ ...w, [c.id]: m }));
           setMeta((x) => (x[c.id] ? x : { ...x, [c.id]: m }));
         })
@@ -177,7 +181,12 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
                         className="input"
                         aria-label={`KI von ${name}`}
                         value={m.provider}
-                        onChange={(e) => setMeta((x) => ({ ...x, [c.id]: { provider: e.target.value, model: 'default' } }))}
+                        onChange={(e) => {
+                          // A model the new KI does not have falls back to the KI's own default (said below).
+                          const keeps = providers.find((x) => x.id === e.target.value)?.models.some((x) => x.id === m.model);
+                          setMeta((x) => ({ ...x, [c.id]: { provider: e.target.value, model: keeps ? m.model : 'default' } }));
+                          setReset((r) => ({ ...r, [c.id]: !keeps && m.model !== 'default' ? modelName(p, m.model) : '' }));
+                        }}
                       >
                         {!p && <option value={m.provider}>{m.provider}</option>}
                         {providers.map((x) => (
@@ -190,19 +199,35 @@ function RolesDialog({ canvas, groupId, close }: { canvas: string; groupId: stri
                         className="input"
                         aria-label={`Modell von ${name}`}
                         value={m.model}
-                        onChange={(e) => setMeta((x) => ({ ...x, [c.id]: { ...m, model: e.target.value } }))}
+                        onChange={(e) => {
+                          setMeta((x) => ({ ...x, [c.id]: { ...m, model: e.target.value } }));
+                          setReset((r) => ({ ...r, [c.id]: '' }));
+                        }}
                       >
-                        {!(p?.models ?? []).some((x) => x.id === m.model) && <option value={m.model}>{m.model === 'default' ? 'Standard' : m.model}</option>}
-                        {(p?.models ?? []).map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.label}
+                        <option value="default">Vorgabe der KI{p?.defaultModel ? ` (${modelName(p, p.defaultModel)})` : ''}</option>
+                        {(p?.models ?? [])
+                          .filter((x) => x.id !== 'default')
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.id === 'auto' ? 'Automatisch' : x.label}
+                            </option>
+                          ))}
+                        {/* A stored model this KI does not have: shown as what it is, never offered as a choice. */}
+                        {m.model !== 'default' && !(p?.models ?? []).some((x) => x.id === m.model) && (
+                          <option value={m.model}>
+                            {m.model} (bei {p?.name ?? m.provider} nicht vorhanden)
                           </option>
-                        ))}
+                        )}
                       </select>
                     </span>
                   ) : null}
                 </div>
                 {p && !p.available ? <p className="flow-role-hint">{p.hint ?? `${p.name} ist nicht verfügbar.`}</p> : null}
+                {reset[c.id] ? (
+                  <p className="flow-role-hint">
+                    {p?.name ?? m?.provider} hat kein Modell „{reset[c.id]}“. Der Chat nimmt die Vorgabe der KI.
+                  </p>
+                ) : null}
                 <textarea
                   className="input"
                   rows={2}
@@ -261,7 +286,7 @@ function ScheduleDialog({ canvas, groupId, close }: { canvas: string; groupId: s
     ['week', 'Wöchentlich'],
   ];
   return (
-    <Dialog title="Zeitplan" text="Der Flow startet von selbst, solange Tessera läuft." onClose={close} onSave={save}>
+    <Dialog title="Zeitplan" text={`Der Flow startet von selbst, solange ${PRODUCT_NAME} läuft.`} onClose={close} onSave={save}>
       <div className="segmented flow-every" role="group" aria-label="Wie oft">
         {OPTIONS.map(([v, l]) => (
           <button key={v} aria-pressed={every === v} onClick={() => setEvery(v)}>

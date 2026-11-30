@@ -52,7 +52,13 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
 
   return (
     <div className="field">
-      <label id="palette-label">Farbwelt</label>
+      <div className="pal-head">
+        <label id="palette-label">Farbwelt</label>
+        <button className="btn ghost sm" disabled={isDefault} onClick={() => save({ theme: 'dark', palette: { id: DEFAULT_PALETTE }, accent: DEFAULT_SETTINGS.accent })}>
+          <RotateCcw size={14} strokeWidth={1.75} />
+          Auf Standard zurücksetzen
+        </button>
+      </div>
       <MiniApp style={style(previewId)} name={previewName} />
 
       <div className="pal-tiles" role="radiogroup" aria-labelledby="palette-label" onMouseLeave={() => setPeek(null)}>
@@ -130,13 +136,7 @@ export function PalettePicker({ save }: { save: (patch: Partial<Settings>) => vo
         </label>
       </div>
 
-      <div className="pal-foot">
-        <span className="hint">Morgen ist die helle Welt. Die Regler leiten eine eigene Welt aus einem Farbton ab, gut lesbar in Hell und Dunkel.</span>
-        <button className="btn ghost sm" disabled={isDefault} onClick={() => save({ theme: 'dark', palette: { id: DEFAULT_PALETTE }, accent: DEFAULT_SETTINGS.accent })}>
-          <RotateCcw size={14} strokeWidth={1.75} />
-          Auf Standard zurücksetzen
-        </button>
-      </div>
+      <span className="hint">Morgen ist die helle Welt. Die Regler leiten eine eigene Welt aus einem Farbton ab, gut lesbar in Hell und Dunkel.</span>
     </div>
   );
 }

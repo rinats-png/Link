@@ -12,6 +12,7 @@ import { filterTree, firstFile } from './treeUtils';
 import { queryWords } from './fuzzy';
 import { SIDEBAR_DEFAULT, collapseAll, useShell } from './shell';
 import { useEscapeCancel } from '../ui/motion';
+import { PRODUCT_NAME } from '../lib/product';
 
 /** Folder new entries go into: the selected folder, the folder of the selected file, else the root. */
 function targetFolder(): string {
@@ -39,7 +40,7 @@ export function Sidebar() {
     <aside className="sidebar" aria-label="Vault">
       <header className="sidebar-head">
         <span className="sidebar-title" title={info?.root}>
-          {info?.name ?? 'Tessera'}
+          {info?.name ?? PRODUCT_NAME}
         </span>
         {!online && <span className="sidebar-offline" title="Keine Verbindung zum Server" />}
         <div className="sidebar-actions">

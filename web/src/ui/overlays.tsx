@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { useModal } from './useModal';
 import { byKeyboard, prefersReducedMotion } from './motion';
@@ -394,8 +394,16 @@ function Toasts({ toasts }: { toasts: ToastState[] }) {
     }
     tops.current = next;
   }, [toasts]);
+  // Above the sidebar's bottom bar and within the sidebar's width (see .toasts); without a sidebar the CSS places it.
+  const [place, setPlace] = useState<CSSProperties>();
+  const some = toasts.length > 0;
+  useLayoutEffect(() => {
+    if (!some) return;
+    const bar = document.querySelector('.sidebar .foot-bar')?.getBoundingClientRect();
+    setPlace(bar?.width ? { left: bar.left, bottom: window.innerHeight - bar.top + 8, maxWidth: bar.width } : undefined);
+  }, [some]);
   return (
-    <div ref={ref} className="toasts" aria-live="polite">
+    <div ref={ref} className="toasts" style={place} aria-live="polite">
       {toasts.map((t) => (
         <ToastItem key={t.id} t={t} />
       ))}

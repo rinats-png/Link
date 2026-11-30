@@ -54,3 +54,8 @@ export const flattenSizes = (g: Grid): number[] => [...g.rows, ...g.cols.flat()]
 
 export type Layout = FocusFile['layout'];
 export const LAYOUT_LABEL: Record<Layout, string> = { tiles: 'Kacheln', stage: 'Bühne', strip: 'Wand' };
+export const LAYOUT_HINT: Record<Layout, string> = {
+  tiles: 'Kacheln: alle nebeneinander, gleich wichtig',
+  stage: 'Bühne: einer groß, die anderen klein daneben',
+  strip: 'Wand: viele klein im Überblick, ein Klick holt einen groß',
+};

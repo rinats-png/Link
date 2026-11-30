@@ -11,7 +11,7 @@ import { formatShortcut } from '../lib/commands';
 import { openMenu, toast } from '../ui/overlays';
 import { KindIcon } from '../app/KindIcon';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
-import { flattenSizes, parseSizes, rowCounts, LAYOUT_LABEL, type Grid, type Layout } from './layout';
+import { flattenSizes, parseSizes, rowCounts, LAYOUT_HINT, LAYOUT_LABEL, type Grid, type Layout } from './layout';
 import { controllers, isChat, lastAnswer, plain, requestLine, STATUS_LABEL, useStatus } from './state';
 import { Compare } from './Compare';
 import './commands';
@@ -411,8 +411,9 @@ function FocusBar(props: {
         </button>
         <div className="segmented focus-layouts" role="group" aria-label="Ansicht">
           {LAYOUTS.map(([l, Icon]) => (
-            <button key={l} aria-pressed={layout === l} aria-label={LAYOUT_LABEL[l]} title={LAYOUT_LABEL[l]} onClick={() => props.onLayout(l)}>
+            <button key={l} aria-pressed={layout === l} aria-label={LAYOUT_LABEL[l]} title={LAYOUT_HINT[l]} onClick={() => props.onLayout(l)}>
               <Icon {...ic} />
+              <span>{LAYOUT_LABEL[l]}</span>
             </button>
           ))}
         </div>

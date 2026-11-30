@@ -26,7 +26,7 @@ import { toast } from '../../ui/overlays';
 import { request } from '../actions';
 import { useChats } from '../../store/chats';
 import { useTabs } from '../../store/tabs';
-import { Markdown } from './markdown';
+import { Markdown, inlineCode } from './markdown';
 import { Tile } from './Tile';
 import {
   copyText,
@@ -36,6 +36,7 @@ import {
   fmtStepTime,
   fmtTokens,
   isRunning,
+  noUndoText,
   plural,
   splitUserText,
   stepCounts,
@@ -160,7 +161,7 @@ function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
         <ChevronRight size={13} strokeWidth={1.75} className="chev" />
         {live ? <span className="dot" data-status={m.status === 'waiting' ? 'waiting' : 'working'} /> : null}
         {live ? (
-          <span className={`fold-now${running ? ' mono' : ''}`}>{current}</span>
+          <span className={`fold-now${running ? ' mono' : ''}`}>{inlineCode(current)}</span>
         ) : null}
         {live && since != null && m.status !== 'waiting' ? <span className="fold-time">{fmtDuration(now - since)}</span> : null}
         {counts ? <span className={`fold-counts${live ? ' dim' : ''}`}>{counts}</span> : null}
@@ -179,7 +180,7 @@ function Fold({ m, status }: { m: ChatMessage; status: RunStatus }) {
               <li key={s.id}>
                 <button className="step-row" aria-expanded={has ? isOpen : undefined} onClick={() => has && toggle(s.id)} data-has={has}>
                   {run ? <span className="dot" data-status="working" /> : <Icon size={13} strokeWidth={1.75} className="step-icon" />}
-                  <span className="step-label mono">{s.label}</span>
+                  <span className="step-label mono">{inlineCode(s.label)}</span>
                   {!run && s.ok === true ? <Check size={12} strokeWidth={2} className="ok" aria-label="ok" /> : null}
                   {!run && s.ok === false ? <X size={12} strokeWidth={2} className="bad" aria-label="fehlgeschlagen" /> : null}
                   <span className="step-time">{s.endedAt ? fmtStepTime(s.endedAt - s.at) : ''}</span>
@@ -243,6 +244,9 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
   const add = ch.files.reduce((n, f) => n + f.added, 0);
   const rem = ch.files.reduce((n, f) => n + f.removed, 0);
   const [why, setWhy] = useState(false);
+  // "1 Datei angelegt" says more than "geändert +0 −0" when every file is new (or gone).
+  const verb = ch.files.every((f) => f.status === 'added') ? 'angelegt' : ch.files.every((f) => f.status === 'deleted') ? 'gelöscht' : 'geändert';
+  const noUndo = noUndoText(path, ch.skipped);
   const act = async (fn: () => Promise<UndoResult>, what: string) => {
     setBusy(true);
     try {
@@ -265,10 +269,14 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
           }}
         >
           <ChevronRight size={13} strokeWidth={1.75} className="chev" data-open={open} />
-          <span>{plural(ch.files.length, 'Datei', 'Dateien')} geändert</span>
-          <span className="diffstat">
-            <span className="plus">+{add}</span> <span className="minus">−{rem}</span>
+          <span>
+            {plural(ch.files.length, 'Datei', 'Dateien')} {verb}
           </span>
+          {add || rem ? (
+            <span className="diffstat">
+              <span className="plus">+{add}</span> <span className="minus">−{rem}</span>
+            </span>
+          ) : null}
         </button>
         {ch.undone ? (
           <>
@@ -288,7 +296,16 @@ function Changes({ path, m }: { path: string; m: ChatMessage }) {
           </button>
         )}
       </div>
-      {why && !ch.checkpoint ? <div className="changes-why">{ch.skipped ?? 'Für diesen Zug gibt es keine Schattenkopie.'}</div> : null}
+      {why && !ch.checkpoint ? (
+        <div className="changes-why">
+          <span>{noUndo.text}</span>
+          {noUndo.link ? (
+            <button className="btn sm" onClick={() => request('link-folder', { folder: noUndo.link! })}>
+              Ordner verknüpfen …
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {open && (
         <ul className="changes-list">
           {ch.files.map((f) => (

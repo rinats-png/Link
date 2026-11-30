@@ -1,6 +1,6 @@
 # Ideen
 
-Was ich mit Tessera ausprobieren will. Keine feste Reihenfolge, nur sammeln.
+Was ich mit Aether ausprobieren will. Keine feste Reihenfolge, nur sammeln.
 
 ## Kleine Werkzeuge
 

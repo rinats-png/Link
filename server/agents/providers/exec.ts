@@ -1,10 +1,19 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
+import type { Readable } from 'node:stream';
 
-/** Absolute path of an executable on PATH, or undefined. */
-export function findExecutable(name: string): string | undefined {
+/** Where installers put command-line tools; an app started from the desktop often lacks these on its PATH. */
+export const USUAL_BIN_DIRS =
+  process.platform === 'win32'
+    ? [path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'npm')]
+    : [path.join(os.homedir(), '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin', path.join(os.homedir(), '.npm-global', 'bin')];
+
+/** Absolute path of an executable on PATH (then in `moreDirs`), or undefined. */
+export function findExecutable(name: string, moreDirs: string[] = []): string | undefined {
   const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : [''];
-  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+  for (const dir of [...(process.env.PATH ?? '').split(path.delimiter), ...moreDirs]) {
     if (!dir) continue;
     for (const ext of exts) {
       const p = path.join(dir, name + ext);
@@ -94,4 +103,25 @@ export function launch(file: string, args: string[], opts: { cmd?: boolean } = {
     return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
   }
   return { file: target, args };
+}
+
+/**
+ * Calls `onEvent` for every line of `stream` that is a JSON object (the event stream of a CLI). Other lines are
+ * skipped; an event the handler cannot digest is logged under `tag` and does not end the stream.
+ */
+export function readJsonLines(stream: Readable, tag: string, onEvent: (ev: Record<string, any>) => void): void {
+  readline.createInterface({ input: stream }).on('line', (line) => {
+    let ev: Record<string, any>;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!ev || typeof ev !== 'object') return;
+    try {
+      onEvent(ev);
+    } catch (err) {
+      console.warn(`[${tag}] Ereignis nicht lesbar:`, err);
+    }
+  });
 }

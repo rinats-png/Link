@@ -12,6 +12,8 @@ import { closeSettings, useShell, type SettingsSection } from './shell';
 import { useModal } from '../ui/useModal';
 import { readiness, READINESS_LABEL } from '../lib/providers';
 import { ReadyChip, StepText, useProviders as useKiProviders } from './KiStatus';
+import { PRODUCT_NAME } from '../lib/product';
+import { PERMISSION_LABEL } from '../views/chat/util';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'look', label: 'Aussehen', icon: <PaletteIcon size={15} /> },
@@ -183,11 +185,11 @@ function LookSection() {
 
 // ───────────── Neue Chats ─────────────
 
-const PERMISSIONS: { id: PermissionMode; label: string; text: string }[] = [
-  { id: 'readonly', label: 'Nur lesen', text: 'Die KI sieht Dateien an, ändert aber nichts.' },
-  { id: 'ask', label: 'Immer fragen', text: 'Vor jeder Änderung und jedem Befehl fragt sie dich.' },
-  { id: 'edits', label: 'Änderungen frei', text: 'Dateien ändert sie ohne Rückfrage, bei Befehlen fragt sie nach.' },
-  { id: 'full', label: 'Alles frei', text: 'Sie darf alles ohne Rückfrage. Nimm das nur für Ordner, denen du vertraust.' },
+const PERMISSIONS: { id: PermissionMode; text: string }[] = [
+  { id: 'readonly', text: 'Die KI sieht Dateien an, ändert aber nichts.' },
+  { id: 'ask', text: 'Vor jeder Änderung und jedem Befehl fragt sie dich.' },
+  { id: 'edits', text: 'Dateien ändert sie ohne Rückfrage, bei Befehlen fragt sie nach.' },
+  { id: 'full', text: 'Sie darf alles ohne Rückfrage. Nimm das nur für Ordner, denen du vertraust.' },
 ];
 
 function useProviders(): ProviderInfo[] {
@@ -203,9 +205,7 @@ function ChatsSection() {
   const providers = useProviders();
   const provider = providers.find((p) => p.id === settings.defaultProvider);
   const models = provider?.models ?? [];
-  const [concurrent, setConcurrent] = useState(String(settings.maxConcurrentAgents));
   const [editor, setEditor] = useState(settings.editor ?? '');
-  useEffect(() => setConcurrent(String(settings.maxConcurrentAgents)), [settings.maxConcurrentAgents]);
 
   return (
     <>
@@ -252,7 +252,7 @@ function ChatsSection() {
             <button key={p.id} className="choice" role="radio" aria-checked={settings.defaultPermission === p.id} onClick={() => save({ defaultPermission: p.id })}>
               <span className="choice-mark" aria-hidden />
               <span className="choice-text">
-                <strong>{p.label}</strong>
+                <strong>{PERMISSION_LABEL[p.id]}</strong>
                 <span>{p.text}</span>
               </span>
             </button>
@@ -262,22 +262,18 @@ function ChatsSection() {
 
       <div className="field narrow">
         <label htmlFor="set-conc">Agenten gleichzeitig</label>
-        <input
-          id="set-conc"
-          className="input"
-          type="number"
-          min={0}
-          step={1}
-          value={concurrent}
-          onChange={(e) => setConcurrent(e.target.value)}
-          onBlur={() => {
-            const n = Math.max(0, Math.floor(Number(concurrent)));
-            if (Number.isFinite(n) && n !== settings.maxConcurrentAgents) save({ maxConcurrentAgents: n });
-            else setConcurrent(String(settings.maxConcurrentAgents));
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-        <span className="hint">0 heißt unbegrenzt. Weitere Chats warten, bis ein Platz frei wird.</span>
+        <select id="set-conc" className="input" value={settings.maxConcurrentAgents} onChange={(e) => save({ maxConcurrentAgents: Number(e.target.value) })}>
+          <option value={0}>Ohne Grenze</option>
+          {[...new Set([1, 2, 3, 4, 6, 8, settings.maxConcurrentAgents])]
+            .filter((n) => n > 0)
+            .sort((x, y) => x - y)
+            .map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+        </select>
+        <span className="hint">Weitere Chats warten, bis ein Platz frei wird.</span>
       </div>
 
       <div className="field narrow">
@@ -313,7 +309,8 @@ function RoutingSection() {
   const settings = useSettings((s) => s.settings);
   const providers = useProviders();
   const provider = providers.find((p) => p.id === settings.defaultProvider);
-  const models = provider?.models ?? [];
+  // A tier names one concrete model: the KI's own "default" and "auto" entries are no choice here.
+  const models = (provider?.models ?? []).filter((m) => m.id !== 'auto' && m.id !== 'default');
   const [drafts, setDrafts] = useState<Partial<ModelRouting>>({});
   const set = (key: keyof ModelRouting, value: string) => save({ routing: { ...settings.routing, [key]: value } });
 
@@ -321,7 +318,7 @@ function RoutingSection() {
     <>
       <Head
         title="Modell-Routing"
-        text="Steht ein Chat auf „Automatisch“, wählt Tessera je Nachricht eine dieser Stufen: schwere Aufgaben bekommen das stärkste Modell, Fragen und kleine Änderungen das leichteste. Der Planer kommt in Vorlagen wie „Plan → Bau → Prüfung“ zum Einsatz."
+        text={`Steht ein Chat auf „Automatisch“, wählt ${PRODUCT_NAME} je Nachricht eine dieser Stufen: schwere Aufgaben bekommen das stärkste Modell, Fragen und kleine Änderungen das leichteste. Der Planer kommt in Vorlagen wie „Plan → Bau → Prüfung“ zum Einsatz.`}
       />
       {TIERS.map(({ key, label, hint }) => {
         const value = settings.routing[key];
@@ -332,7 +329,11 @@ function RoutingSection() {
             </label>
             {models.length > 0 ? (
               <select id={`route-${key}`} className="input" value={value} onChange={(e) => set(key, e.target.value)}>
-                {!models.some((m) => m.id === value) && <option value={value}>{value}</option>}
+                {!models.some((m) => m.id === value) && (
+                  <option value={value}>
+                    {value} (bei {provider?.name} nicht vorhanden)
+                  </option>
+                )}
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
@@ -357,7 +358,11 @@ function RoutingSection() {
           </div>
         );
       })}
-      <p className="hint">{models.length > 0 ? `Zur Wahl stehen die Modelle von ${provider?.name}, deiner Standard-KI.` : 'Sobald eine KI Modelle meldet, wählst du hier aus ihrer Liste.'}</p>
+      <p className="hint">
+        {models.length > 0
+          ? `Zur Wahl stehen die Modelle von ${provider?.name}, deiner Standard-KI.${TIERS.some(({ key }) => !models.some((m) => m.id === settings.routing[key])) ? ' Eine Stufe mit einem Modell, das es dort nicht gibt, wählt nichts Passendes: stell sie um.' : ''}`
+          : 'Sobald eine KI Modelle meldet, wählst du hier aus ihrer Liste.'}
+      </p>
     </>
   );
 }
@@ -368,7 +373,7 @@ function ProvidersSection() {
   const { providers, recheck: check, busy } = useKiProviders();
   return (
     <>
-      <Head title="KIs" text="Tessera startet die Programme der KIs auf diesem Rechner. Hier siehst du, welche es gefunden hat." />
+      <Head title="KIs" text={`${PRODUCT_NAME} startet die Programme der KIs auf diesem Rechner. Hier siehst du, welche es gefunden hat.`} />
       {providers.length === 0 ? (
         <p className="settings-empty">Der Server meldet noch keine KI. Sobald eine erkannt wird, erscheint sie hier.</p>
       ) : (
@@ -418,11 +423,11 @@ function NotifySection() {
       <div className="switch-row">
         <div>
           <strong id="notify-label">Browser-Benachrichtigungen</strong>
-          <p>Ein Hinweis, wenn ein Chat auf dich wartet, fertig ist oder fehlschlägt, während Tessera nicht im Vordergrund ist. Ein Klick darauf bringt dich zum Chat.</p>
+          <p>Ein Hinweis, wenn ein Chat auf dich wartet, fertig ist oder fehlschlägt, während {PRODUCT_NAME} nicht im Vordergrund ist. Ein Klick darauf bringt dich zum Chat.</p>
         </div>
         <button className="switch" role="switch" aria-checked={on} aria-labelledby="notify-label" onClick={() => void toggle()} />
       </div>
-      <p className="hint">Die Zahl der wartenden Chats steht außerdem immer im Titel des Fensters, zum Beispiel „(2) Tessera“.</p>
+      <p className="hint">Die Zahl der wartenden Chats steht außerdem immer im Titel des Fensters, zum Beispiel „(2) {PRODUCT_NAME}“.</p>
       {permission === 'denied' && <p className="hint warn">Der Browser blockiert Benachrichtigungen für diese Seite. Erlaube sie in den Seiteneinstellungen des Browsers und schalte sie dann hier wieder ein.</p>}
       {permission === 'unsupported' && <p className="hint warn">Dieser Browser unterstützt keine Benachrichtigungen.</p>}
     </>
@@ -436,7 +441,7 @@ function AboutSection() {
   const version = useShell((s) => s.serverVersion);
   return (
     <>
-      <Head title="Über Tessera" text="Eine lokale App, in der mehrere KI-Agenten nebeneinander auf Canvases arbeiten. Alles liegt als Dateien in einer Vault." />
+      <Head title={`Über ${PRODUCT_NAME}`} text="Eine lokale App, in der mehrere KI-Agenten nebeneinander auf Canvases arbeiten. Alles liegt als Dateien in einer Vault." />
       <dl className="about">
         <dt>Vault</dt>
         <dd>
@@ -446,7 +451,7 @@ function AboutSection() {
         <dd>{version || 'unbekannt'}</dd>
         <dt>Handbuch</dt>
         <dd>
-          Die Anleitungen und der Design-Leitfaden liegen im Ordner <code>docs/</code> des Tessera-Verzeichnisses.
+          Die Anleitungen und der Design-Leitfaden liegen im Ordner <code>docs/</code> des {PRODUCT_NAME}-Verzeichnisses.
         </dd>
       </dl>
     </>

@@ -31,6 +31,8 @@ import { decisionLabel } from './permissions';
 import { ClaudeProvider } from './providers/claude';
 import { CodexProvider } from './providers/codex';
 import { DemoProvider } from './providers/demo';
+import { GeminiProvider } from './providers/gemini';
+import { GrokProvider } from './providers/grok';
 import type { AskRequest, Provider, TurnInput, TurnSink } from './providers/types';
 import { routeModel } from './routing';
 
@@ -216,7 +218,7 @@ export class ChatRuntime implements ChatService {
       if (this.closing) return;
       setTimeout(() => void this.resumeQueues().catch((err) => console.error('[agents] resuming queues failed:', err)), RESUME_DELAY_MS).unref();
     });
-    for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir }), new CodexProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
+    for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir }), new CodexProvider(), new GeminiProvider(), new GrokProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
       this.providers.set(p.id, p);
     }
     ctx.bus.on('vault.moved', ({ from, to }) => this.onMoved(from, to));

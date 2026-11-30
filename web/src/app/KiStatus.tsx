@@ -46,7 +46,7 @@ export function KiStatus() {
   return (
     <section className="start-kis" aria-label="KIs auf diesem Rechner">
       <div className="start-kis-head">
-        <span className="section-title">KIs auf diesem Rechner</span>
+        <span className="start-kis-title">KIs auf diesem Rechner</span>
         <button className="btn ghost sm" onClick={() => void recheck()} disabled={busy}>
           {busy ? 'Prüfe …' : 'Neu prüfen'}
         </button>

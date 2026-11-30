@@ -73,8 +73,9 @@ export function Dock() {
       />
       <div className="dock-tabs" role="tablist">
         {TABS.map(({ id, title, icon: Icon }) => (
-          <button key={id} className="icon-btn dock-tab" role="tab" aria-selected={tab === id} title={title} aria-label={title} onClick={() => useDock.getState().setTab(id)}>
-            <Icon size={16} strokeWidth={1.75} />
+          <button key={id} className="dock-tab" role="tab" aria-selected={tab === id} onClick={() => useDock.getState().setTab(id)}>
+            <Icon size={15} strokeWidth={1.75} aria-hidden />
+            <span>{title}</span>
           </button>
         ))}
         <span className="dock-spacer" />

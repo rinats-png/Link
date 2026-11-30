@@ -1,15 +1,20 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
-import type { CanvasEdge, CanvasGroupNode, CanvasNode, FlowLogEntry, FlowWaitingItem, ServerEvent } from '@shared/types';
+import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, FlowLogEntry, FlowWaitingItem, ServerEvent } from '@shared/types';
 import { ApiError, api } from '../../lib/api';
 import { subscribe } from '../../lib/ws';
 import { useChats } from '../../store/chats';
+import { useTabs } from '../../store/tabs';
+import { useVault } from '../../store/vault';
+import { displayName } from '../../lib/paths';
 import { toast } from '../../ui/overlays';
-import { getCanvasStore, useFlowVisuals } from '../api';
+import { getCanvasStore, revealInCanvas, useFlowVisuals } from '../api';
 import { groupMembers, rectOf } from '../geometry';
 
 /**
  * Live state of the flows on open canvases. Fed by `flow.*` server events (and by `window.__tesseraFlow.emit`
- * in dev/test builds) plus one load per flow when its frame mounts. Events for canvases nobody shows are ignored.
+ * in dev/test builds) plus one load per flow when its frame mounts. Of canvases nobody shows only what waits for
+ * the user is kept (for "Braucht dich"); their other events are ignored.
  */
 
 export type RunState = 'running' | 'waiting' | 'paused' | 'done' | 'stopped';
@@ -22,6 +27,9 @@ export interface FlowLive {
   waiting: WaitingItem[];
   /** When the last run finished (for "fertig · vor 3 min"). */
   doneAt?: number;
+  /** Hand-overs per arrow in this run and the arrow of the latest one (for "Runde 2 von 3"). */
+  hops?: Record<string, number>;
+  lastEdge?: string;
   /** Bumped on every event of this flow (log panel reloads on it). */
   tick: number;
 }
@@ -184,13 +192,19 @@ export function applyFlowEvent(event: ServerEvent): void {
       if (event.state === 'done' || event.state === 'stopped') unlightFlow(event.canvas, event.groupId);
       break;
     case 'flow.waiting':
-      if (!isShown(event.canvas, event.groupId)) return;
+      // Kept for every flow, shown or not: "Braucht dich" lists them.
       patch(event.canvas, event.groupId, () => ({ waiting: event.items }));
-      syncWaitingEdges(event.canvas, event.groupId);
+      if (event.items.length) void nameFlows(event.canvas);
+      if (isShown(event.canvas, event.groupId)) syncWaitingEdges(event.canvas, event.groupId);
       break;
     case 'flow.hop':
       if (!isShown(event.canvas, event.groupId)) return;
-      patch(event.canvas, event.groupId, (f) => ({ runId: event.runId, state: f.state === 'paused' ? f.state : 'running' }));
+      patch(event.canvas, event.groupId, (f) => ({
+        runId: event.runId,
+        state: f.state === 'paused' ? f.state : 'running',
+        hops: { ...(f.runId === event.runId ? f.hops : undefined), [event.edgeId]: ((f.runId === event.runId ? f.hops?.[event.edgeId] : 0) ?? 0) + 1 },
+        lastEdge: event.edgeId,
+      }));
       lightEdge(event.canvas, event.edgeId);
       break;
     case 'hello':
@@ -198,11 +212,105 @@ export function applyFlowEvent(event: ServerEvent): void {
         const i = key.lastIndexOf('#');
         void loadFlow(key.slice(0, i), key.slice(i + 1));
       }
+      whenVaultLoaded(() => void scanWaiting());
       break;
   }
 }
 
 subscribe(applyFlowEvent);
+
+// ───────────── flows that wait, on any canvas ─────────────
+
+/** Names of flows by key, read from their canvas files (a waiting flow is listed by name, also while its canvas is closed). */
+const useFlowNames = create<Record<string, string>>(() => ({}));
+
+/** The flow frames of a canvas file. Remembers their names. */
+async function nameFlows(canvas: string): Promise<string[]> {
+  try {
+    const doc = JSON.parse((await api.vault.read(canvas)).content) as CanvasFile;
+    const flows = (doc.nodes ?? []).filter((n): n is CanvasGroupNode => n?.type === 'group' && !!n.flow);
+    useFlowNames.setState(Object.fromEntries(flows.map((g) => [flowKey(canvas, g.id), g.label?.trim() || displayName(canvas)])));
+    return flows.map((g) => g.id);
+  } catch {
+    return [];
+  }
+}
+
+function whenVaultLoaded(fn: () => void): void {
+  if (useVault.getState().tree) return fn();
+  const off = useVault.subscribe((s) => {
+    if (!s.tree) return;
+    off();
+    fn();
+  });
+}
+
+const SCAN_MAX = 60;
+/**
+ * After (re)connecting: asks every flow in the vault what waits. `flow.waiting` events only tell about changes
+ * from now on, and there is no route that lists the waiting flows of all canvases.
+ */
+async function scanWaiting(): Promise<void> {
+  const canvases = Object.values(useVault.getState().index).filter((e) => e.kind === 'canvas').slice(0, SCAN_MAX);
+  for (const c of canvases) {
+    for (const groupId of await nameFlows(c.path)) {
+      if (isShown(c.path, groupId)) continue; // its name bar loads it
+      const items = await api.flows.waiting(c.path, groupId).catch(() => null);
+      if (Array.isArray(items) && (items.length || useFlowLive.getState().flows[flowKey(c.path, groupId)]?.waiting.length)) patch(c.path, groupId, () => ({ waiting: items }));
+    }
+  }
+}
+
+export interface WaitingFlow {
+  canvas: string;
+  groupId: string;
+  name: string;
+  items: WaitingItem[];
+  since: number;
+}
+
+/** Flows with something that waits for the user, oldest first; flows of canvases that are gone are left out. */
+export function useWaitingFlows(): WaitingFlow[] {
+  const flows = useFlowLive((s) => s.flows);
+  const names = useFlowNames();
+  const index = useVault((s) => s.index);
+  const loaded = useVault((s) => s.tree !== null);
+  return useMemo(() => {
+    const out: WaitingFlow[] = [];
+    for (const [key, f] of Object.entries(flows)) {
+      if (!f.waiting.length) continue;
+      const i = key.lastIndexOf('#');
+      const canvas = key.slice(0, i);
+      if (loaded && !index[canvas]) continue;
+      out.push({ canvas, groupId: key.slice(i + 1), name: names[key] ?? displayName(canvas), items: f.waiting, since: Math.min(...f.waiting.map((w) => w.at)) });
+    }
+    return out.sort((a, b) => a.since - b.since);
+  }, [flows, names, index, loaded]);
+}
+
+/** One line saying what a waiting flow wants from the user. */
+export function waitingFlowLine(flow: WaitingFlow): string {
+  const first = flow.items[0]!;
+  const words = first.options?.length ? first.options : null;
+  const line = {
+    'ask-first': 'Eine Antwort wartet auf deine Freigabe',
+    'no-route': words ? `Weder ${[...words].sort((a, b) => Number(b === 'PASS') - Number(a === 'PASS')).join(' noch ')} – du entscheidest` : 'Unklar, wohin die Antwort geht – du entscheidest',
+    limit: 'Grenze erreicht – weiter oder Stopp?',
+    failed: 'Ein Schritt ist fehlgeschlagen',
+    incomplete: 'Nicht alle Antworten sind da',
+  }[first.kind];
+  return flow.items.length > 1 ? `${line} (+${flow.items.length - 1})` : line;
+}
+
+/** Which flow should open its "wartet auf dich" popover once its name bar is on screen. */
+export const useFlowAsk = create<{ want: { canvas: string; groupId: string } | null }>(() => ({ want: null }));
+
+/** Shows a waiting flow: its canvas, the frame in view, the popover open. */
+export function openWaitingFlow(canvas: string, groupId: string): void {
+  useTabs.getState().open(canvas);
+  revealInCanvas(canvas, groupId);
+  useFlowAsk.setState({ want: { canvas, groupId } });
+}
 
 // Dev/test hook: feed simulated flow events (same switch as the WebSocket).
 try {

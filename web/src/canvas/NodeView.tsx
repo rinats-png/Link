@@ -42,6 +42,11 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
   const front = useStore(canvas.store, (s) => s.front[id] ?? 0);
   const renaming = useStore(canvas.store, (s) => s.renaming === id);
   const connectTarget = useStore(canvas.store, (s) => s.temp.connect?.target === id);
+  // What this chat does in its flow (the frame keeps the roles by node id): shown next to the name.
+  const role = useStore(canvas.store, (s) => {
+    for (const n of s.doc?.nodes ?? []) if (n.type === 'group' && n.flow?.jobs?.[id]) return n.flow.jobs[id];
+    return undefined;
+  });
   const file = node?.type === 'file' ? node.file : null;
   // Link nodes: only http(s), and never the app's own origin (the frame has allow-same-origin).
   const linkUrl = node?.type === 'link' ? safeHttpUrl(node.url) : null;
@@ -144,6 +149,11 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
           </span>
         )}
         {kind === 'chat' && <span className="dot" data-status={status} role="img" aria-label={STATUS_LABEL[status]} />}
+        {kind === 'chat' && role && !renaming ? (
+          <span className="cn-role" title={`Rolle im Flow: ${role}`}>
+            {role}
+          </span>
+        ) : null}
         <span className="cn-spacer" />
         {node.type === 'link' && (
           <button tabIndex={-1} className="icon-btn sm" aria-label="Im Browser öffnen" title="Im Browser öffnen" onClick={() => openExternal(node.url)} disabled={!linkUrl}>

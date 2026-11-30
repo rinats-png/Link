@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { ActivityItem } from '@shared/types';
+import { basename, dirname } from '../lib/paths';
 import * as chatStore from '../store/chats';
 import { useChats } from '../store/chats';
 import { useVault } from '../store/vault';
@@ -10,6 +11,28 @@ export function waitingLine(item: ActivityItem): string {
   if (r?.kind === 'permission') return r.summary;
   if (r?.kind === 'question') return r.questions[0]?.question ?? 'Hat eine Frage';
   return item.line ?? 'Wartet auf dich';
+}
+
+/** A status line as plain text: lists have no room for code spans, so the backticks go. */
+export const plainLine = (line: string | undefined) => (line ?? '').replace(/`/g, '');
+
+/** Paths of chats whose name appears more than once in `items`: they need their folder to be told apart. */
+export function sameNames(items: ActivityItem[]): Set<string> {
+  const byName = new Map<string, string[]>();
+  for (const it of items) byName.set(it.name, [...(byName.get(it.name) ?? []), it.path]);
+  return new Set([...byName.values()].filter((l) => l.length > 1).flat());
+}
+
+/** The folder a chat sits in, as its name ("" for the vault's top level). */
+export const folderOf = (path: string) => basename(dirname(path));
+
+/** Second line of a finished chat: "fertig · 1 Datei geändert", "Fehler · …", "gestoppt". `changed`: files its last turn changed, if known. */
+export function finishedLine(item: ActivityItem, changed?: number): string {
+  const line = plainLine(item.line);
+  if (item.status === 'error') return line ? `Fehler · ${line}` : 'Fehler';
+  if (item.status === 'stopped') return 'gestoppt';
+  if (changed) return `fertig · ${changed} ${changed === 1 ? 'Datei' : 'Dateien'} geändert`;
+  return line ? `fertig · ${line}` : 'fertig';
 }
 
 /** `useInbox()` may be added to the chat store later; use it when it exists, otherwise `activity` alone. */

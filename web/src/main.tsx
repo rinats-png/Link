@@ -12,6 +12,7 @@ import { Overlays } from './ui/overlays';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { PanelHost } from './panels';
 import { DiffHost } from './views/diff';
+import { PRODUCT_NAME } from './lib/product';
 
 connect();
 void useVault.getState().refresh();
@@ -20,7 +21,7 @@ void useChats.getState().loadProviders().catch(() => undefined);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary title="Tessera konnte nicht angezeigt werden">
+    <ErrorBoundary title={`${PRODUCT_NAME} konnte nicht angezeigt werden`}>
       <App />
     </ErrorBoundary>
     {/* Hosts above the app: if one fails, the app stays usable (the error is in the console). */}

@@ -238,15 +238,24 @@
 }
 
 /* ── Hinweise am Fuß (Toast) ── */
+/* Bottom left, never over an input field: with the sidebar open, the stack sits above the sidebar's bottom bar and
+   keeps to its width (placed by Toasts in overlays.tsx); on the phone above the input and the bottom bar. */
 .toasts {
   position: fixed;
-  left: 50%;
-  bottom: var(--s5);
+  left: calc(var(--shell-gap) + var(--s4));
+  bottom: calc(var(--shell-gap) + var(--s4));
   z-index: var(--z-toast);
   display: grid;
+  justify-items: start;
   gap: var(--s2);
-  transform: translateX(-50%);
+  max-width: min(360px, calc(100vw - 2 * var(--s4)));
   pointer-events: none;
+}
+@media (max-width: 760px) {
+  .toasts {
+    left: var(--s4);
+    bottom: calc(112px + env(safe-area-inset-bottom));
+  }
 }
 .toast {
   display: flex;
@@ -346,6 +355,12 @@ select.input {
     calc(100% - 9px) 13px;
   background-size: 5px 5px;
   background-repeat: no-repeat;
+}
+/* Inline code outside of Markdown (see inlineCode). */
+code.ic {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-3);
 }
 .field {
   display: grid;

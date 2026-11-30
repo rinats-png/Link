@@ -9,7 +9,8 @@ import { useChats } from '../../store/chats';
 import { getCanvasStore, type GroupBarProps } from '../api';
 import { scheduleLabel, setFlow } from './dialogs';
 import { useFlowUi } from './menus';
-import { refreshFlow, reportError, retainFlow, startChats, useFlow, type WaitingItem } from './state';
+import { refreshFlow, reportError, retainFlow, startChats, useFlow, useFlowAsk, type WaitingItem } from './state';
+import { reverseOf, roundsOf } from './connect';
 
 const ic = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -83,9 +84,10 @@ export function FlowBar({ canvas, group, nodes, edges }: GroupBarProps) {
   const live = useFlow(canvas, group.id);
   useEffect(() => retainFlow(canvas, group.id), [canvas, group.id]);
   const chatPaths = useMemo(() => chatsOf(nodes).map((n) => n.file), [nodes]);
-  const working = useChats((s) =>
-    chatPaths.reduce((k, p) => k + ((s.byPath[p]?.status ?? s.activity.find((a) => a.path === p)?.status) === 'working' ? 1 : 0), 0),
-  );
+  // The working chats, as one string so the selector stays stable.
+  const workingKey = useChats((s) => chatPaths.filter((p) => (s.byPath[p]?.status ?? s.activity.find((a) => a.path === p)?.status) === 'working').join('\n'));
+  const workingChats = workingKey ? workingKey.split('\n') : [];
+  const working = workingChats.length;
   const [open, setOpen] = useState<'start' | 'waiting' | null>(null);
   const logOpen = useFlowUi((s) => s.log?.canvas === canvas && s.log.groupId === group.id);
   const barRef = useRef<HTMLSpanElement>(null);
@@ -105,6 +107,14 @@ export function FlowBar({ canvas, group, nodes, edges }: GroupBarProps) {
     setOpen('start');
   }, [startWanted]);
 
+  // Asked from "Braucht dich" to show what waits.
+  const askWanted = useFlowAsk((s) => s.want?.canvas === canvas && s.want.groupId === group.id);
+  useEffect(() => {
+    if (!askWanted || !live.waiting.length) return;
+    useFlowAsk.setState({ want: null });
+    setOpen('waiting');
+  }, [askWanted, live.waiting.length]);
+
   // Nothing waits any more: the popover has nothing to show.
   useEffect(() => {
     if (open === 'waiting' && live.waiting.length === 0) setOpen(null);
@@ -115,11 +125,13 @@ export function FlowBar({ canvas, group, nodes, edges }: GroupBarProps) {
   let status: { dot: string; text: string };
   if (waiting) status = { dot: 'waiting', text: `wartet auf dich (${waiting})` };
   else if (paused) status = { dot: 'idle', text: 'pausiert' };
-  else if (working) status = { dot: 'working', text: working === 1 ? '1 arbeitet' : `${working} arbeiten` };
+  else if (working === 1) status = { dot: 'working', text: `${displayName(workingChats[0]!)} arbeitet${roundText(live, nodes, edges, workingChats[0]!)}` };
+  else if (working) status = { dot: 'working', text: `${working} arbeiten` };
   else if (live.state === 'running') status = { dot: 'working', text: 'läuft' };
   else if (live.state === 'done' && live.doneAt) status = { dot: 'done', text: `fertig · ${relTime(live.doneAt)}` };
   else status = { dot: 'idle', text: 'bereit' };
   const sched = scheduleLabel(group.flow?.schedule);
+  const inRun = !!waiting || paused || !!working || live.state === 'running' || live.state === 'waiting';
 
   const call = (p: Promise<unknown>, what: string) =>
     void p.then(() => refreshFlow(canvas, group.id)).catch((err) => reportError(err, what));
@@ -139,28 +151,44 @@ export function FlowBar({ canvas, group, nodes, edges }: GroupBarProps) {
         <span className="dot" data-status={status.dot} />
         <span>{status.text}</span>
       </button>
-      <span className="flow-actions">
-        <button className="icon-btn sm flow-start" aria-label="Flow starten" title="Starten" onClick={() => setOpen(open === 'start' ? null : 'start')}>
+      {inRun ? (
+        <span className="flow-actions">
+          <button
+            className="icon-btn sm"
+            aria-label={paused ? 'Weiter' : 'Pausieren'}
+            title={paused ? 'Weiter' : 'Pausieren'}
+            aria-pressed={paused}
+            onClick={() => call(api.flows.pause(canvas, group.id, !paused), paused ? 'Weiter ging nicht' : 'Pausieren ging nicht')}
+          >
+            {paused ? <Play {...ic} /> : <Pause {...ic} />}
+          </button>
+          <button className="icon-btn sm" aria-label="Stoppen" title="Stoppen" onClick={() => call(api.flows.stop(canvas, group.id), 'Stoppen ging nicht')}>
+            <Square {...ic} />
+          </button>
+        </span>
+      ) : (
+        <button className="flow-start" aria-label="Flow starten" aria-expanded={open === 'start'} onClick={() => setOpen(open === 'start' ? null : 'start')}>
           <Play {...ic} />
+          <span>Starten</span>
         </button>
-        <button
-          className="icon-btn sm"
-          aria-label={paused ? 'Weiter' : 'Pausieren'}
-          title={paused ? 'Weiter' : 'Pausieren'}
-          aria-pressed={paused}
-          onClick={() => call(api.flows.pause(canvas, group.id, !paused), paused ? 'Weiter ging nicht' : 'Pausieren ging nicht')}
-        >
-          <Pause {...ic} />
-        </button>
-        <button className="icon-btn sm" aria-label="Stoppen" title="Stoppen" onClick={() => call(api.flows.stop(canvas, group.id), 'Stoppen ging nicht')}>
-          <Square {...ic} />
-        </button>
-      </span>
+      )}
       {open === 'start' && <StartField canvas={canvas} group={group} nodes={nodes} edges={edges} anchor={barRef} close={() => setOpen(null)} />}
       {open === 'waiting' && <WaitingPopover canvas={canvas} group={group} items={live.waiting} anchor={stateRef} close={() => setOpen(null)} />}
       {logOpen && <LogPanel canvas={canvas} group={group} tick={live.tick} />}
     </span>
   );
+}
+
+/** " · Runde 2 von 3" for a chat that works on what a pair's arrow just brought; empty where that cannot be told. */
+function roundText(live: { hops?: Record<string, number>; lastEdge?: string }, nodes: CanvasNode[], edges: GroupBarProps['edges'], chat: string): string {
+  const edge = edges.find((e) => e.id === live.lastEdge);
+  const isChat = (id: string) => chatsOf(nodes).some((n) => n.id === id);
+  const reverse = edge && reverseOf(edges, edge, isChat);
+  if (!edge || !reverse || chatsOf(nodes).find((n) => n.id === edge.toNode)?.file !== chat) return '';
+  const here = live.hops?.[edge.id] ?? 0;
+  const round = here > (live.hops?.[reverse.id] ?? 0) ? here : here + 1;
+  const of = roundsOf(edge, reverse);
+  return of ? ` · Runde ${Math.min(round, of)} von ${of}` : ` · Runde ${round}`;
 }
 
 // ───────────── start ─────────────
@@ -254,11 +282,14 @@ function StartField({ canvas, group, nodes, edges, anchor, close }: Omit<GroupBa
 
 const KIND_LABEL: Record<WaitingItem['kind'], string> = {
   'ask-first': 'Freigabe',
-  'no-route': 'Kein Pfeil passt',
+  'no-route': 'Unklare Antwort',
   limit: 'Grenze erreicht',
   failed: 'Fehlgeschlagen',
   incomplete: 'Unvollständig',
 };
+/** What the usual words mean, for the buttons of an unclear answer. */
+const WORD_MEANING: Record<string, string> = { PASS: 'Als bestanden weiter', FAIL: 'Als nicht bestanden zurück' };
+const passFirst = (words: string[]) => [...words].sort((a, b) => Number(b.toUpperCase() === 'PASS') - Number(a.toUpperCase() === 'PASS'));
 
 function WaitingPopover({ canvas, group, items, anchor, close }: { canvas: string; group: CanvasGroupNode; items: WaitingItem[]; anchor: RefObject<HTMLElement | null>; close: () => void }) {
   const rect = useAnchor(anchor, canvas, true);
@@ -282,7 +313,7 @@ function WaitingPopover({ canvas, group, items, anchor, close }: { canvas: strin
   return createPortal(
     <Shield className="flow-pop flow-waiting" style={{ left: rect.left, top: rect.bottom + 6 }} onKeyDown={(e) => e.key === 'Escape' && close()}>
       <div ref={ref} role="dialog" aria-label="Wartet auf dich">
-        <div className="flow-pop-title">Wartet auf dich</div>
+        <div className="flow-pop-title">Wie geht es weiter?</div>
         <ul className="fw-list">
           {shown.map((item) => (
             <WaitingRow key={item.id} canvas={canvas} item={item} decide={(d, t) => decide(item, d, t)} />
@@ -305,9 +336,27 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
     if (target) store.controller?.reveal(target);
     if (edge) store.store.setState({ selectedEdge: edge.id, selection: [] });
   };
-  const options =
+  const options = passFirst(
     item.options ??
-    [...new Set((store.state.doc?.edges ?? []).filter((e) => e.fromNode === item.nodeId && e.when?.trim()).map((e) => e.when!.trim()))];
+      [...new Set((store.state.doc?.edges ?? []).filter((e) => e.fromNode === item.nodeId && e.when?.trim()).map((e) => e.when!.trim()))],
+  );
+  // An unclear answer in plain words; the answer itself stands once, in the box below.
+  const node = store.state.doc?.nodes.find((n) => n.id === item.nodeId);
+  const who = node?.type === 'file' ? displayName(node.file) : 'Der Chat';
+  const text =
+    item.kind !== 'no-route'
+      ? item.text
+      : options.length === 2
+        ? `${who} hat weder ${options[0]} noch ${options[1]} geschrieben.`
+        : options.length
+          ? `${who} hat keines der Wörter ${options.join(', ')} geschrieben.`
+          : `Von ${who} führt kein Pfeil weiter, der zu dieser Antwort passt.`;
+  const targetOf = (word: string) => {
+    const doc = store.state.doc;
+    const to = doc?.edges.find((e) => e.fromNode === item.nodeId && e.when?.trim().toUpperCase() === word.toUpperCase())?.toNode;
+    const n = doc?.nodes.find((x) => x.id === to);
+    return n?.type === 'file' ? `Geht an ${displayName(n.file)}` : undefined;
+  };
 
   let actions: ReactNode;
   switch (item.kind) {
@@ -330,12 +379,18 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
       actions = (
         <>
           {options.map((w) => (
-            <button key={w} className="btn sm" onClick={() => decide('keep', w)}>
-              Weiter als {w}
+            <button key={w} className="btn sm" title={targetOf(w)} onClick={() => decide('keep', w)}>
+              {WORD_MEANING[w.toUpperCase()] ? (
+                <>
+                  {WORD_MEANING[w.toUpperCase()]} <small>({w})</small>
+                </>
+              ) : (
+                `Weiter als ${w}`
+              )}
             </button>
           ))}
           <button className="btn ghost sm" onClick={() => decide('drop')}>
-            Hier behalten
+            Hier anhalten
           </button>
         </>
       );
@@ -382,7 +437,7 @@ function WaitingRow({ canvas, item, decide }: { canvas: string; item: WaitingIte
     <li className="fw-item" data-kind={item.kind}>
       <button className="fw-text" onClick={reveal} title="Auf der Canvas zeigen">
         <span className="fw-kind">{KIND_LABEL[item.kind]}</span>
-        <span>{item.text}</span>
+        <span>{text}</span>
       </button>
       {item.preview ? (
         <button className={`fw-preview${expanded ? ' is-open' : ''}`} onClick={() => setExpanded(!expanded)} aria-expanded={expanded} title={expanded ? 'Weniger' : 'Ganz zeigen'}>

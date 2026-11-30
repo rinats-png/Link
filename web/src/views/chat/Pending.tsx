@@ -4,6 +4,8 @@ import type { AgentAnswer, AgentQuestion, AgentRequest } from '@shared/types';
 import { toast } from '../../ui/overlays';
 import { useChats } from '../../store/chats';
 import type { ViewMode } from '../registry';
+import { inlineCode } from './markdown';
+import { permissionAsk } from './util';
 
 type Req = AgentRequest;
 
@@ -61,6 +63,7 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
 
   const deny = () => void send({ kind: 'permission', decision: 'deny', note: why?.trim() || undefined });
   const { detail, always } = splitAlways(req.detail);
+  const ask = permissionAsk(req.tool, req.summary);
   // Enter allows only on the "Erlauben" button itself (native button behaviour): an Enter meant for something
   // else must never release a command. Esc on the card denies, which is the safe direction.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -73,19 +76,12 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
 
   return (
     <div className="ask" ref={ref} tabIndex={0} role="group" aria-label="Rückfrage" onKeyDown={onKey}>
-      <div className="ask-title">Darf ich das ausführen?</div>
-      <div className="ask-summary mono">
-        <span className="ask-tool">{req.tool}</span>
-        <span className="ask-text">{req.summary}</span>
-      </div>
-      {detail ? (
-        <>
-          <button className="ask-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-            <ChevronRight size={12} strokeWidth={1.75} className="chev" /> Details
-          </button>
-          {more ? <pre className="ask-detail mono">{detail}</pre> : null}
-        </>
-      ) : null}
+      <div className="ask-title">{inlineCode(ask.title)}</div>
+      {ask.body ? <div className="ask-summary mono">{ask.body}</div> : null}
+      <button className="ask-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+        <ChevronRight size={12} strokeWidth={1.75} className="chev" /> Details
+      </button>
+      {more ? <pre className="ask-detail mono">{`Werkzeug: ${req.tool}${detail ? `\n\n${detail}` : ''}`}</pre> : null}
       {why !== null ? (
         <input
           className="input ask-why"
@@ -102,8 +98,8 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
         <button className="btn primary" disabled={busy} onClick={() => void send({ kind: 'permission', decision: 'allow' })}>
           Erlauben
         </button>
-        <button className="btn" disabled={busy} onClick={() => void send({ kind: 'permission', decision: 'always' })} title={always ? `Für diesen Chat immer erlauben: ${always}` : 'Für diesen Chat immer erlauben'}>
-          Immer
+        <button className="btn ask-always-btn" disabled={busy} onClick={() => void send({ kind: 'permission', decision: 'always' })}>
+          Immer erlauben
         </button>
         <button className="btn ghost" disabled={busy} onClick={deny}>
           Ablehnen
@@ -117,7 +113,8 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
           <span className="kbd">Tab</span> wählen · <span className="kbd">Esc</span> ablehnen
         </span>
       </div>
-      {always ? <div className="ask-always">„Immer“ erlaubt in diesem Chat dauerhaft {always}</div> : null}
+      {/* What "Immer erlauben" covers: always there when the server names it, else only while the button is hovered or focused. */}
+      <div className={`ask-always${always ? '' : ' on-demand'}`}>{always ? `„Immer erlauben“ gilt in diesem Chat dauerhaft für ${always}` : 'Gilt nur für diesen Chat.'}</div>
     </div>
   );
 }
@@ -158,7 +155,7 @@ function QuestionBlock({
   };
   return (
     <div className="q">
-      {q.header ? <div className="q-header">{q.header}</div> : null}
+      {q.header && !q.question.toLowerCase().includes(q.header.toLowerCase()) ? <div className="q-header">{q.header}</div> : null}
       <div className="q-text">{q.question}</div>
       <div className="q-options" role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} onKeyDown={onArrows}>
         {q.options.map((o) => {
@@ -213,6 +210,8 @@ function QuestionCard({ path, req, scope }: { path: string; req: Extract<Req, { 
   useGrabFocus(ref, scope);
 
   const single = req.questions.length === 1 && !req.questions[0]!.multiSelect;
+  // One question with one choice: a click on an option answers. Only an own answer ("Etwas anderes …") needs the button.
+  const oneClick = single && !picked[0]!.includes(OTHER);
   const answered = (i: number) => {
     const p = picked[i]!;
     if (p.length === 0) return false;
@@ -266,10 +265,13 @@ function QuestionCard({ path, req, scope }: { path: string; req: Extract<Req, { 
             {count} von {req.questions.length} beantwortet
           </span>
         ) : null}
+        {oneClick ? <span className="ask-count">Ein Klick antwortet</span> : null}
         <span className="grow" />
-        <button className="btn primary" disabled={busy || count < req.questions.length} onClick={submit}>
-          Antworten senden
-        </button>
+        {oneClick ? null : (
+          <button className="btn primary" disabled={busy || count < req.questions.length} onClick={submit}>
+            {single ? 'Antwort senden' : 'Antworten senden'}
+          </button>
+        )}
       </div>
     </div>
   );

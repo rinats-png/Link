@@ -8,6 +8,8 @@ import { highlightLine, languageFor, withWords } from './highlight';
 import { displayRows, parsePatch, type GapRow, type LineRow, type Row } from './parse';
 import { diffActions, useDiff, type Anchor, type DraftComment } from './store';
 import { usePointerEntry } from '../../ui/motion';
+import { noUndoText } from '../chat/util';
+import { request } from '../actions';
 
 const STATUS: Record<FileChange['status'], { letter: string; label: string }> = {
   added: { letter: 'A', label: 'neu' },
@@ -17,6 +19,9 @@ const STATUS: Record<FileChange['status'], { letter: string; label: string }> = 
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** "3 Zeilen hinzugefügt · 1 entfernt" */
+const linesText = (added: number, removed: number) =>
+  [added ? `${plural(added, 'Zeile', 'Zeilen')} hinzugefügt` : '', removed ? (added ? `${removed} entfernt` : `${plural(removed, 'Zeile', 'Zeilen')} entfernt`) : ''].filter(Boolean).join(' · ');
 
 function Stat({ added, removed }: { added: number; removed: number }) {
   return (
@@ -96,7 +101,7 @@ function FileList() {
               onClick={() => diffActions.select(f.path)}
               onContextMenu={(e) => openMenu(e, fileMenu(f), e)}
             >
-              <span className="dv-letter" data-status={f.status} title={st.label}>
+              <span className="dv-letter" data-status={f.status} title={st.label} role="img" aria-label={st.label}>
                 {st.letter}
               </span>
               <PathLabel path={f.path} />
@@ -285,7 +290,7 @@ function FileView() {
     body = <p className="dv-empty">Inhalt verborgen: Geheimnis-Datei. Sie wurde geändert; ihr Inhalt wird weder gesichert noch gezeigt, „Rückgängig“ lässt sie unberührt.</p>;
   else if (patch?.binary) body = <p className="dv-empty">Binärdatei, kein Textvergleich.</p>;
   else if (patch?.truncated && !patch.patch) body = <p className="dv-empty">Der Vergleich ist zu groß, um ihn hier zu zeigen.</p>;
-  else if (!patch?.patch) body = <p className="dv-empty">{data?.exact ? 'Für diese Datei gibt es keinen Textvergleich.' : 'Ohne Schattenkopie gibt es hier keinen Textvergleich.'}</p>;
+  else if (!patch?.patch) body = <p className="dv-empty">{data?.exact ? 'Für diese Datei gibt es keinen Textvergleich.' : 'Ohne Sicherung gibt es hier keinen Textvergleich.'}</p>;
   else if (!rows.length) body = <p className="dv-empty">{file.status === 'renamed' ? 'Nur umbenannt, Inhalt unverändert.' : 'Keine Textänderung (nur Rechte oder leere Datei).'}</p>;
   else {
     body = (
@@ -313,14 +318,14 @@ function FileView() {
   return (
     <section className="dv-fileview" aria-label={file.path}>
       <header className="dv-filehead">
-        <span className="dv-letter" data-status={file.status}>
-          {STATUS[file.status].letter}
-        </span>
         <PathLabel path={file.path} />
+        <span className="chip dv-status" data-status={file.status}>
+          {STATUS[file.status].label}
+        </span>
         {parsed?.oldPath && file.status === 'renamed' ? <span className="muted dv-from">aus {parsed.oldPath}</span> : null}
         {undone ? <span className="chip">zurückgesetzt</span> : null}
         <span className="dv-grow" />
-        {file.added || file.removed ? <Stat added={file.added} removed={file.removed} /> : null}
+        {file.added || file.removed ? <span className="muted dv-lines">{linesText(file.added, file.removed)}</span> : null}
         <button className="icon-btn" aria-label="Datei-Menü" title="Datei-Menü" onClick={(e) => openMenu(e.currentTarget.getBoundingClientRect(), fileMenu(file))}>
           <Ellipsis size={15} strokeWidth={1.75} />
         </button>
@@ -341,12 +346,9 @@ function Hints() {
   const skipped = useChats((s) => (scope === 'turn' && messageId ? s.byPath[chat]?.chat?.messages.find((m) => m.id === messageId)?.changes?.skipped : undefined));
   if (!data) return null;
   const lines: string[] = [];
-  if (!data.exact)
-    lines.push(
-      skipped
-        ? `Für diesen Zug gibt es keine Schattenkopie (${skipped}); gezeigt wird, was der Agent gemeldet hat, und Rückgängig ist nicht möglich.`
-        : 'Für diesen Zug gibt es keine Schattenkopie mehr; gezeigt wird, was der Agent gemeldet hat.',
-    );
+  // No backup of this turn: say what that means and what helps, in plain words.
+  const noUndo = data.exact ? null : noUndoText(chat, skipped);
+  if (noUndo) lines.push(`${noUndo.text} Gezeigt wird, was der Agent gemeldet hat.`);
   if (data.undone && scope === 'turn') lines.push('Dieser Zug ist rückgängig gemacht. „Wiederherstellen“ bringt seine Änderungen zurück.');
   if (data.worktree) lines.push('Alles, was die eigene Kopie seit dem Anlegen bzw. der letzten Übernahme geändert hat.');
   if (data.concurrent?.length)
@@ -356,8 +358,21 @@ function Hints() {
   if (!lines.length) return null;
   return (
     <div className="dv-hints">
-      {lines.map((l) => (
-        <p key={l}>{l}</p>
+      {lines.map((l, i) => (
+        <p key={l}>
+          {l}
+          {i === 0 && noUndo?.link ? (
+            <button
+              className="btn sm"
+              onClick={() => {
+                diffActions.close();
+                request('link-folder', { folder: noUndo.link! });
+              }}
+            >
+              Ordner verknüpfen …
+            </button>
+          ) : null}
+        </p>
       ))}
     </div>
   );

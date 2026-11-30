@@ -685,8 +685,12 @@
   }
 }
 .changes-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
   padding: var(--s1) var(--s3) var(--s2);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-sm);
 }
 .diffstat {
@@ -845,21 +849,11 @@
   font-weight: 500;
 }
 .ask-summary {
-  display: flex;
-  gap: var(--s2);
-  align-items: baseline;
   padding: var(--s2) var(--s3);
   border-radius: var(--r-sm);
   background: var(--surface);
-  overflow-wrap: anywhere;
-}
-.ask-tool {
-  flex: none;
-  color: var(--text-3);
-}
-.ask-text {
-  min-width: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .ask-more {
   display: inline-flex;
@@ -908,10 +902,18 @@
   font-size: var(--fs-xs);
 }
 .ask-always {
-  margin-top: var(--s2);
   color: var(--text-3);
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
+}
+/* Keeps its line, so the card does not jump when the hint appears. */
+@media (hover: hover) {
+  .ask-always.on-demand {
+    visibility: hidden;
+  }
+  .ask:has(.ask-always-btn:hover, .ask-always-btn:focus-visible) .ask-always.on-demand {
+    visibility: visible;
+  }
 }
 .ask-more-n {
   margin-top: var(--s1);
@@ -1128,6 +1130,10 @@
   background: var(--surface-3);
   color: var(--text);
 }
+/* "Stopp" as a word only where there is room: in a tab. Tiles and canvas elements keep the square. */
+.chat-view:not(.mode-tab) .send.stop span {
+  display: none;
+}
 @media (hover: hover) {
   .send.stop:hover,
   .send.queue-btn:hover {
@@ -1198,7 +1204,8 @@
   }
   .ask-keys,
   .perm-chip span,
-  .send.queue-btn span {
+  .send.queue-btn span,
+  .send.stop span {
     display: none;
   }
   .start-title {

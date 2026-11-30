@@ -20,7 +20,7 @@
           "kind": "read",
           "label": "liest Ideen.md",
           "detail": "Beispiel/Ideen.md",
-          "output": "# Ideen\n\nWas ich mit Tessera ausprobieren will. Keine feste Reihenfolge, nur sammeln.\n\n## Kleine Werkzeuge\n\n- Gewohnheiten für die Woche verfolgen (die Karte Gewohnheiten.html)",
+          "output": "# Ideen\n\nWas ich mit Aether ausprobieren will. Keine feste Reihenfolge, nur sammeln.\n\n## Kleine Werkzeuge\n\n- Gewohnheiten für die Woche verfolgen (die Karte Gewohnheiten.html)",
           "ok": true,
           "at": 1796029201000,
           "endedAt": 1796029201400

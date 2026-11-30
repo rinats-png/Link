@@ -2,13 +2,15 @@ import { useEffect, useRef } from 'react';
 import type { ActivityItem, CanvasFile, RunStatus } from '@shared/types';
 import { onRequest, request } from '../views/actions';
 import { revealInCanvas } from '../canvas/api';
+import { useWaitingFlows } from '../canvas/flow/state';
 import { useTabs } from '../store/tabs';
 import { useVault } from '../store/vault';
 import { useSettings } from '../store/settings';
 import { useChats } from '../store/chats';
 import { displayName } from '../lib/paths';
 import { useShellActivity, waitingLine } from './inbox';
-import { openSettings, revealInSidebar, type SettingsSection } from './shell';
+import { openLinkDialog, openSettings, revealInSidebar, type SettingsSection } from './shell';
+import { PRODUCT_NAME } from '../lib/product';
 
 /** Canvas tabs that currently show `path` as a file node (from the cached canvas files). */
 function openCanvasesShowing(path: string): string[] {
@@ -35,7 +37,7 @@ function revealOnCanvas(canvas: string, path: string): void {
   revealInCanvas(canvas, path);
 }
 
-/** Registers the shell's cross-module request handlers (`reveal`, `open-settings`). */
+/** Registers the shell's cross-module request handlers (`reveal`, `open-settings`, `link-folder`). */
 export function registerShellHandlers(): void {
   onRequest('reveal', ({ path, canvas, messageId }) => {
     const target = canvas ?? (() => {
@@ -48,11 +50,15 @@ export function registerShellHandlers(): void {
     if (messageId) window.dispatchEvent(new CustomEvent('tessera:reveal-message', { detail: { path, messageId } }));
   });
   onRequest('open-settings', ({ section }) => openSettings((section as SettingsSection | undefined) ?? 'look'));
+  onRequest('link-folder', ({ folder }) => {
+    revealInSidebar(folder);
+    openLinkDialog(folder);
+  });
 }
 
 // ───────────── notifications and window title ─────────────
 
-const TITLE = typeof document !== 'undefined' ? document.title || 'Tessera' : 'Tessera';
+const TITLE = typeof document !== 'undefined' ? document.title || PRODUCT_NAME : PRODUCT_NAME;
 
 function notify(item: ActivityItem, status: RunStatus): void {
   const name = item.name || displayName(item.path);
@@ -74,16 +80,16 @@ function notify(item: ActivityItem, status: RunStatus): void {
   }
 }
 
-/** Browser notifications for chats that start waiting or finish while the window is in the background, and "(2) Tessera". */
+/** Browser notifications for chats that start waiting or finish while the window is in the background, and "(2) Aether" (chats and flows that wait). */
 export function useAttention(): void {
-  const { waiting } = useShellActivity();
+  const needs = useShellActivity().waiting.length + useWaitingFlows().length;
   const activity = useChats((s) => s.activity);
   const enabled = useSettings((s) => s.settings.notifications);
   const previous = useRef<Map<string, RunStatus> | null>(null);
 
   useEffect(() => {
-    document.title = waiting.length > 0 ? `(${waiting.length}) ${TITLE}` : TITLE;
-  }, [waiting.length]);
+    document.title = needs > 0 ? `(${needs}) ${TITLE}` : TITLE;
+  }, [needs]);
 
   useEffect(() => {
     const next = new Map(activity.map((a) => [a.path, a.status]));

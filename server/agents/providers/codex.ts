@@ -1,10 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import type { ChatStep, EffortLevel, PermissionMode, ProviderInfo, TurnUsage } from '@shared/types';
 import { clipDetail, clipOutput, labelForTool, THINK_LABEL } from '../labels';
-import { findExecutable, launch, shimTarget } from './exec';
+import { findExecutable, launch, readJsonLines, shimTarget } from './exec';
 import { killTree } from '../../proc';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
@@ -43,8 +42,8 @@ export function codexPermissionArgs(permission: PermissionMode): string[] {
 export function codexArgs(turn: Pick<TurnInput, 'cwd' | 'prompt' | 'sessionId' | 'model' | 'effort' | 'permission' | 'addDirs' | 'attachments'>): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check', '-C', turn.cwd];
   if (turn.model) args.push('-m', turn.model);
-  // "xhigh" exists in 0.172.0 but not for every model; "max" stays "high".
-  if (turn.effort) args.push('-c', `model_reasoning_effort="${turn.effort === 'max' ? 'high' : turn.effort}"`);
+  // "xhigh" exists in 0.172.0 but not for every model; "xhigh" and "max" stay "high".
+  if (turn.effort) args.push('-c', `model_reasoning_effort="${turn.effort === 'max' || turn.effort === 'xhigh' ? 'high' : turn.effort}"`);
   args.push(...codexPermissionArgs(turn.permission));
   for (const d of turn.addDirs ?? []) args.push('--add-dir', d);
   // `--image=<path>` binds the value (a bare `-i` takes several values); `--` ends the options, so a prompt
@@ -111,7 +110,7 @@ export class CodexProvider implements Provider {
   }
 
   private async check(): Promise<ProviderInfo> {
-    // `max` becomes `high` (codexArgs); `xhigh` is not offered, not every model has it.
+    // `xhigh` and `max` become `high` (codexArgs); `xhigh` is not offered, not every model has it.
     const base = { id: 'codex', name: 'Codex', models: MODELS, efforts: ['low', 'medium', 'high'] as EffortLevel[] };
     const cli = this.cli();
     if (!cli) return { ...base, available: false, hint: NOT_FOUND_HINT };
@@ -224,45 +223,34 @@ export class CodexProvider implements Provider {
       }
     };
 
-    readline.createInterface({ input: child.stdout }).on('line', (line) => {
-      let ev: Record<string, any>;
-      try {
-        ev = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (!ev || typeof ev !== 'object') return;
-      try {
-        switch (ev.type) {
-          case 'thread.started':
-            if (ev.thread_id) sink.session(String(ev.thread_id));
-            break;
-          case 'turn.started':
-            break;
-          case 'item.started':
-          case 'item.updated':
-          case 'item.completed':
-            if (ev.item && typeof ev.item === 'object') onItem(ev.type, ev.item);
-            break;
-          case 'turn.completed': {
-            // A transient error earlier in the turn (e.g. a retried request) does not fail a completed turn.
-            failure = undefined;
-            const u = ev.usage ?? {};
-            const usage: TurnUsage = { inputTokens: Number(u.input_tokens) || 0, outputTokens: Number(u.output_tokens) || 0, cacheReadTokens: Number(u.cached_input_tokens) || 0, model: turn.model };
-            sink.usage(usage);
-            break;
-          }
-          case 'turn.failed':
-            failure = String(ev.error?.message ?? 'Zug fehlgeschlagen');
-            break;
-          case 'error':
-            if (!isTransient(String(ev.message ?? ''))) failure = String(ev.message ?? 'Fehler');
-            break;
-          default:
-            note(String(ev.type));
+    readJsonLines(child.stdout, 'codex', (ev) => {
+      switch (ev.type) {
+        case 'thread.started':
+          if (ev.thread_id) sink.session(String(ev.thread_id));
+          break;
+        case 'turn.started':
+          break;
+        case 'item.started':
+        case 'item.updated':
+        case 'item.completed':
+          if (ev.item && typeof ev.item === 'object') onItem(ev.type, ev.item);
+          break;
+        case 'turn.completed': {
+          // A transient error earlier in the turn (e.g. a retried request) does not fail a completed turn.
+          failure = undefined;
+          const u = ev.usage ?? {};
+          const usage: TurnUsage = { inputTokens: Number(u.input_tokens) || 0, outputTokens: Number(u.output_tokens) || 0, cacheReadTokens: Number(u.cached_input_tokens) || 0, model: turn.model };
+          sink.usage(usage);
+          break;
         }
-      } catch (err) {
-        console.warn('[codex] Ereignis nicht lesbar:', err);
+        case 'turn.failed':
+          failure = String(ev.error?.message ?? 'Zug fehlgeschlagen');
+          break;
+        case 'error':
+          if (!isTransient(String(ev.message ?? ''))) failure = String(ev.message ?? 'Fehler');
+          break;
+        default:
+          note(String(ev.type));
       }
     });
 

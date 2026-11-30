@@ -112,9 +112,9 @@ export function registerShellCommands(): void {
     run: () => useTabs.getState().forward(),
   });
 
-  cmd({ id: 'shell.settings', title: 'Einstellungen', group: 'Tessera', shortcut: 'Mod+,', run: () => void openSettings() });
-  cmd({ id: 'shell.trash', title: 'Papierkorb zeigen', group: 'Tessera', keywords: 'wiederherstellen gelöscht', run: () => void openPalette('trash') });
-  cmd({ id: 'shell.shortcuts', title: 'Tastenkürzel zeigen', group: 'Tessera', keywords: 'hilfe', run: () => void openPalette('shortcuts') });
+  cmd({ id: 'shell.settings', title: 'Einstellungen', group: 'Allgemein', shortcut: 'Mod+,', run: () => void openSettings() });
+  cmd({ id: 'shell.trash', title: 'Papierkorb zeigen', group: 'Allgemein', keywords: 'wiederherstellen gelöscht', run: () => void openPalette('trash') });
+  cmd({ id: 'shell.shortcuts', title: 'Tastenkürzel zeigen', group: 'Allgemein', keywords: 'hilfe', run: () => void openPalette('shortcuts') });
 }
 
 export { runCommand };

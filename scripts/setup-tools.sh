@@ -26,6 +26,10 @@ REPOS=(
   Leonxlnx/taste-skill
   morluto/rea
   emilkowalski/skills
+  cloudflare/security-audit-skill
+  Leonxlnx/unlazy
+  kaankiziltug/logo-design-skill
+  ypinpo/skill-finder
 )
 
 ok=(); failed=()
@@ -67,6 +71,19 @@ for s in emil-design-eng animate review-animations improve-animations find-anima
          remove-animations animation-performance gestures choreograph break-ui animation-vocabulary; do
   sync "emilkowalski-skills/skills/$s" "emil-${s#emil-}"
 done
+# Sicherheitsprüfung (Cloudflare), Abschluss-Disziplin (unlazy; dessen Stop-Hook wird bewusst NICHT installiert),
+# Logo-Gestaltung und Skill-Suche. unlazy und skill-finder liegen als Skill direkt in der Wurzel ihres Repos.
+sync security-audit-skill/skills/security-audit               security-audit
+sync logo-design-skill/skills/logo-design                     logo-design
+sync_root() {
+  local repo="$1" name="$2"
+  [ -f "$TOOLS/$repo/SKILL.md" ] || { failed+=("skill:$name"); return; }
+  rm -rf "${SKILLS:?}/$name"; mkdir -p "$SKILLS/$name"
+  ( cd "$TOOLS/$repo" && find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec cp -R {} "$SKILLS/$name/" \; )
+  ok+=("skill:$name")
+}
+sync_root unlazy       unlazy
+sync_root skill-finder skill-finder
 # ECC bringt 328 Skills und 72 Agenten mit. Hier nur die, die zu diesem Stack passen;
 # die Hooks von ECC werden bewusst NICHT installiert (sie führen bei jedem Tool-Aufruf Code aus).
 for s in tdd-workflow verification-loop coding-standards frontend-patterns backend-patterns \
