@@ -6,6 +6,8 @@ import type { EntryKind } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { isHiddenName, normalizeVaultPath } from './paths';
+import { writeFileAtomic } from './fsutil';
+import { uniqueName } from './vault';
 
 const KINDS: EntryKind[] = ['folder', 'chat', 'note', 'canvas', 'card', 'focus', 'web', 'image', 'other'];
 
@@ -30,6 +32,21 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
     const { path: p, content, ifMtime } = req.body ?? {};
     if (typeof content !== 'string') throw new HttpError(400, '"content" fehlt');
     res.json(await vault.writeFile(requireString(p, 'path'), content, typeof ifMtime === 'number' ? ifMtime : undefined));
+  });
+
+  // Binary upload (pictures dropped or pasted on a canvas, chat attachments). Body = raw bytes.
+  r.post('/vault/upload', express.raw({ type: () => true, limit: '64mb' }), async (req, res) => {
+    const folder = normalizeVaultPath(typeof req.query.folder === 'string' ? req.query.folder : '');
+    const rawName = path.basename(requireString(req.query.name, 'name')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+    const ext = path.extname(rawName);
+    if (!ext || rawName.startsWith('.')) throw new HttpError(400, 'Dateiname braucht eine Endung');
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Leere Datei');
+    const folderAbs = await vault.abs(folder);
+    const name = await uniqueName(folderAbs, path.basename(rawName, ext), ext);
+    await writeFileAtomic(path.join(folderAbs, name), req.body);
+    const rel = folder ? `${folder}/${name}` : name;
+    hub.broadcast({ type: 'vault.changed', paths: [rel] });
+    res.json(await vault.entry(rel));
   });
 
   r.post('/vault/create', async (req, res) => {

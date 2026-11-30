@@ -114,6 +114,12 @@ export const api = {
   fs: {
     list: (path?: string) => request<FsListing>('GET', '/api/fs/list' + (path ? q({ path }) : '')),
   },
+  /** Uploads a binary file (picture, attachment) into a vault folder; the name is made unique. */
+  upload: async (folder: string, file: Blob, name: string): Promise<VaultEntry> => {
+    const res = await fetch('/api/vault/upload' + q({ folder, name }), { method: 'POST', body: file });
+    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({})))?.error ?? res.statusText);
+    return (await res.json()) as VaultEntry;
+  },
   providers: () => request<ProviderInfo[]>('GET', '/api/providers'),
   activity: () => request<ActivityItem[]>('GET', '/api/activity'),
   chats: {

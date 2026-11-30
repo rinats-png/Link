@@ -241,6 +241,8 @@ interface CanvasNodeBase {
   height: number;
   /** JSON-Canvas-Farbe: "1".."6" (Palette) oder "#rrggbb". */
   color?: string;
+  /** Textgröße des Inhalts, 0.5 … 2 (Standard 1). Tessera-Erweiterung. */
+  zoom?: number;
 }
 
 /** Zeigt eine Vault-Datei: Chat, Notiz, Karte, Bild, Web-Seite oder eine andere Canvas. */
@@ -425,6 +427,7 @@ export type CardResponse =
 //   PUT    /api/vault/file                 { path, content, ifMtime? } → { mtime } (409 bei Konflikt mit ifMtime)
 //   POST   /api/vault/create               { folder, kind: EntryKind, name? } → VaultEntry   (legt Datei mit Standardinhalt an, Name wird eindeutig gemacht)
 //   POST   /api/vault/move                 { from, to } → { path }                 (umbenennen/verschieben; Canvas- und Fokus-Verweise werden nachgezogen)
+//   POST   /api/vault/upload?folder=&name=  (Rohdaten im Body, max. 64 MB) → VaultEntry   (Name wird eindeutig gemacht)
 //   DELETE /api/vault/file?path=           → { trashId }                           (in den Papierkorb, 3 Tage wiederherstellbar)
 //   GET    /api/vault/trash                → TrashItem[]
 //   POST   /api/vault/restore              { trashId } → { path }
