@@ -279,6 +279,30 @@ try {
   } else console.log('  (no terminal in the dock, skipped)');
   console.log('✓ Ctrl+K');
 
+  // ── 8. Esc closes the topmost layer first: menu → dialog → panel → enlarged tile ──
+  await open('Beispiel/Zwei nebeneinander.focus');
+  const head = page.locator('.focus-tile .ft-head').first();
+  await head.waitFor();
+  await head.dblclick({ position: { x: 60, y: 10 } });
+  await page.locator('.focus-max').waitFor();
+  await page.keyboard.press(`${mod}+k`);
+  await palette.waitFor();
+  await page.keyboard.type('Verbrauch zeigen');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-panel-host]').waitFor();
+  await page.evaluate(() => void window.__tesseraOverlays.confirmDialog({ title: 'Oben' }));
+  await dlg.waitFor();
+  await page.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
+  assert.ok(await page.locator('[data-panel-host]').isVisible(), 'dialog closed first, panel stays');
+  assert.ok(await page.locator('.focus-max').isVisible());
+  await page.keyboard.press('Escape');
+  await page.locator('[data-panel-host]').waitFor({ state: 'detached' });
+  assert.ok(await page.locator('.focus-max').isVisible(), 'panel closed, enlarged tile stays');
+  await page.keyboard.press('Escape');
+  await page.locator('.focus-max').waitFor({ state: 'detached' });
+  console.log('✓ Esc order');
+
   assert.deepEqual(errors.filter((e) => !/steps|not a function|kaputt/i.test(e)), [], 'no page errors');
   console.log('ui-fixes ok');
 } catch (err) {

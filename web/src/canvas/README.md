@@ -2,7 +2,10 @@
 
 `CanvasView` zeigt eine `.canvas`-Datei (JSON Canvas 1.0). Die Datei ist die Wahrheit: `store.ts` parst sie,
 schreibt jede Änderung entprellt zurück (unbekannte Felder bleiben erhalten) und übernimmt Änderungen von außen
-sofort. Während eines Zugs liegen die gezogenen Rechtecke in `overrides` und werden am Ende auf den dann
+sofort. Kaputte Knoten/Kanten (kein Objekt, keine ID, keine Position, Pfeil ins Leere) werden beim Einlesen
+übersprungen und beim Speichern unverändert wieder angehängt; fremde Knotentypen erscheinen als Platzhalter.
+Unveränderte Knoten und Kanten behalten nach jeder Änderung ihre Identität (`shareStructure`), so rendern nur
+die geänderten Elemente neu. Während eines Zugs liegen die gezogenen Rechtecke in `overrides` und werden am Ende auf den dann
 aktuellen Stand gesetzt.
 
 | Datei | Inhalt |
@@ -12,6 +15,7 @@ aktuellen Stand gesetzt.
 | `EdgeLayer.tsx` | Pfeile (SVG), Beschriftungen, Hilfslinien |
 | `Hud.tsx` | Werkzeugleiste der Auswahl, Übersichtskarte + Zoom, Suche |
 | `ops.ts` | Anlegen, Kopieren/Einfügen, Fokus, Raster, Rahmen, Ablegen |
+| `doc.ts` | reine Dokument-Logik: tolerant lesen (`readCanvas`), zurückschreiben (`writeCanvas`), strukturelles Teilen |
 | `geometry.ts` | Rechtecke, Seiten, Bézier, Einrasten |
 | `commands.ts` | Befehle (Gruppe „Canvas“), aktive Canvas, „Nur Canvas“, `request('reveal')` |
 | `api.ts` | öffentliche Schnittstelle (unten) |
@@ -51,8 +55,8 @@ getCanvasStore(canvasPath): CanvasStore
 ```
 `CanvasStore`: `state` (doc, index, selection, view …), `store` (zustand-StoreApi), `mutate(fn, { record?, coalesce? })`
 (Undo-Schritt, schreibt die Datei), `undo()`, `redo()`, `select(ids, { add?, toggle? })`, `addNode`, `updateNode`,
-`updateEdge`, `removeNodes`, `rectOf(id)`, `controller` (nur solange montiert: `reveal`, `fitAll`, `zoomAt`,
-`viewCenter`, `ensureVisible`, `setView`).
+`updateEdge`, `removeNodes`, `rectOf(id)`, `controller` (der zuletzt montierten, noch lebenden Ansicht; null ohne
+Ansicht: `reveal`, `fitAll`, `zoomAt`, `viewCenter`, `ensureVisible`, `setView`).
 
 ## Dateikonventionen
 - Neue Dateien landen im Ordner der Canvas. Chat-Knoten 460×560, Notiz 380×320, Karte 480×380.
