@@ -93,8 +93,16 @@ export function applySettings(s: Settings): void {
 
   const theme = resolvedTheme(s);
   const tokens = { ...paletteTokens(s.palette, theme), ...accentTokens(s, theme) };
-  for (const [name, value] of Object.entries(tokens)) html.style.setProperty(name, value);
+  for (const [name, value] of Object.entries(tokens)) {
+    // Opaque mode (tokens.css): leave ground and glass to its fallbacks, which build on the world's colours.
+    if (opaque() && (name === '--ground' || name.startsWith('--glass-'))) html.style.removeProperty(name);
+    else html.style.setProperty(name, value);
+  }
 }
+
+/** No backdrop blur, or the system asks for less transparency. */
+const opaque = () =>
+  (!CSS.supports('backdrop-filter', 'blur(1px)') && !CSS.supports('-webkit-backdrop-filter', 'blur(1px)')) || matchMedia('(prefers-reduced-transparency: reduce)').matches;
 
 /** The user's own accent (preset variant for the theme) as tokens; empty while the colour world's accent applies. */
 export function accentTokens(s: Pick<Settings, 'accent'>, theme: 'dark' | 'light'): Record<string, string> {

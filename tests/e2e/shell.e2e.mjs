@@ -300,7 +300,7 @@ await scenario('shell', async ({ app, browser, step }) => {
   await settings.getByRole('button', { name: 'Aussehen' }).click();
   await settings.getByRole('button', { name: 'Hell', exact: true }).click();
   await page.locator('html[data-theme="light"]').waitFor();
-  await settings.getByRole('button', { name: 'Kupfer' }).click();
+  await settings.getByRole('button', { name: 'Akzent der Farbwelt' }).click();
   await settings.getByRole('button', { name: 'Dunkel', exact: true }).click();
   await page.keyboard.press('Escape');
 

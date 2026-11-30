@@ -1245,28 +1245,14 @@
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
-/* Farbwelt: Vorschau und Kacheln tragen ihre Farben als Variablen im Inline-Stil. Abgeleitete Tokens, die in
-   tokens.css auf :root aus var() gebildet werden, müssen hier neu gebildet werden, sonst blieben sie bei :root. */
+/* Farbwelt: Vorschau und Kacheln tragen Farben, Grund und Glas ihrer Welt als Variablen im Inline-Stil. Was
+   tokens.css auf :root aus var() bildet, wird hier neu gebildet, sonst bliebe es bei den Farben der App. */
 .pal-preview,
 .pal-tile {
-  --glass-1-bg: color-mix(in oklab, var(--surface-2) 46%, transparent);
-  --glass-2-bg: color-mix(in oklab, var(--surface-2) 64%, transparent);
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
   --working: var(--accent-2);
   color: var(--text);
   background: var(--ground);
-}
-:root[data-theme='light'] .pal-preview,
-:root[data-theme='light'] .pal-tile {
-  --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
-  --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .pal-preview,
-  :root:not([data-theme]) .pal-tile {
-    --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
-    --glass-2-bg: color-mix(in oklab, var(--surface-2) 76%, transparent);
-  }
 }
 .pal-preview {
   display: grid;
@@ -1316,6 +1302,8 @@
   padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
   background: var(--glass-2-bg);
+  -webkit-backdrop-filter: var(--glass-blur-2);
+  backdrop-filter: var(--glass-blur-2);
 }
 .pp-card strong {
   font-size: var(--fs-md);
@@ -1372,6 +1360,11 @@
 .pal-tile:active {
   transform: scale(0.97);
 }
+@media (hover: hover) {
+  .pal-tile:hover {
+    border-color: var(--line-strong);
+  }
+}
 /* --accent-line and --ring stay the app's (they are formed on :root), so the chosen tile is marked in the app's accent. */
 .pal-tile[aria-checked='true'] {
   border-color: var(--accent-line);
@@ -1422,10 +1415,9 @@
 .pal-tile-name {
   padding: 0 var(--s1);
   font-size: var(--fs-sm);
+  line-height: 1.3;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .pal-custom {

@@ -6,15 +6,23 @@ Bereich, keine Menüleisten, keine Dialogfluten.
 
 ## Farbe
 
-Verteilung als Orientierung: **~65 % Hauptfarbe** (tiefes Petrol: `--bg` als Grund der Canvas und der
+Verteilung als Orientierung: **~65 % Hauptfarbe** (tiefer, dunkler Grundton: `--bg` als Grund der Canvas und der
 Arbeitsfläche, `--surface` für eingelassene Flächen wie Suchfeld, Codeblöcke, Segmentwahl), **~25 % Sekundär**
-(Schiefer-Petrol: `--surface-2` als Rahmen der App — Seitenleiste, Tab-Leiste, Dock, Panels — sowie für
-Canvas-Elemente, Felder, Menüs und Dialoge; `--surface-3` für Hover und Gedrücktes; Linien), **~10 % Akzent**
-(Kupfer `--accent`; Seegrün `--accent-2` als stiller zweiter Akzent).
+(`--surface-2` als Rahmen der App — Seitenleiste, Tab-Leiste, Dock, Panels — sowie für Canvas-Elemente, Felder,
+Menüs und Dialoge; `--surface-3` für Hover und Gedrücktes; Linien), **~10 % Akzent** (`--accent`, warm; `--accent-2`
+als stiller zweiter Akzent).
+
+**Farbwelten.** Die Farben kommen aus einer Farbwelt (`web/src/lib/palette.ts`), die der Nutzer unter Einstellungen →
+Aussehen wählt. Standard ist „Schiefer & Pfirsich“; dazu Moos & Honig, Kaminabend, Tinte & Sand, Graphit & Koralle,
+Petrol & Kupfer und „Eigene“ (aus einem Farbton abgeleitet, mit festen OKLCH-Helligkeitsstufen, damit jeder Farbton
+lesbar bleibt). Eine Farbwelt trägt Farben, Grund (Lichtfelder) und Glaswerte als Daten; sie wird als aufgelöste
+Werte inline auf `<html>` gesetzt, `tokens.css` trägt Schiefer als Vorgabe. Ein selbst gewählter Akzent hat Vorrang
+vor dem der Farbwelt. **Kein Lila/Violett** in Vorgaben und kuratierten Farbwelten (die Canvas-Farbe „6“ ist Inhalt
+des Nutzers und bleibt).
 
 - Nur Tokens aus `web/src/styles/tokens.css`. Nie feste Farbwerte, nie eigene Grautöne.
-- `--accent` (Kupfer) ist knapp: primäre Aktion, aktive Auswahl, „braucht dich“. Höchstens ein Akzent-Knopf je Ansicht.
-- `--accent-2` (Seegrün) heißt „arbeitet / fließt“: laufende Agenten, Flow-Pfeile in Bewegung, Fortschritt.
+- `--accent` ist knapp: primäre Aktion, aktive Auswahl, „braucht dich“. Höchstens ein Akzent-Knopf je Ansicht.
+- `--accent-2` heißt „arbeitet / fließt“: laufende Agenten, Flow-Pfeile in Bewegung, Fortschritt.
 - Provider erkennt man an `--tone-claude | --tone-codex | --tone-demo | --tone-other` — nur als kleiner Punkt oder
   feine Linie, nie als Flächenfarbe.
 - Zustände: `--ok`, `--warn`, `--danger`. Rot nur für Zerstörendes und Fehler.
@@ -24,9 +32,9 @@ Canvas-Elemente, Felder, Menüs und Dialoge; `--surface-3` für Hover und Gedrü
 
 Tessera ist aus Milchglas über einem ruhigen Lichtgrund gebaut. Werte in `tokens.css`, Zuordnung in `styles/glass.css`.
 
-- **Grund** (`--ground`): tiefes Petrol mit zwei, drei großen, weich auslaufenden Lichtfeldern (Petrol-Türkis, ein
-  Hauch Seegrün, ein Hauch Kupfer), fest stehend, ohne Muster, ohne Bewegung. Die Canvas legt ihr Punktraster
-  (`--canvas-dot`) darüber. Hell: zarte Pastellfelder auf hellem Grund.
+- **Grund** (`--ground`): der dunkle Grundton der Farbwelt mit einem bis drei großen, weich auslaufenden Lichtfeldern
+  (Grundton, Akzent), fest stehend, ohne Muster, ohne Bewegung. Die Canvas legt ihr Punktraster (`--canvas-dot`)
+  darüber. Hell: zarte Pastellfelder auf hellem Grund.
 - **Drei Glas-Stufen**, jede = halbtransparente Füllung, 1 px `--glass-border`, feine Lichtkante `--glass-highlight`:
   1. Rahmen der App (Seitenleiste, Tab-Leiste, Dock, Handy-Leisten): `--glass-1-bg`, **ohne** echte Unschärfe
      (sie läge nur über dem weichen Grund und kostet beim Ziehen viel).

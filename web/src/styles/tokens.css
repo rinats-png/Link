@@ -114,7 +114,6 @@
    */
   --ground:
     radial-gradient(60% 70% at 30% 18%, rgba(64, 112, 186, 0.34), transparent 72%),
-    radial-gradient(45% 55% at 96% 6%, rgba(64, 112, 186, 0), transparent 70%),
     radial-gradient(55% 60% at 82% 104%, rgba(240, 165, 131, 0.12), transparent 72%),
     var(--bg);
   --glass-1-bg: color-mix(in oklab, var(--surface-2) 46%, transparent);
@@ -174,7 +173,6 @@
   --surface-3-solid: #e0e5ee;
   --ground:
     radial-gradient(60% 70% at 30% 18%, rgba(179, 203, 250, 0.42), transparent 72%),
-    radial-gradient(45% 55% at 96% 6%, rgba(179, 203, 250, 0), transparent 70%),
     radial-gradient(55% 60% at 82% 104%, rgba(242, 189, 165, 0.3), transparent 72%),
     var(--bg);
   --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
@@ -211,7 +209,6 @@
     --surface-3-solid: #e0e5ee;
     --ground:
       radial-gradient(60% 70% at 30% 18%, rgba(179, 203, 250, 0.42), transparent 72%),
-      radial-gradient(45% 55% at 96% 6%, rgba(179, 203, 250, 0), transparent 70%),
       radial-gradient(55% 60% at 82% 104%, rgba(242, 189, 165, 0.3), transparent 72%),
       var(--bg);
     --glass-1-bg: color-mix(in oklab, var(--surface-2) 58%, transparent);
