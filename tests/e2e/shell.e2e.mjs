@@ -234,9 +234,16 @@ try {
   await settings.getByRole('button', { name: 'Neue Chats' }).click();
   await settings.getByRole('radio', { name: /Immer fragen/ }).waitFor();
   await settings.getByRole('button', { name: 'Modell-Routing' }).click();
+  // A select when the server lists models for the default AI, a text field otherwise.
   const planner = settings.getByLabel(/^Planer/);
-  await planner.fill('mein-planer');
-  await planner.press('Enter');
+  let plannerValue = 'mein-planer';
+  if ((await planner.evaluate((e) => e.tagName)) === 'SELECT') {
+    plannerValue = await planner.evaluate((e) => [...e.options].map((o) => o.value).filter((v) => v !== e.value).pop() ?? e.value);
+    await planner.selectOption(plannerValue);
+  } else {
+    await planner.fill(plannerValue);
+    await planner.press('Enter');
+  }
   await settings.getByRole('button', { name: 'KIs' }).click();
   await settings.getByRole('button', { name: 'Neu prüfen' }).click();
   await settings.getByRole('button', { name: 'Benachrichtigungen' }).click();
@@ -250,7 +257,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent')), '#62b59c');
   await page.getByRole('button', { name: 'Einstellungen' }).click();
   await settings.getByRole('button', { name: 'Modell-Routing' }).click();
-  assert.equal(await settings.getByLabel(/^Planer/).inputValue(), 'mein-planer');
+  assert.equal(await settings.getByLabel(/^Planer/).inputValue(), plannerValue);
   await settings.getByRole('button', { name: 'Aussehen' }).click();
   await settings.getByRole('button', { name: 'Hell', exact: true }).click();
   await page.locator('html[data-theme="light"]').waitFor();
