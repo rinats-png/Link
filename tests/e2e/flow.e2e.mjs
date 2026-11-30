@@ -119,18 +119,17 @@ try {
     decides.push(route.request().postDataJSON());
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   });
-  await page.route('**/api/flows/waiting**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  const items = [
+    { id: 'w1', kind: 'ask-first', text: 'Antwort von Planer wartet auf dich', preview: 'Plan: 1. Liste 2. Speichern', edgeId: 'e1', nodeId: 'a', at: Date.now() },
+    { id: 'w2', kind: 'no-route', text: 'Antwort von Prüfer passt zu keinem Pfeil', nodeId: 'c', options: ['PASS', 'FAIL'], at: Date.now() },
+    { id: 'w3', kind: 'ask-first', text: 'Antwort von Bauer wartet auf dich', edgeId: 'e2', nodeId: 'b', at: Date.now() },
+  ];
+  // The (simulated) engine still lists what nobody decided yet.
+  await page.route('**/api/flows/waiting**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(items.filter((i) => !decides.some((d) => d.itemId === i.id))) }),
+  );
   const emit = (event) => page.evaluate((e) => window.__tesseraFlow.emit(e), event);
-  await emit({
-    type: 'flow.waiting',
-    canvas: CANVAS,
-    groupId: 'g1',
-    items: [
-      { id: 'w1', kind: 'ask-first', text: 'Antwort von Planer wartet auf dich', preview: 'Plan: 1. Liste 2. Speichern', edgeId: 'e1', nodeId: 'a', at: Date.now() },
-      { id: 'w2', kind: 'no-route', text: 'Antwort von Prüfer passt zu keinem Pfeil', nodeId: 'c', options: ['PASS', 'FAIL'], at: Date.now() },
-      { id: 'w3', kind: 'ask-first', text: 'Antwort von Bauer wartet auf dich', edgeId: 'e2', nodeId: 'b', at: Date.now() },
-    ],
-  });
+  await emit({ type: 'flow.waiting', canvas: CANVAS, groupId: 'g1', items });
   await page.locator('.flow-state', { hasText: 'wartet auf dich (3)' }).click();
   await eventually(async () => (await page.locator('.edge[data-edge="e1"]').getAttribute('class')).includes('is-waiting'), 3000, 'waiting arrow');
   const pop = page.locator('.flow-waiting');
@@ -152,10 +151,13 @@ try {
   );
   assert.ok(decides.every((d) => d.canvas === CANVAS && d.groupId === 'g1'));
 
+  await page.locator('.flow-waiting').waitFor({ state: 'detached' });
+  await eventually(async () => !(await page.locator('.edge[data-edge="e2"]').getAttribute('class')).includes('is-waiting'), 3000, 'nothing waits');
+
   // Simulated flow.hop → the arrow runs.
   await emit({ type: 'flow.hop', canvas: CANVAS, groupId: 'g1', edgeId: 'e2', runId: 'r1' });
   await eventually(async () => (await page.locator('.edge[data-edge="e2"]').getAttribute('class')).includes('is-active'), 3000, 'active arrow');
-  await page.locator('.edge[data-edge="e2"] .edge-lights').waitFor();
+  await page.locator('.edge[data-edge="e2"] .edge-lights').waitFor({ state: 'attached' });
   await eventually(async () => !(await page.locator('.edge[data-edge="e2"]').getAttribute('class')).includes('is-active'), 5000, 'light goes out');
 
   // Dissolve keeps the frame.

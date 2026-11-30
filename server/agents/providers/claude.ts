@@ -2,12 +2,14 @@ import path from 'node:path';
 import type { AgentAnswer, AgentQuestion, ChatStep, ProviderInfo } from '@shared/types';
 import { readJson, writeJson } from '../../vault/fsutil';
 import { clipDetail, clipOutput, labelForTool, THINK_LABEL, truncate } from '../labels';
+import { commandDecision } from '../permissions';
 import { findExecutable } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
 type Sdk = typeof import('@anthropic-ai/claude-agent-sdk');
 type PermissionResult = import('@anthropic-ai/claude-agent-sdk').PermissionResult;
 type PermissionUpdate = import('@anthropic-ai/claude-agent-sdk').PermissionUpdate;
+type HookCallback = import('@anthropic-ai/claude-agent-sdk').HookCallback;
 type SDKMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage;
 
 /** Tools that only look. In `readonly` everything else is denied without asking. */
@@ -16,6 +18,8 @@ const READ_TOOLS = new Set([
   'ToolSearch', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ExitPlanMode', 'EnterPlanMode',
 ]);
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
+const READONLY_DENIAL = 'Dieser Chat darf nur lesen. Erkläre stattdessen, was du ändern würdest.';
 
 const MODELS = [
   { id: 'default', label: 'Standard' },
@@ -34,7 +38,8 @@ const isInside = (dir: string, p: string) => {
 /**
  * Claude Code through @anthropic-ai/claude-agent-sdk (which drives the installed `claude` CLI).
  * Permissions: readonly → reads only, everything else denied · ask → every edit and command asks ·
- * edits → acceptEdits (edits inside the working dirs pass), commands ask · full → bypassPermissions.
+ * edits → edits inside the working dirs pass, commands ask · full → bypassPermissions.
+ * Shell commands on the read-only positive list (permissions.ts) pass in every mode.
  */
 export class ClaudeProvider implements Provider {
   readonly id = 'claude';
@@ -96,10 +101,9 @@ export class ClaudeProvider implements Provider {
       opts: { signal: AbortSignal; suggestions?: PermissionUpdate[] },
     ): Promise<PermissionResult> => {
       if (name === 'AskUserQuestion') return this.question(input, sink);
-      if (turn.permission === 'readonly' && !READ_TOOLS.has(name)) {
-        return { behavior: 'deny', message: 'Dieser Chat darf nur lesen. Erkläre stattdessen, was du ändern würdest.' };
-      }
-      if (turn.permission === 'full' || READ_TOOLS.has(name)) return { behavior: 'allow', updatedInput: input };
+      const shell = SHELL_TOOLS.has(name) ? commandDecision(turn.permission, String(input.command ?? '')) : undefined;
+      if (shell === 'deny' || (turn.permission === 'readonly' && !shell && !READ_TOOLS.has(name))) return { behavior: 'deny', message: READONLY_DENIAL };
+      if (turn.permission === 'full' || shell === 'allow' || READ_TOOLS.has(name)) return { behavior: 'allow', updatedInput: input };
       if (turn.permission === 'edits' && EDIT_TOOLS.has(name)) {
         const file = String(input.file_path ?? input.notebook_path ?? '');
         if (file && roots.some((r) => isInside(r, path.resolve(turn.cwd, file)))) return { behavior: 'allow', updatedInput: input };
@@ -115,7 +119,19 @@ export class ClaudeProvider implements Provider {
         : { behavior: 'allow', updatedInput: input };
     };
 
-    const permissionMode = turn.permission === 'full' ? 'bypassPermissions' : turn.permission === 'edits' ? 'acceptEdits' : 'default';
+    // `edits` runs in `default` too: acceptEdits would let the CLI run file commands (`printf > x`, mkdir, mv …)
+    // without asking us; in `default` those reach canUseTool, which allows edits inside the working dirs itself.
+    const permissionMode = turn.permission === 'full' ? 'bypassPermissions' : 'default';
+    // readonly: the hook runs before the CLI's own shortcuts (allow rules, commands it deems harmless),
+    // so nothing outside the read tools and the read-only command list gets through.
+    const readonlyGate: HookCallback = async (hookInput) => {
+      if (hookInput.hook_event_name !== 'PreToolUse') return {};
+      const name = hookInput.tool_name;
+      const input = (hookInput.tool_input ?? {}) as Record<string, unknown>;
+      if (name === 'AskUserQuestion' || READ_TOOLS.has(name)) return {};
+      if (SHELL_TOOLS.has(name) && commandDecision('readonly', String(input.command ?? '')) === 'allow') return {};
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: READONLY_DENIAL } };
+    };
     const q = sdk.query({
       prompt: turn.prompt,
       options: {
@@ -130,6 +146,7 @@ export class ClaudeProvider implements Provider {
         permissionMode,
         allowDangerouslySkipPermissions: permissionMode === 'bypassPermissions' || undefined,
         canUseTool,
+        hooks: turn.permission === 'readonly' ? { PreToolUse: [{ hooks: [readonlyGate] }] } : undefined,
         abortController: abort,
         env,
         stderr: (d) => {

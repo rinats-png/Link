@@ -16,7 +16,7 @@ import {
   type TurnUsage,
 } from '@shared/types';
 import { placeNode, PLACE_GAP } from '../cards';
-import type { ChatService, SendOptions, ServerContext, TurnHooks, TurnInfo } from '../context';
+import type { ChatService, QueuedItem, SendOptions, ServerContext, TurnHooks, TurnInfo } from '../context';
 import { HttpError } from '../errors';
 import { readJson, writeJson } from '../vault/fsutil';
 import { dirnameOf, displayName, isSameOrBelow, joinVault, normalizeVaultPath } from '../vault/paths';
@@ -24,6 +24,7 @@ import { remapPath } from '../vault/refs';
 import { sanitizeName, uniqueName } from '../vault/vault';
 import { assistantPrompt } from './assistant-prompt';
 import { truncate } from './labels';
+import { decisionLabel } from './permissions';
 import { ClaudeProvider } from './providers/claude';
 import { CodexProvider } from './providers/codex';
 import { DemoProvider } from './providers/demo';
@@ -36,6 +37,10 @@ const HISTORY_MAX = 24;
 const STOP_GRACE_MS = 5000;
 export const SLOT_WAIT_LABEL = 'wartet auf einen freien Platz';
 export const RESTART_ERROR = 'Beim Neustart unterbrochen';
+/** Where the options of queued messages live, so they survive a restart (`.chat` keeps only id, text, at). */
+export const QUEUE_OPTIONS_FILE = 'chat-queue.json';
+
+type StoredQueueOpts = Record<string, { path: string; opts: SendOptions }>;
 
 interface PendingAsk {
   request: AgentRequest;
@@ -47,11 +52,15 @@ interface Run {
   messageId: string;
   text: string;
   opts: SendOptions;
+  /** Set when the message waited in chat.queue. */
+  queueId?: string;
   workdir: string;
   provider: string;
   model?: string;
   routed?: string;
   stopped: boolean;
+  /** Stopped because the server shuts down: the message is marked like a turn cut off by a restart. */
+  shutdown?: boolean;
   deleted: boolean;
   finished: boolean;
   hasSlot: boolean;
@@ -112,7 +121,12 @@ export class ChatRuntime implements ChatService {
   private live = new Map<string, ChatFile>();
   private runs = new Map<string, Run>();
   private locks = new Map<string, Promise<unknown>>();
-  private queueOpts = new Map<string, SendOptions>();
+  /** Options of queued messages by queue id (persisted in QUEUE_OPTIONS_FILE). */
+  private queueOpts = new Map<string, { path: string; opts: SendOptions }>();
+  private queueLoaded: Promise<void>;
+  private queueFile: string;
+  private queueWrite: Promise<void> = Promise.resolve();
+  private closing = false;
   private hooks: TurnHooks[] = [];
   private active = 0;
   private waiters: Run[] = [];
@@ -123,12 +137,19 @@ export class ChatRuntime implements ChatService {
 
   constructor(private ctx: ServerContext) {
     this.recentFile = path.join(ctx.config.appDir, 'activity.json');
+    this.queueFile = path.join(ctx.config.appDir, QUEUE_OPTIONS_FILE);
+    this.queueLoaded = readJson<StoredQueueOpts>(this.queueFile, {})
+      .then((stored) => {
+        for (const [id, v] of Object.entries(stored ?? {})) if (v && typeof v.path === 'string' && v.opts) this.queueOpts.set(id, v);
+      })
+      .catch((err) => console.error('[agents] reading queue options failed:', err));
     for (const p of [new ClaudeProvider({ stateDir: ctx.config.appDir }), new CodexProvider(), new DemoProvider({ placeCard: (c, n, h) => this.placeCard(c, n, h) })]) {
       this.providers.set(p.id, p);
     }
     ctx.bus.on('vault.moved', ({ from, to }) => this.onMoved(from, to));
     ctx.bus.on('vault.deleted', ({ path: p }) => this.onDeleted(p));
     ctx.bus.on('settings.changed', () => this.wakeWaiters());
+    ctx.onClose?.(() => this.close());
   }
 
   registerProvider(p: Provider): void {
@@ -237,23 +258,38 @@ export class ChatRuntime implements ChatService {
     const p = this.norm(path);
     const body = typeof text === 'string' ? text.trim() : '';
     if (!body && !opts.attachments?.length) throw new HttpError(400, 'Nachricht ist leer');
+    if (this.closing) throw new HttpError(503, 'Der Server wird gerade beendet');
 
     if (this.runs.has(p)) {
       const id = nanoid(10);
-      await this.update(p, (c) => {
-        (c.queue ??= []).push({ id, text: body, at: Date.now() });
-      });
-      if (Object.keys(opts).length) this.queueOpts.set(id, opts);
+      await this.queueLoaded;
+      // Options first: the turn may end while the chat file is written and take this item right away.
+      if (Object.keys(opts).length) {
+        this.queueOpts.set(id, { path: p, opts });
+        this.saveQueueOpts();
+      }
+      try {
+        await this.update(p, (c) => {
+          (c.queue ??= []).push({ id, text: body, at: Date.now() });
+        });
+      } catch (err) {
+        if (this.queueOpts.delete(id)) this.saveQueueOpts();
+        throw err;
+      }
       this.activitySoon();
       return { queued: true, id };
     }
+    return this.startTurn(p, body, opts);
+  }
 
+  private async startTurn(p: string, body: string, opts: SendOptions, queueId?: string): Promise<{ messageId: string }> {
     // Claim the chat synchronously so a concurrent send queues instead of starting a second run.
     const run: Run = {
       path: p,
       messageId: nanoid(10),
       text: body,
       opts,
+      ...(queueId ? { queueId } : {}),
       workdir: '',
       provider: '',
       stopped: false,
@@ -336,7 +372,7 @@ export class ChatRuntime implements ChatService {
       if (!chat) throw new Error('Chat nicht geladen');
       run.workdir = await this.workdirOf(run.path, chat);
       run.provider = chat.provider;
-      this.ctx.bus.emit('chat.started', { path: run.path, messageId: run.messageId, workdir: run.workdir });
+      this.ctx.bus.emit('chat.started', { path: run.path, messageId: run.messageId, workdir: run.workdir, ...this.marks(run) });
 
       const provider = this.providers.get(chat.provider);
       if (!provider) throw new Error(`Unbekannte KI „${chat.provider}“`);
@@ -355,8 +391,18 @@ export class ChatRuntime implements ChatService {
       }
       run.model = model;
 
-      const { prompt, systemAppend, addDirs, attachments } = this.buildPrompt(run, chat, provider);
       const info0 = this.turnInfo(run, chat);
+      const extra: string[] = [];
+      for (const h of this.hooks) {
+        if (!h.context) continue;
+        try {
+          const r = await h.context(info0);
+          if (typeof r === 'string' && r.trim()) extra.push(r.trim());
+        } catch (err) {
+          console.error('[agents] onTurn.context failed:', err);
+        }
+      }
+      const { prompt, systemAppend, addDirs, attachments } = this.buildPrompt(run, chat, provider, extra);
       for (const h of this.hooks) {
         if (!h.before) continue;
         try {
@@ -435,12 +481,13 @@ export class ChatRuntime implements ChatService {
     await this.finalize(run, error, usage);
   }
 
-  private buildPrompt(run: Run, chat: ChatFile, provider: Provider) {
+  private buildPrompt(run: Run, chat: ChatFile, provider: Provider, extra: string[] = []) {
     const { config, projects } = this.ctx;
     const conv = chat.messages.slice(chat.clearedAt ?? 0).filter((m) => m.id !== run.messageId);
     conv.pop(); // the user message of this turn
     const hidden: string[] = [];
     if (!chat.sessionId && conv.length) hidden.push(historyContext(conv));
+    hidden.push(...extra);
     if (run.opts.hiddenContext) hidden.push(run.opts.hiddenContext);
 
     const assistantMode = chat.assistant === true || !projects.projectFor(run.path);
@@ -483,6 +530,11 @@ export class ChatRuntime implements ChatService {
     };
   }
 
+  /** tag/queueId for chat.started and chat.finished. */
+  private marks(run: Run): { tag?: string; queueId?: string } {
+    return { ...(run.opts.tag !== undefined ? { tag: run.opts.tag } : {}), ...(run.queueId ? { queueId: run.queueId } : {}) };
+  }
+
   private turnInfo(run: Run, chat: ChatFile): TurnInfo {
     return { path: run.path, messageId: run.messageId, workdir: run.workdir, provider: run.provider, model: run.model, prompt: run.text, chat: clone(chat) };
   }
@@ -517,15 +569,43 @@ export class ChatRuntime implements ChatService {
       if (m && m.status === 'waiting' && run.asks.size === 0) m.status = 'working';
     });
     if (run.asks.size === 0) this.ctx.hub.broadcast({ type: 'chat.status', path: p, status: 'working', messageId: run.messageId });
+    const now = Date.now();
+    for (const d of decisionLabel(pending.request, answer)) {
+      this.addStep(run, { id: nanoid(10), kind: 'other', label: d.label, ...(d.detail ? { detail: d.detail } : {}), ok: d.ok, at: now, endedAt: now });
+    }
     this.activitySoon();
     pending.resolve(answer);
   }
 
-  async stop(path: string): Promise<void> {
+  async stop(path: string, opts: { clearQueue?: boolean } = {}): Promise<void> {
     const p = this.norm(path);
+    if (opts.clearQueue) {
+      const chat = await this.read(p).catch(() => null);
+      if (chat?.queue?.length) await this.dequeue(p, () => true);
+    }
     const run = this.runs.get(p);
     if (run) return this.stopRun(run);
     if (!(await fs.stat(await this.ctx.vault.abs(p)).catch(() => null))) throw new HttpError(404, 'Chat nicht gefunden');
+  }
+
+  async dequeue(path: string, match: (item: QueuedItem) => boolean): Promise<number> {
+    const p = this.norm(path);
+    await this.queueLoaded;
+    const removed: string[] = [];
+    await this.update(p, (c) => {
+      c.queue = (c.queue ?? []).filter((q) => {
+        const o = this.queueOpts.get(q.id)?.opts ?? {};
+        const item: QueuedItem = { id: q.id, text: q.text, ...(o.via ? { via: o.via } : {}), ...(o.tag !== undefined ? { tag: o.tag } : {}) };
+        if (!match(item)) return true;
+        removed.push(q.id);
+        return false;
+      });
+    });
+    let changed = false;
+    for (const id of removed) changed = this.queueOpts.delete(id) || changed;
+    if (changed) this.saveQueueOpts();
+    if (removed.length) this.activitySoon();
+    return removed.length;
   }
 
   private stopRun(run: Run): void {
@@ -611,6 +691,8 @@ export class ChatRuntime implements ChatService {
       }
     }
 
+    // A failed turn keeps its error; a turn stopped by a shutdown is marked like one cut off by a restart.
+    const msgError = run.shutdown ? RESTART_ERROR : error && !run.stopped ? error : undefined;
     let final: ChatFile | undefined;
     if (!run.deleted) {
       try {
@@ -621,7 +703,7 @@ export class ChatRuntime implements ChatService {
             Object.assign(msg, extra);
             msg.status = status;
             msg.endedAt = now;
-            if (error && !run.stopped) msg.error = error;
+            if (msgError) msg.error = msgError;
             if (usage) msg.usage = usage;
             for (const s of msg.steps ?? []) s.endedAt ??= now;
           }
@@ -631,13 +713,7 @@ export class ChatRuntime implements ChatService {
         console.error('[agents] final write failed:', err);
       }
     }
-    run.finished = true;
-    this.live.delete(run.path);
-    this.runs.delete(run.path);
-
-    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status, messageId: run.messageId, ...(error && !run.stopped ? { error } : {}) });
-    this.ctx.bus.emit('chat.finished', { path: run.path, messageId: run.messageId, status, text, workdir: run.workdir, ...(usage ? { usage } : {}) });
-
+    // Before the run is released: whoever waits for "not busy" may delete the vault right after.
     if (final && !run.deleted) {
       const fm = final.messages.find((x) => x.id === run.messageId);
       await this.remember({
@@ -649,22 +725,71 @@ export class ChatRuntime implements ChatService {
         line: lineFor(fm),
       });
     }
+    run.finished = true;
+    this.live.delete(run.path);
+    this.runs.delete(run.path);
+
+    this.ctx.hub.broadcast({ type: 'chat.status', path: run.path, status, messageId: run.messageId, ...(error && !run.stopped ? { error } : {}) });
+    this.ctx.bus.emit('chat.finished', {
+      path: run.path,
+      messageId: run.messageId,
+      status,
+      text,
+      workdir: run.workdir,
+      ...(usage ? { usage } : {}),
+      ...this.marks(run),
+      ...(msgError ? { error: msgError } : {}),
+    });
     this.activitySoon();
 
-    // Queued messages go out one after another — but not after a stop.
-    if (final && status !== 'stopped' && final.queue?.length && !this.runs.has(run.path)) {
+    // Queued messages go out one after another, also after a stop (stop ends only the running turn).
+    if (final && !this.closing && final.queue?.length && !this.runs.has(run.path)) {
       const next = final.queue[0];
       try {
+        await this.queueLoaded;
         await this.update(run.path, (c) => {
           c.queue = (c.queue ?? []).filter((q) => q.id !== next.id);
         });
-        const opts = this.queueOpts.get(next.id) ?? {};
+        const opts = this.queueOpts.get(next.id)?.opts ?? {};
         this.queueOpts.delete(next.id);
-        await this.send(run.path, next.text, opts);
+        this.pruneQueueOpts(run.path, final.queue.map((q) => q.id));
+        this.saveQueueOpts();
+        if (!this.runs.has(run.path)) await this.startTurn(run.path, next.text, opts, next.id);
+        else await this.send(run.path, next.text, opts);
       } catch (err) {
         console.error('[agents] sending queued message failed:', err);
       }
     }
+  }
+
+  // ───────────── queue options ─────────────
+
+  /** Forgets options of `p` whose message is no longer queued (removed by someone else). */
+  private pruneQueueOpts(p: string, ids: string[]): void {
+    for (const [id, v] of this.queueOpts) if (v.path === p && !ids.includes(id)) this.queueOpts.delete(id);
+  }
+
+  private saveQueueOpts(): void {
+    const snapshot: StoredQueueOpts = Object.fromEntries(this.queueOpts);
+    this.queueWrite = this.queueWrite
+      .then(() => (Object.keys(snapshot).length ? writeJson(this.queueFile, snapshot) : fs.rm(this.queueFile, { force: true })))
+      .catch((err) => console.error('[agents] saving queue options failed:', err));
+  }
+
+  // ───────────── shutdown ─────────────
+
+  /** Stops every turn (marked as cut off by a restart), writes the chat files and waits for pending writes. */
+  private async close(): Promise<void> {
+    this.closing = true;
+    for (const run of this.runs.values()) {
+      run.shutdown = true;
+      this.stopRun(run);
+    }
+    while (this.runs.size) await new Promise((r) => setTimeout(r, 20));
+    if (this.activityTimer) clearTimeout(this.activityTimer);
+    this.activityTimer = undefined;
+    await this.queueWrite;
+    await Promise.all([...this.locks.values()].map((l) => l.catch(() => {})));
   }
 
   // ───────────── more chat actions ─────────────
@@ -680,11 +805,7 @@ export class ChatRuntime implements ChatService {
   }
 
   async removeQueued(path: string, id: string): Promise<void> {
-    this.queueOpts.delete(id);
-    await this.update(path, (c) => {
-      c.queue = (c.queue ?? []).filter((q) => q.id !== id);
-    });
-    this.activitySoon();
+    await this.dequeue(path, (q) => q.id === id);
   }
 
   /** New chat "<Name> · Zweig" next to the original with the messages up to and including `messageId`. */
@@ -787,6 +908,15 @@ export class ChatRuntime implements ChatService {
     remapKeys(this.runs);
     remapKeys(this.live);
     for (const [k, run] of this.runs) run.path = k;
+    let optsMoved = false;
+    for (const v of this.queueOpts.values()) {
+      const n = remapPath(v.path, from, to);
+      if (n !== null && n !== v.path) {
+        v.path = n;
+        optsMoved = true;
+      }
+    }
+    if (optsMoved) this.saveQueueOpts();
     let changed = false;
     this.recent = this.recent.map((r) => {
       const n = remapPath(r.path, from, to);
@@ -804,6 +934,13 @@ export class ChatRuntime implements ChatService {
       run.deleted = true;
       this.stopRun(run);
     }
+    let optsGone = false;
+    for (const [id, v] of this.queueOpts) {
+      if (!isSameOrBelow(v.path, p)) continue;
+      this.queueOpts.delete(id);
+      optsGone = true;
+    }
+    if (optsGone) this.saveQueueOpts();
     const before = this.recent.length;
     this.recent = this.recent.filter((r) => !isSameOrBelow(r.path, p));
     if (this.recent.length !== before) void writeJson(this.recentFile, this.recent).catch(() => {});

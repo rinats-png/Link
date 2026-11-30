@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { ChatStep, ProviderInfo } from '@shared/types';
+import { commandDecision } from '../permissions';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
 export interface DemoDeps {
@@ -18,7 +19,8 @@ class Stopped extends Error {}
 
 /**
  * Simulated agent without an account: deterministic, streams words, shows steps, honours
- * permissions and stop. Keywords in the user's text: frage, fehler, datei, befehl, karte, lang.
+ * permissions and stop. Keywords in the user's text: frage, fehler, datei, befehl, karte, lang;
+ * `shell: <command>` decides about that command like a real agent would (it is never executed).
  */
 export class DemoProvider implements Provider {
   readonly id = 'demo';
@@ -138,6 +140,19 @@ export class DemoProvider implements Provider {
           await step('run', 'führt npm test aus', 'npm test', 'Nicht erlaubt', false, 50);
           notes.push('Den Befehl durfte ich nicht ausführen.');
         }
+      }
+
+      const shell = /shell:\s*(.+)$/im.exec(turn.text)?.[1]?.trim();
+      if (shell) {
+        const decision = commandDecision(turn.permission, shell);
+        let run = decision === 'allow';
+        if (decision === 'ask') {
+          const a = await sink.ask({ kind: 'permission', tool: 'Bash', summary: `Befehl ausführen: ${shell}`, detail: shell });
+          if (stopped) throw new Stopped();
+          run = a.kind === 'permission' && a.decision !== 'deny';
+        }
+        await step('run', `führt ${shell} aus`, shell, run ? '(simuliert)' : decision === 'deny' ? 'Nicht erlaubt: dieser Chat darf nur lesen' : 'Nicht erlaubt', run, 50);
+        notes.push(run ? 'Den Befehl habe ich ausgeführt.' : 'Den Befehl durfte ich nicht ausführen.');
       }
 
       if (text.includes('datei')) {
