@@ -41,6 +41,23 @@ Server. Der Assistenten-Prompt nennt dann diesen Aufruf statt `node …`, und di
   Aus bleibt die eingebettete asar-Integritätsprüfung: sie deckt nur `app.asar` ab, und fast alles liegt absichtlich daneben.
 - Die App selbst verbindet sich nur mit `127.0.0.1` — kein Update-Server (`publish: null`), keine Telemetrie.
 
+## Windows: Prozesse, Starter, Dateien
+
+- **Prozessbaum beenden:** `server/proc.ts` (`killTree`) ruft unter Windows `taskkill /PID <pid> /T /F` (fester Argument-Array, ohne Shell,
+  `System32\taskkill.exe`) auf; die PID stammt nur aus dem eigenen `ChildProcess`/PTY. Schlägt es fehl, folgt `child.kill()`.
+  Sonst bleibt es beim bisherigen `kill(signal)`. Genutzt von Codex (`stop()`) und dem Terminal (`server/term/sessions.ts`).
+  Claude Code läuft über das Agent-SDK und wird dort abgebrochen; `server/flows/` startet keine Prozesse.
+- **Starter ohne Shell:** `launch()` in `server/agents/providers/exec.ts` löst npm-`.cmd`-Shims auf (`shimTarget`) und startet ein
+  `.js`-Ziel mit dem Node der App (in der Hülle Electron mit `ELECTRON_RUN_AS_NODE=1`; der Server-Wirt entfernt die Variable aus
+  seiner eigenen Umgebung, damit sie nicht an Agenten vererbt wird). Der Editor des Projekt-Panels darf zusätzlich über
+  `cmd.exe /d /s /c` laufen, wenn ein `.cmd`/`.bat` sich nicht auflösen lässt; Argumente werden dafür nach cross-spawn/qntm
+  maskiert (`cmdEscapeArg`). Codex bekommt diesen Weg nicht (Prompts können Zeilenumbrüche enthalten, cmd kann sie nicht tragen).
+  Ein Editor-Eintrag, der selbst eine ausführbare Datei ist (Pfad mit Leerzeichen), zählt als ein Wort.
+- **Speichern/Verschieben:** alle Umbenennungen im Server laufen über `renameRetrying` (kurze Wiederholung bei EPERM/EBUSY/EACCES).
+- **Statusdatei:** Beim Start prüft `desktop/status.ts`, ob die vorhandene `desktop-status.json` noch lebt (PID läuft und Port antwortet);
+  sonst wird sie entfernt (Protokollzeile). Die Einzelinstanz sichert weiter allein `requestSingleInstanceLock` (unter Windows ein
+  Mutex des Systems, den ein hart beendeter Prozess freigibt); die Statusdatei verhindert keinen Start.
+
 ## Bauen
 
 ```
@@ -72,4 +89,5 @@ in der Seitenleiste. Der Demo-Agent funktioniert immer.
   macOS verlangt Rechtsklick → Öffnen. Eine Signatur lässt sich später über Umgebungsvariablen einschalten (WINDOWS-BUILD.md).
 - Kein Auto-Update; eine neue Version wird über die alte installiert (Daten bleiben).
 - Windows bisher nur unter Wine geprüft, nicht auf echtem Windows. macOS ungeprüft.
+- Die Windows-Zweige oben (taskkill, cmd.exe-Maskierung, Shim-Auflösung) sind durch Unit-Tests mit gestelltem `process.platform` belegt, nicht auf echtem Windows.
 - Unter Windows ist das Terminal (node-pty/ConPTY) unter Wine nicht prüfbar.

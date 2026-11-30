@@ -101,6 +101,7 @@
 
   /* Maße der Shell */
   --sidebar-w: 264px;
+  --shell-gap: 14px; /* Abstand der schwebenden Glaskarten zum Fensterrand und zueinander */
   --tabbar-h: 38px;
   --titlebar-h: 30px; /* Kopfzeile eines Canvas-Elements */
 

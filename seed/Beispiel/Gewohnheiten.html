@@ -9,13 +9,13 @@
   body {
     margin: 0;
     padding: 16px;
-    background: var(--bg, #222a3a);
-    color: var(--fg, #ebe8e2);
+    background: var(--bg, #182825);
+    color: var(--fg, #eef0e6);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   h1 { font-size: 18px; font-weight: 600; margin: 0 0 2px; }
-  .sub { margin: 0 0 14px; color: var(--muted, #b0b7c4); font-size: 13px; }
-  .habit { padding: 10px 0; border-top: 1px solid var(--line, #2e384b); }
+  .sub { margin: 0 0 14px; color: var(--muted, #c4cfc8); font-size: 13px; }
+  .habit { padding: 10px 0; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.1)); }
   .habit-top {
     display: flex;
     justify-content: space-between;
@@ -24,27 +24,27 @@
     margin-bottom: 8px;
   }
   .habit-name { font-weight: 600; }
-  .habit-count { color: var(--muted, #b0b7c4); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .habit-count.full { color: var(--accent-2, #7fcba4); }
+  .habit-count { color: var(--muted, #c4cfc8); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .habit-count.full { color: var(--accent-2, #7fdcb6); }
   .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .day { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-  .day small { color: var(--muted, #b0b7c4); font-size: 11px; }
+  .day small { color: var(--muted, #c4cfc8); font-size: 11px; }
   .dot {
     width: 100%;
     max-width: 2.25rem;
     aspect-ratio: 1;
     padding: 0;
     border-radius: 50%;
-    border: 1px solid var(--line, #2e384b);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
     background: transparent;
     color: inherit;
     cursor: pointer;
   }
   .dot[aria-pressed="true"] {
-    background: var(--accent, #f0a583);
-    border-color: var(--accent, #f0a583);
+    background: var(--accent, #ecc170);
+    border-color: var(--accent, #ecc170);
   }
-  .dot:focus-visible { outline: 2px solid var(--accent-2, #7fcba4); outline-offset: 2px; }
+  .dot:focus-visible { outline: 2px solid var(--accent-2, #7fdcb6); outline-offset: 2px; }
   .total {
     display: flex;
     justify-content: space-between;
@@ -52,8 +52,8 @@
     gap: 6px 12px;
     margin-top: 14px;
     padding-top: 10px;
-    border-top: 1px solid var(--line, #2e384b);
-    color: var(--muted, #b0b7c4);
+    border-top: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+    color: var(--muted, #c4cfc8);
     font-size: 13px;
   }
 </style>
@@ -74,9 +74,9 @@
   // Bridge to Tessera: requests carry a requestId, answers come back with the same id.
   var DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   var DEFAULTS = ['Bewegung', 'Lesen', 'Wasser trinken', 'Früh schlafen'];
-  var LIGHT = { '--bg': '#fdfdff', '--fg': '#1c1f27', '--muted': '#474d59', '--line': '#e0e5ee', '--accent-2': '#2f7c59' };
-  var DARK = { '--bg': '#222a3a', '--fg': '#ebe8e2', '--muted': '#b0b7c4', '--line': '#2e384b', '--accent-2': '#7fcba4' };
-  var FROM_TOKEN = { '--bg': 'surface2', '--fg': 'text', '--muted': 'text2', '--line': 'line', '--accent-2': 'accent2' };
+  var LIGHT = { '--bg': '#fbfcfc', '--fg': '#17222a', '--muted': '#3c4c56', '--line': 'rgba(20, 40, 50, 0.1)', '--accent-2': '#2a8069' };
+  var DARK = { '--bg': '#182825', '--fg': '#eef0e6', '--muted': '#c4cfc8', '--line': 'rgba(255, 255, 255, 0.1)', '--accent-2': '#7fdcb6' };
+  var FROM_TOKEN = { '--fg': 'text', '--muted': 'text2', '--line': 'line', '--accent-2': 'accent2' };
   var waiting = {};
   var countEls = [];
   var seq = 0;
@@ -151,7 +151,9 @@
     if (typeof msg.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(msg.accent)) {
       root.style.setProperty('--accent', msg.accent);
     }
-    root.style.colorScheme = msg.theme === 'light' ? 'light' : 'dark';
+    // Inside the app the card lies on the app's glass: no own background, and the document keeps the default
+    // colour scheme so the frame stays see-through.
+    root.style.setProperty('--bg', 'transparent');
   }
 
   window.addEventListener('message', function (event) {

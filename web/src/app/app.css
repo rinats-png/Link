@@ -10,10 +10,10 @@
 .app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto;
-  column-gap: var(--s2);
+  column-gap: var(--shell-gap);
   height: 100%;
-  /* Glasflächen schweben über dem Grund: Abstand statt Trennlinie. */
-  padding: var(--s2);
+  /* Glaskarten schweben über dem Grund: Abstand statt Trennlinie. */
+  padding: var(--shell-gap);
 }
 .app.sidebar-hidden {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -722,9 +722,8 @@
   align-items: center;
   flex: none;
   gap: var(--s2);
-  height: 26px;
+  height: 34px;
   padding: 0 var(--s2);
-  /* Lies directly on the ground: text-2 keeps 4.5:1 even over its brightest spot. */
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
@@ -736,7 +735,11 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  height: 24px;
+  padding: 0 var(--s1);
   overflow: hidden;
+  /* A glass pill (styles/glass.css): the crumbs would otherwise lie on the brightest part of the ground. */
+  border-radius: 999px;
   white-space: nowrap;
 }
 .pathbar-crumbs li {

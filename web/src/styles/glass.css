@@ -1,8 +1,8 @@
 /*
- * Glas: Lichtgrund hinter der App und die drei Glas-Stufen. Regeln in docs/DESIGN.md („Flächen und Glas“).
+ * Glas: leuchtender Grund hinter der App und schwebende Glaskarten darauf. Regeln in docs/DESIGN.md („Flächen und Glas“).
  * Selektoren mit :root davor, damit sie gegen gleich starke Regeln der Module gewinnen, die später geladen werden.
- * Hier steht, welche Fläche welche Stufe trägt; die Werte kommen aus tokens.css.
- * Canvas-Elemente und Canvas-Werkzeuge stehen in canvas/canvas.css (dort ohne echte Unschärfe, siehe dort).
+ * Hier steht, welche Fläche welche Stufe trägt; die Werte kommen aus tokens.css und der Farbwelt (lib/palette.ts).
+ * Canvas-Elemente und Canvas-Werkzeuge stehen in canvas/canvas.css.
  */
 
 /* ── Grund ── */
@@ -17,7 +17,15 @@
   --surface: var(--glass-inset);
 }
 
-/* ── Stufe 1: Rahmen der App ── */
+/* Beim Ziehen von Seitenleiste, Trennern, Dock-Breite und Fokus-Kacheln ist die Unschärfe aus: jedes Bild würde
+   sonst alle unscharfen Flächen neu berechnen (gemessen, siehe DESIGN.md). Die getönte Füllung bleibt. */
+:root:has(.sidebar-resizer.is-active, .split-handle.is-active, .dock[data-dragging='true'], .focus-view.is-resizing) {
+  --glass-blur-1: none;
+  --glass-blur-2: none;
+  --glass-blur-3: none;
+}
+
+/* ── Stufe 1: Rahmen der App, als schwebende Karten ── */
 :root .sidebar,
 :root .tabbar,
 :root .dock,
@@ -26,11 +34,11 @@
   background: var(--glass-1-bg);
   -webkit-backdrop-filter: var(--glass-blur-1);
   backdrop-filter: var(--glass-blur-1);
-  box-shadow: var(--glass-highlight);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--float-shadow);
 }
 
 /* ── Stufe 2: Inhalte ── */
-:root .focus-tile,
 :root .wall-tile,
 :root .composer,
 :root .start-tile,
@@ -39,6 +47,31 @@
   -webkit-backdrop-filter: var(--glass-blur-2);
   backdrop-filter: var(--glass-blur-2);
   border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+:root .start-tile {
+  box-shadow: var(--glass-highlight), var(--node-shadow);
+}
+
+/* ── Glasbogen: große Inhalte im Tab und im Fokus. Text steht so nie direkt auf dem leuchtenden Grund. ── */
+:root .pane-body > :is(.chat-view, .note-view, .card-view, .web-view, .image-view, .view-empty),
+:root .focus-tile {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  background: var(--glass-sheet-bg);
+  -webkit-backdrop-filter: var(--glass-blur-1);
+  backdrop-filter: var(--glass-blur-1);
+  box-shadow: var(--glass-highlight), var(--float-shadow);
+  overflow: hidden;
+}
+/* Kleine Glaspillen für Text, der sonst direkt auf dem Grund stünde. */
+:root .pathbar-crumbs,
+:root .canvas-group-bar,
+:root .edge-label {
+  background: var(--glass-1-bg);
+  -webkit-backdrop-filter: var(--glass-blur-1);
+  backdrop-filter: var(--glass-blur-1);
+  border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight);
 }
 

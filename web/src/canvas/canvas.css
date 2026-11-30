@@ -41,33 +41,28 @@
   top: 0;
   display: flex;
   flex-direction: column;
-  /* Glass level 2 look without a real backdrop blur: 60 blurred layers that pan and zoom are too expensive.
-     The translucent fill, the edge and the top highlight over the calm ground already read as glass. */
+  /* A floating glass card (glass level 2). The blur is off while the view pans or zooms (measured, DESIGN.md). */
   border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
   background: var(--glass-2-bg);
-  box-shadow: var(--glass-highlight);
+  -webkit-backdrop-filter: var(--glass-blur-2);
+  backdrop-filter: var(--glass-blur-2);
+  box-shadow: var(--glass-highlight), var(--node-shadow);
   outline: none;
   user-select: text;
   contain: layout style;
 }
-/* Real blur only for the one selected element and the small overlays, and never while the view pans or zooms. */
-.canvas-view[data-moving] .canvas-minimap,
-.canvas-view[data-moving] .canvas-zoombar,
-.canvas-view[data-moving] .canvas-search {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.canvas-view:not([data-moving]) .canvas-node.is-selected {
-  -webkit-backdrop-filter: var(--glass-blur-2);
-  backdrop-filter: var(--glass-blur-2);
+.canvas-view[data-moving] {
+  --glass-blur-1: none;
+  --glass-blur-2: none;
+  --glass-blur-3: none;
 }
 .canvas-node:focus-visible {
   box-shadow: var(--ring);
 }
 .canvas-node.is-selected {
   border-color: var(--accent-line);
-  box-shadow: var(--ring);
+  box-shadow: var(--ring), var(--node-shadow);
 }
 .canvas-node.is-target {
   border-color: var(--accent-2);
@@ -341,7 +336,7 @@
   left: 0;
   top: 0;
   border: 1.5px dashed color-mix(in oklab, var(--text-3) 55%, transparent);
-  border-radius: var(--r-lg);
+  border-radius: calc(var(--r-lg) + 2px);
   pointer-events: none;
   transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
@@ -525,9 +520,7 @@
   gap: var(--s1);
   height: 22px;
   padding: 0 var(--s2);
-  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--surface);
   color: var(--text-2);
   font-size: var(--fs-xs);
   white-space: nowrap;
