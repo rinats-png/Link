@@ -43,6 +43,15 @@ function useGrabFocus(ref: React.RefObject<HTMLElement | null>, { mode, active }
   }, [ref, mode, active]);
 }
 
+/** The server names what "Immer" allows in the last paragraph of `detail` ("Immer erlauben gilt für: …"). */
+const ALWAYS_PREFIX = 'Immer erlauben gilt für: ';
+export function splitAlways(raw?: string): { detail?: string; always?: string } {
+  if (!raw) return {};
+  const at = raw.lastIndexOf(ALWAYS_PREFIX);
+  if (at < 0 || (at > 0 && raw.slice(at - 2, at) !== '\n\n')) return { detail: raw };
+  return { detail: raw.slice(0, Math.max(0, at - 2)) || undefined, always: raw.slice(at + ALWAYS_PREFIX.length).trim() };
+}
+
 function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, { kind: 'permission' }>; scope: PendingScope }) {
   const { busy, send } = useAnswer(path, req.id);
   const ref = useRef<HTMLDivElement>(null);
@@ -51,6 +60,7 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
   useGrabFocus(ref, scope);
 
   const deny = () => void send({ kind: 'permission', decision: 'deny', note: why?.trim() || undefined });
+  const { detail, always } = splitAlways(req.detail);
   // Enter allows only on the "Erlauben" button itself (native button behaviour): an Enter meant for something
   // else must never release a command. Esc on the card denies, which is the safe direction.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -68,12 +78,12 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
         <span className="ask-tool">{req.tool}</span>
         <span className="ask-text">{req.summary}</span>
       </div>
-      {req.detail ? (
+      {detail ? (
         <>
           <button className="ask-more" aria-expanded={more} onClick={() => setMore((v) => !v)}>
             <ChevronRight size={12} strokeWidth={1.75} className="chev" /> Details
           </button>
-          {more ? <pre className="ask-detail mono">{req.detail}</pre> : null}
+          {more ? <pre className="ask-detail mono">{detail}</pre> : null}
         </>
       ) : null}
       {why !== null ? (
@@ -92,7 +102,7 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
         <button className="btn primary" disabled={busy} onClick={() => void send({ kind: 'permission', decision: 'allow' })}>
           Erlauben
         </button>
-        <button className="btn" disabled={busy} onClick={() => void send({ kind: 'permission', decision: 'always' })} title="Für diese Sitzung immer erlauben">
+        <button className="btn" disabled={busy} onClick={() => void send({ kind: 'permission', decision: 'always' })} title={always ? `Für diesen Chat immer erlauben: ${always}` : 'Für diesen Chat immer erlauben'}>
           Immer
         </button>
         <button className="btn ghost" disabled={busy} onClick={deny}>
@@ -107,6 +117,7 @@ function PermissionCard({ path, req, scope }: { path: string; req: Extract<Req, 
           <span className="kbd">Tab</span> wählen · <span className="kbd">Esc</span> ablehnen
         </span>
       </div>
+      {always ? <div className="ask-always">„Immer“ erlaubt in diesem Chat dauerhaft {always}</div> : null}
     </div>
   );
 }

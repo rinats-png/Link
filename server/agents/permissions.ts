@@ -1,11 +1,17 @@
 import type { AgentAnswer, AgentRequest, PermissionMode } from '@shared/types';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isSecretPath } from '../secrets';
 import { truncate } from './labels';
 
 /** Commands that only read. Anything else is not on the positive list. */
-const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'git']);
+const READ_COMMANDS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'git', 'pwd', 'echo']);
+/** Tessera's own command line; these subcommands only show things or place a card (no agent is started). */
+export const CTL_PATH = fileURLToPath(new URL('../../bin/tessera-ctl.mjs', import.meta.url));
+const CTL_QUIET = new Set(['status', 'ls', 'results', 'place', 'help']);
+/** What may follow a pipe: filters that only read their input (and write nothing but standard output). */
+const PIPE_FILTERS = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'grep', 'rg']);
 const GIT_READ = new Set(['status', 'log', 'diff', 'show']);
 /** find actions that delete, run programs or write files. */
 const FIND_WRITES = /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/;
@@ -18,37 +24,124 @@ export interface PathContext {
   roots: string[];
 }
 
-export type CommandClass = 'read' | 'sensitive' | 'other';
+/** `tool`: Tessera's own command line showing or placing things (allowed in `edits`, see commandDecision). */
+export type CommandClass = 'read' | 'tool' | 'sensitive' | 'other';
+
+/**
+ * Splits a command line into its lists (`&&`, `;`) of pipelines (`|`), aware of quotes: a separator inside
+ * quotes is text. Returns null for anything this small parser does not see through — line breaks, backticks,
+ * `$(…)`, redirections, `||`, `&`, sub-shells, an open quote, an empty part — so "in doubt: not reading".
+ */
+export function splitCommandChain(command: string): string[][] | null {
+  const cmd = command.trim();
+  if (!cmd || /[\n\r`]|\$\(/.test(cmd)) return null;
+  const lists: string[][] = [[]];
+  let cur = '';
+  let quote: string | null = null;
+  const endPart = () => {
+    const part = cur.trim();
+    cur = '';
+    if (!part) return false;
+    lists[lists.length - 1]!.push(part);
+    return true;
+  };
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === '\\' && quote === '"') {
+        cur += ch + (cmd[++i] ?? '');
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === '\\') {
+      cur += ch + (cmd[++i] ?? '');
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+      continue;
+    }
+    // `2>&1` (stderr to stdout) is the one redirection that writes nothing.
+    if (ch === '>' && cur.endsWith('2') && /(^|\s)2$/.test(cur) && /^>&1(\s|$|[;&|])/.test(cmd.slice(i))) {
+      cur = cur.slice(0, -1);
+      i += 2;
+      continue;
+    }
+    if ('<>()'.includes(ch)) return null;
+    if (ch === '&') {
+      if (cmd[i + 1] !== '&' || !endPart()) return null;
+      i++;
+      lists.push([]);
+      continue;
+    }
+    if (ch === ';') {
+      if (!endPart()) return null;
+      lists.push([]);
+      continue;
+    }
+    if (ch === '|') {
+      if (cmd[i + 1] === '|' || !endPart()) return null;
+      continue;
+    }
+    cur += ch;
+  }
+  if (quote || !endPart()) return null;
+  return lists;
+}
 
 /**
  * Sorts a shell command into
- *  - `read`: on the small positive list of clearly reading commands (ls, cat, head, tail, wc, grep, rg,
+ *  - `read`: on the small positive list of clearly reading commands (ls, cat, head, tail, wc, grep, rg, pwd,
  *    find without -delete/-exec, git status|log|diff|show), touching only the working folders and no secrets;
  *  - `sensitive`: on that list, but an argument reaches outside (`~`, `$HOME`, an absolute path outside the roots,
  *    a `..` escape) or names a secret (`.env`, keys, `git show HEAD:.env`);
  *  - `other`: everything else.
- * No redirections, `;`, `&&`, `||`, `&`, backticks, `$(…)` or line breaks; a pipe is fine only when every part
- * is itself on the list.
+ * A chain of `&&`, `;` and `|` counts when every member does on its own; behind a pipe only reading filters
+ * (head, tail, wc, sort, uniq, cut, grep, rg). No redirections, `||`, `&`, backticks, `$(…)` or line breaks.
  */
 export function classifyCommand(command: string, ctx?: PathContext): CommandClass {
-  const cmd = command.trim();
-  if (!cmd || /[;&<>`\n\r]|\$\(|\|\|/.test(cmd)) return 'other';
+  const lists = splitCommandChain(command);
+  if (!lists) return 'other';
   let sensitive = false;
-  for (const part of cmd.split('|')) {
-    const c = classifyPart(part.trim(), ctx);
-    if (c === 'other') return 'other';
-    if (c === 'sensitive') sensitive = true;
+  let tool = false;
+  for (const pipeline of lists) {
+    for (const [i, part] of pipeline.entries()) {
+      const c = i === 0 ? classifyPart(part, ctx) : classifyFilter(part, ctx);
+      if (c === 'other') return 'other';
+      if (c === 'sensitive') sensitive = true;
+      if (c === 'tool') tool = true;
+    }
   }
-  return sensitive ? 'sensitive' : 'read';
+  return sensitive ? 'sensitive' : tool ? 'tool' : 'read';
 }
 
 export function isReadOnlyCommand(command: string, ctx?: PathContext): boolean {
   return classifyCommand(command, ctx) === 'read';
 }
 
+/** A command behind a pipe. `sort -o` and `uniq <in> <out>` write files. */
+function classifyFilter(part: string, ctx?: PathContext): CommandClass {
+  const [head, ...args] = part.split(/\s+/).filter(Boolean);
+  if (!head || !PIPE_FILTERS.has(head)) return 'other';
+  if (head === 'sort' && args.some((a) => a === '-o' || /^--output\b/.test(a) || /^-[a-zA-Z]*o/.test(a))) return 'other';
+  if (head === 'uniq' && args.some((a) => !a.startsWith('-'))) return 'other';
+  if (head === 'grep' || head === 'rg') return classifyPart(part, ctx);
+  return args.some((a) => sensitiveArg(a, false, ctx)) ? 'sensitive' : 'read';
+}
+
 function classifyPart(part: string, ctx?: PathContext): CommandClass {
   const words = part.split(/\s+/).filter(Boolean);
   const [head, ...args] = words;
+  if (head === 'node' && args[0] && unquote(args[0]) === CTL_PATH) {
+    if (!CTL_QUIET.has(args[1] ?? '')) return 'other';
+    return args.slice(2).some((a) => sensitiveArg(a, false, ctx)) ? 'sensitive' : 'tool';
+  }
+  // echo only prints; `$?` (the last exit code) is the one expansion it may show.
+  if (head === 'echo') return args.some((a) => unquote(a).replace(/\$\?/g, '').includes('$')) ? 'sensitive' : 'read';
   if (!head || !READ_COMMANDS.has(head)) return 'other';
   if (head === 'find' && args.some((a) => FIND_WRITES.test(a))) return 'other';
   if (head === 'rg' && args.some((a) => RG_PROGRAMS.test(a))) return 'other';
@@ -98,6 +191,7 @@ export function commandDecision(permission: PermissionMode, command: string, ctx
   if (permission === 'full') return 'allow';
   const c = classifyCommand(command, ctx);
   if (c === 'read') return 'allow';
+  if (c === 'tool') return permission === 'edits' ? 'allow' : permission === 'readonly' ? 'deny' : 'ask';
   if (c === 'sensitive') return 'ask';
   return permission === 'readonly' ? 'deny' : 'ask';
 }
@@ -195,7 +289,7 @@ export function decisionLabel(request: AgentRequest, answer: AgentAnswer): { lab
   }
   if (request.kind !== 'permission' || answer.kind !== 'permission') return [];
   const shell = request.tool === 'Bash' || request.tool === 'PowerShell';
-  const what = shell && request.detail ? truncate(request.detail.split('\n')[0].trim(), 80) : request.summary.replace(/^Befehl ausführen:\s*/, '').replace(': ', ' ');
+  const what = shell && request.detail ? truncate(request.detail.split(/\n\n/)[0]!.trim().replace(/\s*\n\s*/g, ' ⏎ '), 80) : request.summary.replace(/^Befehl ausführen:\s*/, '').replace(': ', ' ');
   const word = answer.decision === 'always' ? 'Immer erlaubt' : answer.decision === 'deny' ? 'Abgelehnt' : 'Erlaubt';
   const note = answer.note?.trim();
   return [{ label: `${word}: ${what}`, ...(note ? { detail: note } : {}), ok: answer.decision !== 'deny' }];

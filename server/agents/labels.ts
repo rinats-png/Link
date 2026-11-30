@@ -18,14 +18,75 @@ const base = (p: unknown) => (typeof p === 'string' && p ? path.basename(p) : 'e
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const short = (s: string, n = 48) => truncate(s.replace(/\s+/g, ' ').trim(), n);
 
+/** Splits at `&&`, `||`, `;`, `|` and `&` outside quotes; `ops[i]` joins `parts[i]` and `parts[i + 1]`. */
+export function splitLoose(cmd: string): { parts: string[]; ops: string[] } {
+  const parts: string[] = [];
+  const ops: string[] = [];
+  let cur = '';
+  let quote: string | null = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === '\\' && quote === '"') cur += ch + (cmd[++i] ?? '');
+      if (ch !== '\\' || quote !== '"') cur += ch;
+      continue;
+    }
+    if (ch === '\\') {
+      cur += ch + (cmd[++i] ?? '');
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    const two = cmd.slice(i, i + 2);
+    const op = two === '&&' || two === '||' ? two : ch === ';' || ch === '|' || ch === '&' || ch === '\n' ? ch : '';
+    if (!op) {
+      cur += ch;
+      continue;
+    }
+    if (cur.trim()) {
+      parts.push(cur.trim());
+      ops.push(op === '\n' ? ';' : op);
+    }
+    cur = '';
+    i += op.length - 1;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return { parts, ops: ops.slice(0, Math.max(0, parts.length - 1)) };
+}
+
+const unwrapShell = (cmd: string) => {
+  const c = cmd.trim();
+  const wrapped = /^(?:bash|sh|zsh)\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(c);
+  return wrapped ? wrapped[2]! : c;
+};
+const withoutEnv = (part: string) => part.replace(/^(\w+=\S+\s+)+/, '');
+
 /** First words of a shell command, without `cd …&&` prefixes and env assignments. */
 export function commandHead(cmd: string): string {
-  let c = cmd.trim();
-  const wrapped = /^(?:bash|sh|zsh)\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(c);
-  if (wrapped) c = wrapped[2];
-  const parts = c.split(/\s*(?:&&|;|\|\|)\s*/).filter(Boolean);
+  const c = unwrapShell(cmd);
+  const { parts } = splitLoose(c);
   const main = parts.find((p) => !/^cd\s/.test(p)) ?? parts[0] ?? c;
-  return short(main.replace(/^(\w+=\S+\s+)+/, ''), 40);
+  return short(withoutEnv(main), 40);
+}
+
+/**
+ * What a step running `cmd` is called: one command by its head ("npm test"), two by both
+ * ("pwd && ls"), more by their count and program names ("3 Befehle: pwd, ls, cat"). A leading `cd` is left out.
+ */
+export function commandLabel(cmd: string): string {
+  const { parts, ops } = splitLoose(unwrapShell(cmd));
+  let i = 0;
+  while (i < parts.length - 1 && /^cd(\s|$)/.test(parts[i]!)) i++;
+  const rest = parts.slice(i);
+  if (rest.length <= 1) return commandHead(cmd);
+  const word = (p: string) => withoutEnv(p).split(/\s+/)[0] ?? p;
+  if (rest.length === 2) return short(`${word(rest[0]!)} ${ops[i]} ${word(rest[1]!)} …`, 60);
+  return short(`${rest.length} Befehle: ${rest.map(word).join(', ')}`, 80);
+}
+
+/** The whole command on one line (line breaks as ⏎), at most `max` characters: what a permission card shows. */
+export function commandSummary(cmd: string, max = 200): string {
+  return truncate(cmd.trim().replace(/\s*\r?\n\s*/g, ' ⏎ ').replace(/[ \t]+/g, ' '), max);
 }
 
 const host = (u: string) => {
@@ -66,7 +127,8 @@ export function labelForTool(name: string, input: Record<string, unknown> = {}, 
     case 'Bash':
     case 'PowerShell': {
       const cmd = str(input.command);
-      return { kind: 'run', label: `führt ${commandHead(cmd) || 'einen Befehl'} aus`, detail: clipDetail(cmd) || undefined };
+      const what = commandLabel(cmd);
+      return { kind: 'run', label: /^\d+ Befehle:/.test(what) ? `führt ${what.replace(/^(\d+ Befehle):/, '$1 aus:')}` : `führt ${what || 'einen Befehl'} aus`, detail: clipDetail(cmd) || undefined };
     }
     case 'Grep': {
       const pat = str(input.pattern);

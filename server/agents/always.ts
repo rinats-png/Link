@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { readJson, withLock, writeJson } from '../vault/fsutil';
+import { truncate } from './labels';
 import { realTarget, SHELL_TOOLS, toolPath } from './permissions';
 
 type PermissionUpdate = import('@anthropic-ai/claude-agent-sdk').PermissionUpdate;
@@ -27,6 +28,8 @@ const COMPOUND = /[;&|<>`$\n\r]|\(/;
 export async function ruleFor(name: string, input: Record<string, unknown>, cwd: string, suggestions?: PermissionUpdate[]): Promise<AlwaysRule> {
   if (SHELL_TOOLS.has(name)) {
     const command = String(input.command ?? '').trim();
+    // A chain is only ever allowed as a whole: never by the CLI's suggestion for its first word.
+    if (COMPOUND.test(command)) return { tool: name, command };
     for (const s of suggestions ?? []) {
       if (s.type !== 'addRules' || s.behavior !== 'allow') continue;
       for (const r of s.rules) {
@@ -47,6 +50,16 @@ export async function ruleFor(name: string, input: Record<string, unknown>, cwd:
   const p = toolPath(name, input, cwd);
   if (p) return { tool: name, path: await realTarget(p) };
   return { tool: name };
+}
+
+/** What an "Immer erlauben" with this rule allows from now on, in words for the permission card. */
+export function describeRule(rule: AlwaysRule): string {
+  const q = (s: string) => `„${truncate(s.replace(/\s*\r?\n\s*/g, ' ⏎ '), 120)}“`;
+  if (rule.command !== undefined) return SHELL_TOOLS.has(rule.tool) ? `genau den Befehl ${q(rule.command)}` : `genau die Adresse ${q(rule.command)}`;
+  if (rule.prefix) return `${q(rule.prefix)} mit beliebigen weiteren Argumenten (ohne Verkettung, Umleitung)`;
+  if (rule.path !== undefined) return `${rule.tool} auf genau ${q(rule.path)}`;
+  if (rule.domain !== undefined) return `jeden Abruf von ${rule.domain}`;
+  return `jeden Aufruf von ${rule.tool}`;
 }
 
 export async function ruleMatches(rule: AlwaysRule, name: string, input: Record<string, unknown>, cwd: string): Promise<boolean> {

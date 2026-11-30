@@ -53,6 +53,7 @@ try {
   await page.route('**/api/skills', (r) => r.fulfill({ json: [{ name: 'release-notes', description: 'Notizen schreiben', instructions: 'Schreibe Release-Notizen.' }] }));
   await page.route('**/api/chats/**', async (r) => {
     const req = r.request();
+    if (req.method() === 'GET') return r.fallback(); // GET /api/chats/get is the real read route
     const body = req.postDataJSON?.() ?? null;
     calls.push({ method: req.method(), url: new URL(req.url()).pathname, body });
     if (req.url().includes('/chats/meta')) return r.fulfill({ json: { ...history, ...body, path: undefined } });

@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AgentAnswer, AgentQuestion, ChatStep, ProviderInfo } from '@shared/types';
 import { readJson, writeJson } from '../../vault/fsutil';
-import { clipDetail, clipOutput, labelForTool, THINK_LABEL, truncate } from '../labels';
-import { AlwaysRules, ruleFor } from '../always';
+import { clipDetail, clipOutput, commandSummary, labelForTool, THINK_LABEL, truncate } from '../labels';
+import { AlwaysRules, describeRule, ruleFor } from '../always';
 import { EDIT_TOOLS, toolDecision, type ToolContext } from '../permissions';
 import { findExecutable } from './exec';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
@@ -105,14 +105,18 @@ export class ClaudeProvider implements Provider {
       if (decision === 'deny') return denial();
       if (decision === 'allow' || (await this.rules.matches(turn.chatPath, name, input, turn.cwd))) return { behavior: 'allow', updatedInput: input };
       const l = labelForTool(name, input, turn.cwd);
-      const answer = await sink.ask({ kind: 'permission', tool: name, summary: summaryFor(name, l.label), detail: permissionDetail(name, input) });
+      // "Immer" must be what the card says: the rule is fixed before asking and named in the details.
+      const guarded = EDIT_TOOLS.has(name) && (await toolDecision('edits', name, input, pctx)) !== 'allow';
+      const rule = guarded ? undefined : await ruleFor(name, input, turn.cwd, opts.suggestions);
+      const scope = rule ? describeRule(rule) : 'nur dieses eine Mal (geschützter Ordner, fragt jedes Mal)';
+      const detail = [permissionDetail(name, input), `${ALWAYS_PREFIX}${scope}`].filter(Boolean).join('\n\n');
+      const answer = await sink.ask({ kind: 'permission', tool: name, summary: summaryFor(name, input, l.label), detail });
       if (opts.signal.aborted) return { behavior: 'deny', message: 'Abgebrochen', interrupt: true };
       if (answer.kind !== 'permission' || answer.decision === 'deny') {
         return { behavior: 'deny', message: answer.kind === 'permission' && answer.note ? `Abgelehnt: ${answer.note}` : 'Vom Nutzer abgelehnt' };
       }
       // "Immer erlauben" is Tessera's own rule for this chat; protected folders (.git/, .claude/ …) ask every time.
-      const guarded = EDIT_TOOLS.has(name) && (await toolDecision('edits', name, input, pctx)) !== 'allow';
-      if (answer.decision === 'always' && !guarded) await this.rules.add(turn.chatPath, await ruleFor(name, input, turn.cwd, opts.suggestions)).catch(() => {});
+      if (answer.decision === 'always' && rule) await this.rules.add(turn.chatPath, rule).catch(() => {});
       return { behavior: 'allow', updatedInput: input };
     };
 
@@ -302,8 +306,12 @@ export class ClaudeProvider implements Provider {
   }
 }
 
-function summaryFor(tool: string, label: string): string {
-  if (tool === 'Bash' || tool === 'PowerShell') return `Befehl ausführen: ${label.replace(/^führt (.*) aus$/, '$1')}`;
+/** Last paragraph of a permission request's `detail`: what "Immer" allows (the card shows it next to the button). */
+export const ALWAYS_PREFIX = 'Immer erlauben gilt für: ';
+
+function summaryFor(tool: string, input: Record<string, unknown>, label: string): string {
+  // The whole command, never just its first member: what the user allows must be what they see.
+  if (tool === 'Bash' || tool === 'PowerShell') return `Befehl ausführen: ${commandSummary(String(input.command ?? ''))}`;
   if (EDIT_TOOLS.has(tool)) return `Datei ${tool === 'Write' ? 'schreiben' : 'ändern'}: ${label.replace(/^(ändert|legt) (.*?)( an)?$/, '$2')}`;
   return label.charAt(0).toUpperCase() + label.slice(1);
 }

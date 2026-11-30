@@ -809,6 +809,12 @@
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
+.ask-always {
+  margin-top: var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
 .ask-more-n {
   margin-top: var(--s1);
   color: var(--text-3);

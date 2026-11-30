@@ -1,6 +1,14 @@
-// Shared setup for E2E scripts (plain Node + globally installed `playwright`, no @playwright/test).
-// Default: builds the web client and starts an isolated server on a free port with a temp vault.
-// Against a running instance instead: E2E_BASE_URL=http://localhost:5173 E2E_VAULT=./.vault-dev
+// Shared base of the E2E scripts (plain Node + globally installed `playwright`, no @playwright/test).
+//
+//   await scenario('name', { demoSpeed: 4 }, async ({ app, browser, step, shot }) => { ... });
+//
+// scenario() starts an isolated server (temp vault, free port, built web client), launches Chromium, runs the body,
+// and on failure prints WHICH test failed at WHICH step, saves a screenshot to test-results/ and exits with 1.
+// The web client is built once per `npm run e2e` run (run.mjs) or once per process when a script runs alone.
+//
+// Environment: E2E_BASE_URL (+ E2E_VAULT) runs against a live instance instead · E2E_SKIP_BUILD=1 · E2E_TRACE=off
+//   (silences the step lines) · E2E_TIMEOUT_S (per script, default 120) · E2E_ACTION_TIMEOUT_MS (per Playwright wait, default 15000)
+//   · E2E_SHOTS=<dir> (screenshots of stations, default scratch dir or test-results/shots).
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
@@ -12,6 +20,21 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 export const { chromium } = require('playwright');
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const RESULTS = path.join(ROOT, 'test-results');
+export const ACTION_TIMEOUT = Number(process.env.E2E_ACTION_TIMEOUT_MS) || 15_000;
+/** Exit code a script uses to say "skipped" (no LAN address, …); run.mjs lists it separately. */
+export const SKIPPED = 3;
+
+const children = new Set();
+process.on('exit', () => {
+  for (const c of children) {
+    try {
+      c.kill('SIGKILL');
+    } catch {}
+  }
+});
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const freePort = () =>
   new Promise((resolve, reject) => {
@@ -23,50 +46,18 @@ const freePort = () =>
     srv.on('error', reject);
   });
 
-async function waitFor(url, ms = 20000) {
+async function waitForUrl(url, ms = 30_000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     try {
       if ((await fetch(url)).ok) return;
     } catch {}
-    await new Promise((r) => setTimeout(r, 150));
+    await sleep(150);
   }
   throw new Error(`Server not reachable: ${url}`);
 }
 
-/** @returns {Promise<{ baseUrl: string, vault: string, stop: () => Promise<void> }>} */
-export async function startApp() {
-  if (process.env.E2E_BASE_URL) {
-    const vault = path.resolve(ROOT, process.env.E2E_VAULT ?? '.vault-dev');
-    await waitFor(process.env.E2E_BASE_URL + '/api/vault');
-    return { baseUrl: process.env.E2E_BASE_URL, vault, stop: async () => {} };
-  }
-  if (process.env.E2E_SKIP_BUILD !== '1') {
-    const b = spawnSync('npx', ['vite', 'build', '--config', 'vite.config.ts', '--logLevel', 'warn'], { cwd: ROOT, stdio: 'inherit' });
-    if (b.status !== 0) throw new Error('vite build failed');
-  }
-  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-e2e-'));
-  const vault = path.join(tmp, 'Vault');
-  const port = await freePort();
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
-    cwd: ROOT,
-    env: { ...process.env, TESSERA_VAULT: vault, PORT: String(port), TESSERA_DEV: '' },
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
-  const baseUrl = `http://127.0.0.1:${port}`;
-  await waitFor(baseUrl + '/api/vault');
-  return {
-    baseUrl,
-    vault,
-    stop: async () => {
-      child.kill('SIGTERM');
-      await new Promise((r) => child.once('exit', r));
-      await fs.rm(tmp, { recursive: true, force: true });
-    },
-  };
-}
-
-/** Polls `fn` until it returns truthy or throws after `ms`. */
+/** Polls `fn` until it returns truthy; throws "Timed out waiting for <label>" after `ms`. */
 export async function eventually(fn, ms = 5000, label = 'condition') {
   const until = Date.now() + ms;
   let last;
@@ -76,7 +67,283 @@ export async function eventually(fn, ms = 5000, label = 'condition') {
     } catch (err) {
       last = err;
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
   }
   throw new Error(`Timed out waiting for ${label}${last instanceof Error ? `: ${last.message}` : ''}`);
+}
+
+let built = false;
+function buildWeb() {
+  if (built || process.env.E2E_SKIP_BUILD === '1') return;
+  const b = spawnSync('npx', ['vite', 'build', '--config', 'vite.config.ts', '--logLevel', 'warn'], { cwd: ROOT, stdio: 'inherit' });
+  if (b.status !== 0) throw new Error('vite build failed');
+  built = true;
+  process.env.E2E_SKIP_BUILD = '1';
+}
+
+const asText = (content) => (typeof content === 'string' || Buffer.isBuffer(content) ? content : JSON.stringify(content, null, 2));
+
+/**
+ * Starts an isolated Tessera server.
+ * @param {{ demoSpeed?: number, env?: Record<string,string>, seed?: Record<string, unknown> | ((app: object) => Promise<void>), vault?: string }} [opts]
+ *   seed: files to put into the vault after the start (path → text | JSON value), or a function that does it.
+ *   vault: reuse this vault directory (restart); the caller owns it.
+ */
+export async function startApp(opts = {}) {
+  if (process.env.E2E_BASE_URL) {
+    const vault = path.resolve(ROOT, process.env.E2E_VAULT ?? '.vault-dev');
+    await waitForUrl(process.env.E2E_BASE_URL + '/api/vault');
+    return makeApp({ baseUrl: process.env.E2E_BASE_URL, vault, stop: async () => {}, restart: async () => { throw new Error('restart needs an own server'); } }, opts);
+  }
+  buildWeb();
+  const tmp = opts.vault ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-e2e-'));
+  const vault = opts.vault ?? path.join(tmp, 'Vault');
+  const port = await freePort();
+  const env = { ...process.env, TESSERA_VAULT: vault, PORT: String(port), TESSERA_DEV: '', TESSERA_DEMO_SPEED: String(opts.demoSpeed ?? 4), ...opts.env };
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit'] });
+  children.add(child);
+  let exited = false;
+  child.once('exit', () => (exited = true));
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitForUrl(baseUrl + '/api/vault');
+  } catch (err) {
+    child.kill('SIGKILL');
+    throw err;
+  }
+  const stopServer = async () => {
+    if (!exited) {
+      child.kill('SIGTERM');
+      const killer = setTimeout(() => child.kill('SIGKILL'), 8000);
+      await new Promise((r) => (exited ? r() : child.once('exit', r)));
+      clearTimeout(killer);
+    }
+    children.delete(child);
+  };
+  const app = makeApp(
+    {
+      baseUrl,
+      vault,
+      port,
+      stop: async () => {
+        await stopServer();
+        if (tmp) await fs.rm(tmp, { recursive: true, force: true });
+      },
+      /** Stops the server and starts a new one on the same vault (new port). The returned app replaces this one. */
+      restart: async (more = {}) => {
+        await stopServer();
+        return startApp({ ...opts, ...more, env: { ...opts.env, ...more.env }, seed: undefined, vault });
+      },
+    },
+    opts,
+  );
+  return app;
+}
+
+function makeApp(base, opts) {
+  const abs = (rel) => path.join(base.vault, rel);
+  const api = async (method, url, body) => {
+    const res = await fetch(base.baseUrl + url, { method, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, ok: res.ok, json: await res.json().catch(() => null) };
+  };
+  const apiOk = async (method, url, body) => {
+    const r = await api(method, url, body);
+    if (!r.ok) throw new Error(`${method} ${url}: ${r.status} ${JSON.stringify(r.json)}`);
+    return r.json;
+  };
+  const inTree = (node, rel) => {
+    if (node.path === rel) return true;
+    return (node.children ?? []).some((c) => (rel === c.path || rel.startsWith(c.path + '/')) && inTree(c, rel));
+  };
+  const app = {
+    ...base,
+    abs,
+    api,
+    apiOk,
+    exists: (rel) => fs.access(abs(rel)).then(() => true, () => false),
+    readText: (rel) => fs.readFile(abs(rel), 'utf8'),
+    readJson: async (rel) => JSON.parse(await fs.readFile(abs(rel), 'utf8')),
+    /** Waits until the server's tree lists `rel` (or no longer lists it with `present = false`). */
+    waitTree: (rel, present = true, ms = 8000) =>
+      eventually(async () => inTree((await apiOk('GET', '/api/vault/tree')), rel) === present, ms, `${rel} ${present ? 'in' : 'out of'} the vault tree`),
+    /** Writes a file (object → JSON) into the vault and waits until the app's tree shows it. */
+    async put(rel, content) {
+      await fs.mkdir(path.dirname(abs(rel)), { recursive: true });
+      await fs.writeFile(abs(rel), asText(content));
+      await app.waitTree(rel);
+      return rel;
+    },
+    /** Creates a folder through the API. */
+    folder: (name, parent = '') => apiOk('POST', '/api/vault/create', { folder: parent, kind: 'folder', name }).then((e) => e.path),
+    /** Creates a chat file through the API and sets provider `demo` (or `patch`). Returns its vault path. */
+    async newChat(folder, name, patch = {}) {
+      const entry = await apiOk('POST', '/api/vault/create', { folder, kind: 'chat', name });
+      await apiOk('PATCH', '/api/chats/meta', { path: entry.path, provider: 'demo', ...patch });
+      return entry.path;
+    },
+    /** Live state of a chat (runtime view, includes text not yet written). */
+    chat: (rel) => apiOk('GET', `/api/chats/get?path=${encodeURIComponent(rel)}`),
+    /** Waits until `pred(chat)` is truthy; returns the chat. */
+    waitChat: (rel, pred, label = 'chat state', ms = 30_000) => eventually(async () => {
+      const c = await app.chat(rel);
+      return pred(c) ? c : null;
+    }, ms, `${label} (${rel})`),
+    /** Waits for the last assistant message to have `status` ('done' | 'waiting' | 'working' | 'error' | 'stopped'). */
+    waitStatus: (rel, status, ms = 30_000) => app.waitChat(rel, (c) => c.messages.filter((m) => m.role === 'assistant').at(-1)?.status === status, `status ${status}`, ms),
+    /** Sends a message and waits for the turn to end; returns the finished assistant message. */
+    async sendAndWait(rel, text, ms = 30_000) {
+      const { messageId } = await apiOk('POST', '/api/chats/send', { path: rel, text });
+      const c = await app.waitChat(rel, (x) => ['done', 'error', 'stopped'].includes(x.messages.find((m) => m.id === messageId)?.status), 'turn finished', ms);
+      return c.messages.find((m) => m.id === messageId);
+    },
+  };
+  return app;
+}
+
+// ───────────────────────────── page helpers ─────────────────────────────
+
+/** Row of the sidebar tree. */
+export const treeRow = (page, rel) => page.getByRole('tree', { name: 'Dateien' }).locator(`[data-path="${rel}"]`);
+
+/** Expands the ancestors of `rel` in the sidebar and clicks the row (opens it as a tab). */
+export async function openTab(page, rel) {
+  const parts = rel.split('/');
+  for (let i = 1; i < parts.length; i++) {
+    const folder = treeRow(page, parts.slice(0, i).join('/'));
+    await folder.waitFor();
+    if ((await folder.getAttribute('aria-expanded')) !== 'true') await folder.click();
+  }
+  const row = treeRow(page, rel);
+  await row.waitFor();
+  await row.click();
+}
+
+/** Opens the command palette (Ctrl+K) and runs the command with this title. */
+export async function runCommand(page, title) {
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Befehlspalette' });
+  await dialog.waitFor();
+  await dialog.getByRole('combobox', { name: 'Suchen' }).fill(title);
+  await dialog.getByRole('option', { name: new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).first().click();
+  await dialog.waitFor({ state: 'detached' });
+}
+
+/** Screenshot of a station (1440×900) into E2E_SHOTS (default test-results/shots). */
+export async function shot(page, name) {
+  const dir = process.env.E2E_SHOTS || path.join(RESULTS, 'shots');
+  await fs.mkdir(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `${name}.png`) });
+}
+
+// ───────────────────────────── scenario runner ─────────────────────────────
+
+const quiet = () => process.env.E2E_TRACE === 'off';
+
+/**
+ * Runs one test script. `opts`: startApp options plus
+ *   timeoutMs (whole script, default E2E_TIMEOUT_S or 120 s) · noApp (no server) · launch (chromium.launch options)
+ *   failOnPageError (a page error in the app fails the script; default false, the errors are listed)
+ * `body({ app, browser, step, shot, pageErrors })`: `step('label')` names the part that is running, so a failure says where.
+ */
+export async function scenario(name, optsOrBody, maybeBody) {
+  const opts = typeof optsOrBody === 'function' ? {} : (optsOrBody ?? {});
+  const body = typeof optsOrBody === 'function' ? optsOrBody : maybeBody;
+  const timeoutMs = opts.timeoutMs ?? (Number(process.env.E2E_TIMEOUT_S) || 120) * 1000;
+  const t0 = Date.now();
+  const secs = () => ((Date.now() - t0) / 1000).toFixed(1);
+  const state = { current: '(Start)', n: 0, app: null, browser: null, contexts: [], pageErrors: [] };
+  const step = (label, fn) => {
+    state.n += 1;
+    state.current = `${state.n}. ${label}`;
+    if (!quiet()) console.log(`  [${name}] ${secs().padStart(5)} s  ${state.current}`);
+    return fn ? fn() : undefined;
+  };
+
+  const instrument = (context) => {
+    state.contexts.push(context);
+    context.setDefaultTimeout(ACTION_TIMEOUT);
+    context.on('page', (page) => {
+      page.on('pageerror', (err) => {
+        state.pageErrors.push(String(err));
+        console.error(`[pageerror ${name}]`, err);
+      });
+    });
+  };
+  const wrapBrowser = (browser) => {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (o) => {
+      const context = await newContext(o);
+      instrument(context);
+      return context;
+    };
+    return browser;
+  };
+
+  const failShots = async () => {
+    const files = [];
+    let i = 0;
+    for (const context of state.contexts) {
+      for (const page of context.pages()) {
+        if (page.isClosed()) continue;
+        const file = path.join(RESULTS, `${name}-FAIL${i ? `-${i + 1}` : ''}.png`);
+        await fs.mkdir(RESULTS, { recursive: true });
+        if (await page.screenshot({ path: file }).then(() => true, () => false)) files.push(path.relative(ROOT, file));
+        i++;
+      }
+    }
+    return files;
+  };
+
+  let failure = null;
+  let timer;
+  const result = await Promise.race([
+    (async () => {
+      try {
+        if (!opts.noApp) state.app = await startApp(opts);
+        if (state.app && opts.seed) {
+          if (typeof opts.seed === 'function') await opts.seed(state.app);
+          else for (const [rel, content] of Object.entries(opts.seed)) await state.app.put(rel, content);
+        }
+        state.browser = wrapBrowser(await chromium.launch(opts.launch));
+        await body({
+          get app() {
+            return state.app;
+          },
+          /** Swap in the app after a restart so cleanup stops the right server. */
+          setApp: (a) => (state.app = a),
+          browser: state.browser,
+          step,
+          shot,
+          pageErrors: state.pageErrors,
+        });
+        if (opts.failOnPageError && state.pageErrors.length) throw new Error(`${state.pageErrors.length} Seitenfehler in der App:\n  ${state.pageErrors.join('\n  ')}`);
+        return 'ok';
+      } catch (err) {
+        failure = err;
+        return 'failed';
+      }
+    })(),
+    new Promise((resolve) => {
+      timer = setTimeout(() => {
+        failure = new Error(`Zeitlimit von ${timeoutMs / 1000} s für das ganze Skript überschritten`);
+        resolve('timeout');
+      }, timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
+
+  let shots = [];
+  if (result !== 'ok') shots = await failShots();
+  await Promise.race([state.browser?.close().catch(() => undefined), sleep(8000)]);
+  await Promise.race([state.app?.stop().catch(() => undefined), sleep(15_000)]);
+
+  if (result === 'ok') {
+    console.log(`${name}: ok (${secs()} s)`);
+    if (state.pageErrors.length) console.log(`  Hinweis: ${state.pageErrors.length} Seitenfehler in der App (siehe oben)`);
+    process.exit(0);
+  }
+  const msg = failure instanceof Error ? (failure.stack ?? failure.message).split('\n').slice(0, 14).join('\n') : String(failure);
+  console.error(`\n✗ ${name} gescheitert nach ${secs()} s im Schritt „${state.current}“\n${msg}`);
+  for (const f of shots) console.error(`  Bild: ${f}`);
+  process.exit(1);
 }

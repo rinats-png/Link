@@ -3,6 +3,7 @@ import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { ChatStep, ProviderInfo } from '@shared/types';
 import { commandDecision } from '../permissions';
+import { commandSummary } from '../labels';
 import type { Provider, TurnHandle, TurnInput, TurnSink } from './types';
 
 export interface DemoDeps {
@@ -147,7 +148,7 @@ export class DemoProvider implements Provider {
         const decision = commandDecision(turn.permission, shell, { cwd: turn.cwd, roots: [turn.cwd, ...(turn.addDirs ?? [])] });
         let run = decision === 'allow';
         if (decision === 'ask') {
-          const a = await sink.ask({ kind: 'permission', tool: 'Bash', summary: `Befehl ausführen: ${shell}`, detail: shell });
+          const a = await sink.ask({ kind: 'permission', tool: 'Bash', summary: `Befehl ausführen: ${commandSummary(shell)}`, detail: shell });
           if (stopped) throw new Stopped();
           run = a.kind === 'permission' && a.decision !== 'deny';
         }

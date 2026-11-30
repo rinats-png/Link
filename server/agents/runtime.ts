@@ -20,7 +20,7 @@ import { WorktreeRegistry } from '../changes/worktree';
 import type { ChatService, QueuedItem, SendOptions, ServerContext, TurnHooks, TurnInfo } from '../context';
 import { HttpError } from '../errors';
 import { corruptText } from '../health';
-import { readJson, writeJson } from '../vault/fsutil';
+import { backupFile, readJson, writeJson } from '../vault/fsutil';
 import { dirnameOf, displayName, isSameOrBelow, joinVault, normalizeVaultPath } from '../vault/paths';
 import { remapPath } from '../vault/refs';
 import { sanitizeName, uniqueName } from '../vault/vault';
@@ -113,6 +113,31 @@ type RecentItem = ActivityItem;
 const isOpen = (s?: RunStatus) => s === 'working' || s === 'waiting';
 const clone = <T>(v: T): T => structuredClone(v);
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Drops entries of a chat file that are not even objects with an id (`messages: [null]`, a pending request
+ * without kind …) and makes `text` a string. Mutates `chat`; returns how many entries were dropped.
+ */
+export function sanitizeChat(chat: ChatFile): number {
+  let dropped = 0;
+  const keep = <T>(list: unknown, ok: (v: Record<string, unknown>) => boolean): T[] | undefined => {
+    if (list === undefined) return undefined;
+    const arr: unknown[] = Array.isArray(list) ? list : [list];
+    const out = arr.filter((v) => isObj(v) && ok(v));
+    dropped += arr.length - out.length;
+    return out as T[];
+  };
+  chat.messages = keep<ChatMessage>(chat.messages, (m) => typeof m.id === 'string' && (m.role === 'user' || m.role === 'assistant')) ?? [];
+  for (const m of chat.messages) {
+    if (typeof m.text !== 'string') m.text = m.text == null ? '' : String(m.text);
+    if (m.steps !== undefined) m.steps = keep<ChatStep>(m.steps, (st) => typeof st.id === 'string' && typeof st.label === 'string');
+  }
+  if (chat.pending !== undefined) chat.pending = keep<AgentRequest>(chat.pending, (r) => typeof r.id === 'string' && (r.kind === 'permission' || (r.kind === 'question' && Array.isArray(r.questions))));
+  if (chat.queue !== undefined) chat.queue = keep(chat.queue, (q) => typeof q.id === 'string' && typeof q.text === 'string');
+  return dropped;
+}
+
 /** Compact transcript for a provider that cannot resume the old session (provider switch, branch). */
 export function historyContext(messages: ChatMessage[]): string {
   const last = messages.slice(-HISTORY_MAX);
@@ -171,6 +196,8 @@ export class ChatRuntime implements ChatService {
   private activityTimer?: NodeJS.Timeout;
   private recentFile: string;
   private worktrees: WorktreeRegistry;
+  /** Content of chat files already set aside because of broken entries (so a re-read does not copy again). */
+  private backedUp = new Map<string, string>();
 
   constructor(private ctx: ServerContext) {
     this.recentFile = path.join(ctx.config.appDir, 'activity.json');
@@ -237,6 +264,17 @@ export class ChatRuntime implements ChatService {
       throw new HttpError(422, 'Chat-Datei ist kein gültiges JSON');
     }
     if (!chat || typeof chat !== 'object' || !Array.isArray(chat.messages)) throw new HttpError(422, 'Chat-Datei ist beschädigt');
+    const dropped = sanitizeChat(chat);
+    // The next write would lose the broken entries for good: keep the file as it was first (once per content).
+    if (dropped && this.backedUp.get(p) !== content) {
+      this.backedUp.set(p, content);
+      const backup = await backupFile(await this.ctx.vault.abs(p), false);
+      this.ctx.health.add(
+        'warn',
+        `Chat „${displayName(p, false)}“: ${dropped} unlesbare Einträge wurden übersprungen; die Datei ist als ${path.basename(backup)} gesichert.`,
+        `chat-corrupt:${p}`,
+      );
+    }
     return chat;
   }
 

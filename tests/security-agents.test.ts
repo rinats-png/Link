@@ -2,8 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentAnswer } from '@shared/types';
-import { classifyCommand, commandDecision, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
-import { AlwaysRules, ruleFor, ruleMatches } from '../server/agents/always';
+import { classifyCommand, commandDecision, CTL_PATH, isProtectedPath, toolDecision, type ToolContext } from '../server/agents/permissions';
+import { commandSummary, labelForTool } from '../server/agents/labels';
+import { AlwaysRules, describeRule, ruleFor, ruleMatches } from '../server/agents/always';
 import type { AskRequest, TurnInput, TurnSink } from '../server/agents/providers/types';
 import { tmpDir } from './helpers';
 
@@ -249,5 +250,93 @@ describe('M2: Codex gets the prompt after "--"', () => {
     expect(argv.slice(-2)).toEqual(['--', '--dangerously-bypass-approvals-and-sandbox']);
     expect(argv).toContain('--image=/tmp/a.png');
     expect(argv.indexOf('--sandbox')).toBeGreaterThan(-1);
+  });
+});
+
+describe('chains of reading commands (Abnahme: echter Claude-Agent)', () => {
+  const pctx = () => ({ cwd: work, roots: [work] });
+  const ctl = CTL_PATH;
+  it.each([
+    'ls && cat a.txt',
+    'cat a | head -3',
+    'ls; pwd',
+    'pwd && ls -la && cat rechnen.js',
+    'grep -rn "a && b" src',
+    'git log --oneline | sort | uniq -c',
+    'cat a.txt | cut -d, -f1 | wc -l',
+    'ls 2>&1 | head',
+    'echo "---" && ls',
+    `node ${ctl} status 2>&1; echo "exit=$?"; cat Beispiel/Board.canvas | head -c 3000`.replace(` ${ctl} status`, ' x.mjs status').replace('node x.mjs status 2>&1; ', ''),
+  ])('reads: %j', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('read');
+    expect(commandDecision('edits', cmd, pctx())).toBe('allow');
+  });
+  it.each([
+    'ls && rm x',
+    'cat a | sh',
+    'ls > x',
+    'echo "a && b" > x',
+    'ls $(whoami)',
+    'ls || rm x',
+    'cat a | xargs rm',
+    'cat a | tee b',
+    'cat a | sort -o b',
+    'cat a | uniq - b',
+    'sort a',
+    'ls "a',
+    'ls &&',
+    'ls 2>&2',
+    'ls 2> err.txt',
+    'echo `id`',
+  ])('not reading: %j', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('other');
+    expect(commandDecision('edits', cmd, pctx())).toBe('ask');
+    expect(commandDecision('readonly', cmd, pctx())).toBe('deny');
+  });
+  it.each(['ls && cat ~/.ssh/id_rsa', 'pwd; cat .env', 'cat a | grep x ../../etc/passwd', 'echo $HOME'])('asks: %j', (cmd) => {
+    expect(classifyCommand(cmd, pctx())).toBe('sensitive');
+    expect(commandDecision('edits', cmd, pctx())).toBe('ask');
+  });
+
+  it('tessera-ctl: showing and placing run in edits, starting agents asks; the path must match exactly', () => {
+    const place = `node ${ctl} place "Countdown.html" --canvas "Beispiel/Board.canvas" 2>&1; echo "exit=$?"; cat Beispiel/Board.canvas | head -c 3000`;
+    expect(classifyCommand(place, pctx())).toBe('tool');
+    expect(commandDecision('edits', place, pctx())).toBe('allow');
+    expect(commandDecision('ask', place, pctx())).toBe('ask');
+    expect(commandDecision('readonly', place, pctx())).toBe('deny');
+    for (const sub of ['status', 'ls', 'results x.chat', 'help']) expect(commandDecision('edits', `node ${ctl} ${sub}`, pctx())).toBe('allow');
+    for (const sub of ['spawn x', 'send a.chat hi', 'stop a.chat', 'flow start a.canvas g']) expect(commandDecision('edits', `node ${ctl} ${sub}`, pctx())).toBe('ask');
+    expect(commandDecision('edits', 'node /tmp/evil/bin/tessera-ctl.mjs status', pctx())).toBe('ask');
+    expect(commandDecision('edits', 'node tessera-ctl.mjs status', pctx())).toBe('ask');
+    expect(commandDecision('edits', `node ${ctl} place a.html > out`, pctx())).toBe('ask');
+    expect(commandDecision('edits', `node ${ctl} place $(id)`, pctx())).toBe('ask');
+    expect(commandDecision('edits', `node ${ctl} place ~/x.html`, pctx())).toBe('ask');
+  });
+
+  it('labels and summaries show the whole chain', () => {
+    expect(labelForTool('Bash', { command: 'pwd && ls -la' }).label).toBe('führt pwd && ls … aus');
+    expect(labelForTool('Bash', { command: 'pwd && ls -la && cat rechnen.js' }).label).toBe('führt 3 Befehle aus: pwd, ls, cat');
+    expect(labelForTool('Bash', { command: 'cd /repo && npm test -- --run' }).label).toBe('führt npm test -- --run aus');
+    expect(commandSummary('pwd && rm -rf build\nls')).toBe('pwd && rm -rf build ⏎ ls');
+    expect(commandSummary('x'.repeat(300))).toHaveLength(200);
+  });
+
+  it('the permission card shows the whole command and what "Immer" allows; a chain is only ever allowed as a whole', async () => {
+    const asked: AskRequest[] = [];
+    const state = path.join(dir, 'state-chain');
+    await fs.mkdir(state, { recursive: true });
+    const { options } = await claudeTurn('ask', work, state, [{ kind: 'permission', decision: 'always' }], asked);
+    const sig = { signal: new AbortController().signal };
+    const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'pwd:*' }], behavior: 'allow', destination: 'localSettings' }];
+    const cmd = 'pwd && rm -rf build';
+    expect((await options.canUseTool('Bash', { command: cmd }, { ...sig, suggestions })).behavior).toBe('allow');
+    expect(asked[0]).toMatchObject({ summary: `Befehl ausführen: ${cmd}` });
+    expect((asked[0] as { detail: string }).detail).toContain('Immer erlauben gilt für: genau den Befehl „pwd && rm -rf build“');
+    // The rule holds for exactly that chain, not for "pwd …" and not for other chains starting with pwd.
+    expect(await ruleFor('Bash', { command: cmd }, work, suggestions as never)).toEqual({ tool: 'Bash', command: cmd });
+    asked.length = 0;
+    await options.canUseTool('Bash', { command: 'pwd && rm -rf src' }, sig);
+    expect(asked).toHaveLength(1);
+    expect(describeRule({ tool: 'Bash', prefix: 'npm test' })).toContain('„npm test“ mit beliebigen weiteren Argumenten');
   });
 });

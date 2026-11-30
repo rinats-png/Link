@@ -20,17 +20,26 @@ export const RETRY_MS = 2 * 60_000;
 export const MAX_TRIES = 3;
 const FLOW_START_TIMEOUT_MS = 30_000;
 
-// TODO Vertrag: Schedule.lastError?, Schedule.failures?, Schedule.retryAt? (shown by the schedule list).
-export type ScheduleX = Schedule & {
-  /** Why the last send failed (cleared by the next success). */
-  lastError?: string;
-  /** Failed tries for the current due date. */
-  failures?: number;
-  /** When the failed send is tried again. */
-  retryAt?: number;
-};
+export type ScheduleX = Schedule;
 
 export const intervalMs = (e: NonNullable<Schedule['every']>): number => e.n * UNIT_MS[e.unit];
+
+/** `t` plus `k` intervals; days go by the calendar, so "täglich um 9:00" stays at 9:00 across a clock change. */
+function advance(t: number, every: NonNullable<Schedule['every']>, k: number): number {
+  if (every.unit !== 'days') return t + k * intervalMs(every);
+  const d = new Date(t);
+  d.setDate(d.getDate() + k * every.n);
+  return d.getTime();
+}
+
+/** The first date of the grid `start + k · interval` (k ≥ 0) that lies after `now`. */
+export function nextInGrid(start: number, every: NonNullable<Schedule['every']>, now: number): number {
+  if (start > now) return start;
+  const skip = Math.max(0, Math.floor((now - start) / intervalMs(every)) - 1);
+  let t = advance(start, every, skip);
+  while (t <= now) t = advance(t, every, 1);
+  return t;
+}
 
 export interface SchedulerOptions {
   /** Injectable clock for tests. */
@@ -139,7 +148,11 @@ export class Scheduler {
       if (intervalMs(every) < MIN_INTERVAL_MS) throw new HttpError(400, 'Das Intervall muss mindestens 5 Minuten betragen');
       if (intervalMs(every) > 366 * UNIT_MS.days) throw new HttpError(400, 'Das Intervall ist zu groß');
       sched.every = every;
-      sched.nextAt = now + intervalMs(every);
+      if (b.startAt !== undefined && b.startAt !== null) {
+        if (typeof b.startAt !== 'number' || !Number.isFinite(b.startAt)) throw new HttpError(400, 'Ungültiger erster Termin');
+        sched.startAt = Math.round(b.startAt);
+        sched.nextAt = nextInGrid(sched.startAt, every, now);
+      } else sched.nextAt = now + intervalMs(every);
     }
     this.items.push(sched);
     await this.save();
@@ -172,8 +185,7 @@ export class Scheduler {
       delete s.retryAt;
       if (s.every) {
         if (s.nextAt <= now) {
-          const step = intervalMs(s.every);
-          s.nextAt += step * (Math.floor((now - s.nextAt) / step) + 1);
+          s.nextAt = nextInGrid(s.nextAt, s.every, now);
           delete s.failures;
         }
       } else this.items = this.items.filter((x) => x.id !== s.id);
