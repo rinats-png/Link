@@ -1,0 +1,87 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { ProjectLink } from '@shared/types';
+import { HttpError } from '../errors';
+import { readJson, writeJson } from './fsutil';
+import { dirnameOf, isSameOrBelow, normalizeVaultPath } from './paths';
+
+/** Vault folders linked to a working directory. Stored in `<vault>/.tessera/projects.json`. */
+export class ProjectStore {
+  private links: ProjectLink[] = [];
+  private file: string;
+
+  constructor(
+    appDir: string,
+    private vaultRoot: string,
+  ) {
+    this.file = path.join(appDir, 'projects.json');
+  }
+
+  async load(): Promise<void> {
+    const raw = await readJson<ProjectLink[]>(this.file, []);
+    this.links = Array.isArray(raw) ? raw.filter((l) => l && typeof l.folder === 'string' && typeof l.workdir === 'string') : [];
+  }
+
+  list(): ProjectLink[] {
+    return this.links.map((l) => ({ ...l }));
+  }
+
+  get(folder: string): ProjectLink | undefined {
+    return this.links.find((l) => l.folder === folder);
+  }
+
+  async set(input: { folder?: unknown; workdir?: unknown; color?: unknown }): Promise<ProjectLink> {
+    const folder = normalizeVaultPath(input.folder);
+    if (folder === '') throw new HttpError(400, 'Die Vault-Wurzel kann kein Projekt sein');
+    const st = await fs.stat(path.join(this.vaultRoot, folder)).catch(() => null);
+    if (!st?.isDirectory()) throw new HttpError(400, 'Vault-Ordner existiert nicht');
+    if (typeof input.workdir !== 'string' || !path.isAbsolute(input.workdir)) throw new HttpError(400, 'Arbeitsordner muss ein absoluter Pfad sein');
+    const workdir = path.resolve(input.workdir);
+    const wst = await fs.stat(workdir).catch(() => null);
+    if (!wst?.isDirectory()) throw new HttpError(400, 'Arbeitsordner existiert nicht');
+    const link: ProjectLink = { folder, workdir };
+    if (typeof input.color === 'string' && input.color) link.color = input.color;
+    this.links = [...this.links.filter((l) => l.folder !== folder), link];
+    await this.save();
+    return { ...link };
+  }
+
+  async remove(folder: string): Promise<void> {
+    this.links = this.links.filter((l) => l.folder !== folder);
+    await this.save();
+  }
+
+  /** Keeps links attached when a linked folder (or one of its ancestors) is renamed/moved. */
+  async onMoved(from: string, to: string): Promise<void> {
+    let changed = false;
+    this.links = this.links.map((l) => {
+      if (!isSameOrBelow(l.folder, from)) return l;
+      changed = true;
+      return { ...l, folder: to + l.folder.slice(from.length) };
+    });
+    if (changed) await this.save();
+  }
+
+  /** Nearest linked project at or above a vault path. */
+  projectFor(vaultPath: string): ProjectLink | undefined {
+    let best: ProjectLink | undefined;
+    for (const l of this.links) {
+      if (isSameOrBelow(vaultPath, l.folder) && (!best || l.folder.length > best.folder.length)) best = l;
+    }
+    return best;
+  }
+
+  /**
+   * Where an agent for `vaultPath` (usually a .chat file) runs: the nearest linked workdir upwards,
+   * otherwise the vault folder containing the file.
+   */
+  workdirFor(vaultPath: string): string {
+    const p = this.projectFor(vaultPath);
+    if (p) return p.workdir;
+    return path.join(this.vaultRoot, ...dirnameOf(vaultPath).split('/').filter(Boolean));
+  }
+
+  private save(): Promise<void> {
+    return writeJson(this.file, this.links);
+  }
+}
