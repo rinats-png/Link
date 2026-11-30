@@ -302,6 +302,11 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     expect(await wsStatus(`ws://${lan}:${port}/ws/term?folder=`)).toBe(401);
   });
 
+  it('the open pairing call takes small bodies only', async () => {
+    const big = await call(remote, 'POST', '/api/remote/pair', { body: { code: '1'.repeat(5000) } });
+    expect(big.status).toBe(413);
+  });
+
   it('a wrong code gets 401; the throttle then answers 429 and kills the code', async () => {
     const info = await call(local, 'GET', '/api/remote');
     const wrong = info.body.code === '000000' ? '111111' : '000000';

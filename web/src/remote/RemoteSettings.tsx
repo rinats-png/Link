@@ -1,24 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Copy, Smartphone } from 'lucide-react';
-import { formatAge, useNow } from '../app/shell';
-import { toast } from '../ui/overlays';
-import { QrCode } from './QrCode';
-import { getRemote, setRemote, unpairDevice, type RemoteInfoPlus } from './remoteApi';
-import './remote.css';
+import { useCallback, useEffect, useState } from "react";
+import { Copy, Smartphone } from "lucide-react";
+import { formatAge, useNow } from "../app/shell";
+import { toast } from "../ui/overlays";
+import { QrCode } from "./QrCode";
+import {
+  getRemote,
+  setRemote,
+  unpairDevice,
+  type RemoteInfoPlus,
+} from "./remoteApi";
+import "./remote.css";
 
 const POLL_MS = 4000;
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
 async function copy(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast('Adresse kopiert');
+    toast("Adresse kopiert");
   } catch {
-    toast('Kopieren hat nicht geklappt. Markiere die Adresse von Hand.');
+    toast("Kopieren hat nicht geklappt. Markiere die Adresse von Hand.");
   }
 }
 
@@ -72,6 +77,8 @@ export function RemoteSettings() {
     }
   };
 
+  // Only the computer itself gets the device list; on a phone this section is information only.
+  const onPhone = !!info && info.devices === undefined;
   const on = info?.enabled === true;
   const first = info?.urls[0];
   const left = info?.codeExpiresAt ? info.codeExpiresAt - now : 0;
@@ -80,23 +87,47 @@ export function RemoteSettings() {
     <>
       <header className="settings-head">
         <h3>Fernzugriff</h3>
-        <p>Sieh vom Sofa aus, was deine Agenten tun, beantworte Rückfragen und schick die nächste Aufgabe. Dein Handy spricht dabei direkt mit diesem Rechner, nichts läuft über einen fremden Server.</p>
+        <p>
+          Sieh vom Sofa aus, was deine Agenten tun, beantworte Rückfragen und
+          schick die nächste Aufgabe. Dein Handy spricht dabei direkt mit diesem
+          Rechner, nichts läuft über einen fremden Server.
+        </p>
       </header>
 
-      <div className="switch-row">
-        <div>
-          <strong id="remote-label">Fernzugriff einschalten</strong>
-          <p>Nur im eigenen Netz und unverschlüsselt (http). Das Terminal bleibt am Rechner.</p>
+      {onPhone ? (
+        <p className="hint">
+          Dieses Gerät ist mit dem Rechner gekoppelt. Fernzugriff und gekoppelte
+          Geräte verwaltest du in Tessera am Rechner selbst.
+        </p>
+      ) : (
+        <div className="switch-row">
+          <div>
+            <strong id="remote-label">Fernzugriff einschalten</strong>
+            <p>
+              Nur im eigenen Netz und unverschlüsselt (http). Das Terminal
+              bleibt am Rechner.
+            </p>
+          </div>
+          <button
+            className="switch"
+            role="switch"
+            aria-checked={on}
+            aria-labelledby="remote-label"
+            disabled={!info || busy}
+            onClick={() => void toggle()}
+          />
         </div>
-        <button className="switch" role="switch" aria-checked={on} aria-labelledby="remote-label" disabled={!info || busy} onClick={() => void toggle()} />
-      </div>
-      {error && !info && <p className="hint warn">Der Server antwortet nicht: {error}</p>}
+      )}
+      {error && !info && (
+        <p className="hint warn">Der Server antwortet nicht: {error}</p>
+      )}
 
-      {on && (
+      {on && !onPhone && (
         <>
           {info.urls.length === 0 ? (
             <p className="hint warn">
-              Keine Netzwerkadresse gefunden. Verbinde den Rechner mit WLAN oder Kabel; Tessera sucht von selbst weiter.
+              Keine Netzwerkadresse gefunden. Verbinde den Rechner mit WLAN oder
+              Kabel; Tessera sucht von selbst weiter.
             </p>
           ) : (
             <section className="remote-pair" aria-label="Handy koppeln">
@@ -106,12 +137,19 @@ export function RemoteSettings() {
               <div className="remote-how">
                 <ol className="remote-steps">
                   <li>Handy und Rechner im selben WLAN.</li>
-                  <li>QR-Code mit der Kamera scannen oder die Adresse eintippen.</li>
+                  <li>
+                    QR-Code mit der Kamera scannen oder die Adresse eintippen.
+                  </li>
                   <li>Den Code unten auf dem Handy eingeben.</li>
                 </ol>
                 <div className="remote-urls">
                   {info.urls.map((u) => (
-                    <button key={u} className="remote-url" onClick={() => void copy(u)} title="Adresse kopieren">
+                    <button
+                      key={u}
+                      className="remote-url"
+                      onClick={() => void copy(u)}
+                      title="Adresse kopieren"
+                    >
                       <span className="mono">{u}</span>
                       <Copy size={14} aria-hidden />
                     </button>
@@ -119,10 +157,21 @@ export function RemoteSettings() {
                 </div>
                 <div className="remote-code" aria-live="polite">
                   <span className="section-title">Kopplungs-Code</span>
-                  <strong className="remote-code-digits" aria-label={info.code ? info.code.split('').join(' ') : 'wird erzeugt'}>
-                    {info.code ? `${info.code.slice(0, 3)} ${info.code.slice(3)}` : '… …'}
+                  <strong
+                    className="remote-code-digits"
+                    aria-label={
+                      info.code ? info.code.split("").join(" ") : "wird erzeugt"
+                    }
+                  >
+                    {info.code
+                      ? `${info.code.slice(0, 3)} ${info.code.slice(3)}`
+                      : "… …"}
                   </strong>
-                  <span className="hint">{info.code ? `gilt noch ${clock(left)} oder bis ein Gerät gekoppelt ist` : 'wird erzeugt'}</span>
+                  <span className="hint">
+                    {info.code
+                      ? `gilt noch ${clock(left)} oder bis ein Gerät gekoppelt ist`
+                      : "wird erzeugt"}
+                  </span>
                 </div>
               </div>
             </section>
@@ -141,23 +190,41 @@ export function RemoteSettings() {
           <ul className="provider-list" aria-labelledby="remote-devices">
             {info.devices.map((d) => (
               <li key={d.id} className="provider">
-                <Smartphone size={16} className="remote-device-icon" aria-hidden />
+                <Smartphone
+                  size={16}
+                  className="remote-device-icon"
+                  aria-hidden
+                />
                 <span className="provider-main">
                   <strong>{d.name}</strong>
-                  <span>{now - d.lastSeen < 90_000 ? 'gerade verbunden' : `zuletzt vor ${formatAge(d.lastSeen, now)}`}</span>
+                  <span>
+                    {now - d.lastSeen < 90_000
+                      ? "gerade verbunden"
+                      : `zuletzt vor ${formatAge(d.lastSeen, now)}`}
+                  </span>
                 </span>
-                <button className="btn sm ghost" onClick={() => void unpair(d.id, d.name)}>
+                <button
+                  className="btn sm ghost"
+                  onClick={() => void unpair(d.id, d.name)}
+                >
                   Entkoppeln
                 </button>
               </li>
             ))}
           </ul>
-          <span className="hint">Bis zu 8 Geräte. Ein Gerät, das 30 Tage nicht benutzt wurde, muss neu gekoppelt werden.</span>
+          <span className="hint">
+            Bis zu 8 Geräte. Ein Gerät, das 30 Tage nicht benutzt wurde, muss
+            neu gekoppelt werden.
+          </span>
         </section>
       )}
 
       <p className="hint">
-        Ein gekoppeltes Gerät darf Chats lesen, Nachrichten schicken und Rückfragen beantworten, und damit Agenten auf diesem Rechner steuern. Koppel nur Geräte, die dir gehören. Terminal, Ordner und Projekte des Rechners bleiben für Handys gesperrt. Von unterwegs geht es über ein privates Netz wie Tailscale: öffne dann dessen Adresse des Rechners.
+        Ein gekoppeltes Gerät darf Chats lesen, Nachrichten schicken und
+        Rückfragen beantworten, und damit Agenten auf diesem Rechner steuern.
+        Koppel nur Geräte, die dir gehören. Terminal, Ordner und Projekte des
+        Rechners bleiben für Handys gesperrt. Von unterwegs geht es über ein
+        privates Netz wie Tailscale: öffne dann dessen Adresse des Rechners.
       </p>
     </>
   );

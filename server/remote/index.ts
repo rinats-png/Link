@@ -72,6 +72,11 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
       res.status(verdict.status).json({ error: verdict.error, ...(verdict.kind === 'pair' ? { pair: true } : {}) });
       return;
     }
+    // The pairing call is open to everyone on the network: it takes six digits, nothing bigger.
+    if (req.method === 'POST' && /^\/api\/remote\/pair\/?$/i.test(req.path) && Number(req.headers['content-length'] ?? 0) > 1024) {
+      res.status(413).json({ error: 'Anfrage zu groß' });
+      return;
+    }
     if (verdict.device) {
       devices.set(req, verdict.device);
       // A paired phone may change settings, but never the editor command (it would let it start programs here).

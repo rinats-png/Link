@@ -1,0 +1,80 @@
+# Fernzugriff und Handy-Layout
+
+Vom Sofa aus sehen, was die Agenten tun, Rückfragen beantworten, die nächste Aufgabe schicken. Das Handy spricht direkt mit
+dem Tessera-Server auf dem Rechner, im eigenen Netz. Code: `server/remote/**`, `web/src/remote/**`; Tests:
+`tests/remote.test.ts`, `tests/e2e/remote.e2e.mjs`.
+
+## Einschalten
+Einstellungen → **Fernzugriff** (oder Befehl „Fernzugriff …“): Schalter an, QR-Code scannen oder die Adresse eintippen,
+den sechsstelligen Code auf dem Handy eingeben. Das Handy bekommt ein Geräte-Cookie und bleibt gekoppelt.
+Aus ist der Normalzustand: Tessera hört sonst nur auf `127.0.0.1`.
+
+## Ehrlich vorweg
+- **Unverschlüsselt (http).** Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
+  in Netzen, denen du traust. Nicht in Hotel-, Café- oder Büro-WLAN einschalten.
+- **Ein gekoppeltes Gerät steuert Agenten.** Es darf Chats lesen, Nachrichten schicken und Rückfragen beantworten, und
+  damit indirekt Befehle auslösen, die ein Agent auf dem Rechner ausführt. Koppel nur Geräte, die dir gehören.
+- **Von unterwegs:** über ein privates Netz wie Tailscale. Dessen Adresse des Rechners (`100.x.y.z:Port`) im Handy öffnen;
+  Tessera hört auch auf diese Schnittstelle, und die Host-Prüfung lässt die eigenen Schnittstellen-Adressen zu. Nicht
+  per Portfreigabe ins offene Internet stellen. Namen (MagicDNS) lässt die Host-Prüfung nicht zu, nur IP-Adressen.
+
+## Regeln (so setzt der Server sie durch)
+**Wer ist „der Rechner“?** Eine Anfrage vom Loopback (`127.0.0.1`, `::1`). Hinter dem Vite-Entwicklungs-Proxy zählt der
+letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy über `vite --host` nicht als Rechner gilt.
+
+**Ablauf** (`server/remote/access.ts`, `authorize()`):
+1. Vom Rechner: alles erlaubt, wie bisher.
+2. Fernzugriff aus: alles von außen → 403.
+3. Host-Header muss eine eigene Adresse sein (`refusalReason`, schützt gegen DNS-Rebinding) → sonst 403.
+4. Ohne gültiges Geräte-Cookie erreichbar sind nur `GET /pair` (die Kopplungsseite), `POST /api/remote/pair`,
+   `GET /manifest.webmanifest`, `GET /icon.svg`. Alles andere: Seiten leiten auf `/pair` um, `/api`, `/vault-raw` und
+   WebSockets bekommen 401. Das gilt auch für die ausgelieferte Web-App.
+5. Mit Cookie gelten die **Grenzen für Geräte** (403):
+
+| Gesperrt für Handys | Warum |
+|---|---|
+| `/ws/term` (Terminal) | bleibt am Rechner |
+| `PUT /api/remote`, `/api/remote/device` | Fernzugriff und Geräte nur am Rechner ändern |
+| `PUT/DELETE /api/projects` | keine Arbeitsordner verknüpfen oder lösen |
+| `GET /api/fs/list` | keine Ordner des Rechners durchstöbern |
+| `PUT /api/project/file` | keine Projektdateien schreiben |
+| `POST /api/project/open` | kein Editor auf dem Rechner starten |
+| `PUT /api/settings` mit geändertem `editor` | der Editor-Befehl würde Programme auf dem Rechner starten |
+
+Erlaubt bleibt der Rest: Chats lesen, senden, stoppen, beantworten, Chat-Einstellungen, Vault lesen und schreiben,
+Flows starten, Suche, Einstellungen (außer `editor`). Die Pfade werden klein geschrieben und ohne doppelte Schrägstriche
+verglichen.
+
+**Kopplung:**
+- Code: sechs Ziffern (`crypto.randomInt`), gilt 10 Minuten oder bis zur ersten erfolgreichen Kopplung, dann neuer Code.
+  `GET /api/remote` liefert `code` (und `codeExpiresAt`, `devices`) **nur dem Rechner**.
+- Drosselung: höchstens 5 Fehlversuche je Minute und 20 je Stunde, insgesamt (nicht je Gerät). Danach 429, der Code ist
+  ungültig, und es gibt erst nach Ablauf des Fensters einen neuen (Fernzugriff aus- und wieder einschalten setzt zurück).
+- Erfolg: 32 zufällige Bytes als Cookie `tessera_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage). Gespeichert wird
+  nur der SHA-256-Hash plus Name (grob aus dem User-Agent: iPhone, iPad, Android, Browser), Erstzeitpunkt und „zuletzt
+  gesehen“. Der Vergleich läuft in konstanter Zeit.
+- Höchstens 8 Geräte; das am längsten ungenutzte fliegt raus. 30 Tage ungenutzt: das Gerät verfällt.
+- Entkoppeln (`DELETE /api/remote/device?id=`, nur am Rechner) sperrt sofort, offene WebSockets des Geräts werden getrennt.
+  Ausschalten schließt die Listener und trennt alle Geräte; die gekoppelten Geräte bleiben gespeichert.
+
+**Technik:** Beim Einschalten öffnet der Server je nicht-interner IPv4-Adresse einen zusätzlichen HTTP-Listener auf demselben
+Port, der dieselbe Express-App bedient; Upgrades gehen an den Hauptserver, damit `guardUpgrades` und die Geräteprüfung
+(`addUpgradeCheck` in `server/security.ts`) greifen. Die Sperre sitzt als erste Schicht im Express-Stapel, vor `express.static`.
+Ändert sich das Netz (WLAN-Wechsel, VPN), zieht die Liste der Listener binnen 10 Sekunden nach. Zustand:
+`<vault>/.tessera/remote.json` (an/aus, Geräte-Hashes), überlebt den Neustart.
+
+## Handy-Layout (bis 760 px Breite)
+`App.tsx` zeigt statt Seitenleiste und Arbeitsbereich `MobileShell`: die **Startliste** (`MobileHome`: Braucht dich, Arbeitet,
+Zuletzt, Ordner mit Chats, „Neuer Chat“) oder **eine geöffnete Datei bildschirmfüllend** mit schmaler Leiste (Zurück, Name,
+Statuspunkt, „⋯“). Der Zurück-Knopf und die Zurück-Geste des Handys schließen die Datei. Tab-Leiste, Pfadzeile, geteilte
+Ansicht und Dock werden nicht gezeigt (das Dock wird gar nicht erst eingehängt, es gäbe dort nur das gesperrte Terminal).
+Notizen und Canvases findest du über die Suche. Befehle, die auf dem Handy nichts nützen (Dock, Seitenleiste, Tabs …),
+fehlen in der Palette.
+- `web/src/remote/mobile.css`: Wurzelklasse `.is-mobile` (auf `<html>`) passt Chat-Ansicht und Formularfelder von außen an
+  (Tippflächen ≥ 40 px, 16 px in Feldern gegen das iOS-Zoomen, `100dvh`, `env(safe-area-inset-*)`); Menüs werden Blätter von
+  unten, Dialoge füllen die Breite, die Einstellungen den Bildschirm.
+- Canvas: die Engine kennt keine Touch-Gesten; `canvasTouch.ts` übersetzt sie von außen in `wheel`-Ereignisse (ein Finger
+  auf freiem Grund schwenkt, zwei Finger zoomen). Auf Knoten bleibt das normale Verhalten.
+- Verbindungsabbruch: ruhige Zeile „Keine Verbindung zum Rechner · versucht es erneut“; wird das Gerät dabei entkoppelt,
+  öffnet sich die Kopplungsseite.
+- Auf den Startbildschirm legen: `web/public/manifest.webmanifest` und `icon.svg` (vier versetzte Quadrate).
