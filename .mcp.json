@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest", "--headless"]
+    },
+    "rea": {
+      "command": "npx",
+      "args": ["-y", "rea-agents@7.0.0", "mcp"]
+    }
+  }
+}
