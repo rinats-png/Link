@@ -1,6 +1,6 @@
 import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, ChatFile, EntryKind, FocusFile } from '@shared/types';
 import { api } from '../lib/api';
-import { basename, dirname, displayName, joinPath, kindOfPath } from '../lib/paths';
+import { basename, dirname, displayName, kindOfPath } from '../lib/paths';
 import { useVault } from '../store/vault';
 import { useTabs } from '../store/tabs';
 import { toast } from '../ui/overlays';
@@ -467,4 +467,3 @@ export const EDGE_MODE_LABEL: Record<string, string> = {
   'ask-first': 'erst fragen',
 };
 
-export { joinPath };

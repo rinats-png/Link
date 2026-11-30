@@ -1063,4 +1063,3 @@ function edgeMenuItems(canvas: CanvasStore, edgeId: string): MenuItem[] {
   ];
 }
 
-export type { CanvasGroupNode };

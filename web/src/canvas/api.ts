@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { useStore } from 'zustand';
 import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode } from '@shared/types';
 import type { MenuItem } from '../ui/overlays';
-import { getCanvasStore, type CanvasStore } from './store';
+import { getCanvasStore } from './store';
 
 /**
  * Public surface of the canvas engine for other modules (flow UI, chat, shell).
@@ -141,5 +141,3 @@ export function useCanvasDoc(canvasPath: string): CanvasFile | null {
   return useStore(getCanvasStore(canvasPath).store, (s) => s.doc);
 }
 
-export type { CanvasStore as CanvasStoreType };
-export type MutateCanvas = CanvasStore['mutate'];

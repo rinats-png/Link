@@ -6,6 +6,7 @@ import { useChats } from '../store/chats';
 import { useVault } from '../store/vault';
 import { toast } from '../ui/overlays';
 import { closeSettings, useShell, type SettingsSection } from './shell';
+import { useModal } from './useModal';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'look', label: 'Aussehen', icon: <PaletteIcon size={15} /> },
@@ -38,19 +39,7 @@ function Inner({ initial }: { initial: SettingsSection }) {
   useEffect(() => {
     if (requested) setSection(requested);
   }, [requested]);
-  // Take focus so Esc works at once; give it back to the page when closing.
-  useEffect(() => {
-    const back = document.activeElement;
-    ref.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) closeSettings();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      if (back instanceof HTMLElement && document.contains(back)) back.focus({ preventScroll: true });
-    };
-  }, []);
+  useModal(ref, closeSettings);
 
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && closeSettings()}>

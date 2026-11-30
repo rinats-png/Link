@@ -57,7 +57,11 @@ export function refusalReason(req: IncomingMessage, opts: { checkOrigin: boolean
     } catch {
       /* "null" or garbage */
     }
-    if (originHost !== host) return 'Fremde Herkunft';
+    // Behind the Vite dev proxy the Host header is the server's own; the page's host arrives as
+    // X-Forwarded-Host. A foreign page cannot forge that header without a (failing) CORS preflight.
+    const forwarded = isLoopbackRequest(req) ? String(req.headers['x-forwarded-host'] ?? '').toLowerCase() : '';
+    const forwardedOk = forwarded !== '' && originHost === forwarded && (LOOPBACK.has(hostName(forwarded)) || (remoteEnabled && ownAddresses().has(hostName(forwarded))));
+    if (originHost !== host && !forwardedOk) return 'Fremde Herkunft';
   }
   const site = req.headers['sec-fetch-site'];
   if (site === 'cross-site' || site === 'same-site') return 'Fremde Herkunft';

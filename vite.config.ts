@@ -14,9 +14,10 @@ export default defineConfig({
     port: Number(process.env.VITE_PORT ?? 5173),
     strictPort: true,
     proxy: {
-      '/api': api,
-      '/vault-raw': api,
-      '/ws': { target: api, ws: true },
+      // xfwd: the server checks the page's origin against X-Forwarded-Host (server/security.ts).
+      '/api': { target: api, xfwd: true },
+      '/vault-raw': { target: api, xfwd: true },
+      '/ws': { target: api, ws: true, xfwd: true },
     },
     watch: { ignored: ['**/.vault-dev/**', '**/.tools/**', '**/.claude/**'] },
   },

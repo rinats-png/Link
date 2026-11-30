@@ -5,6 +5,7 @@ import { useVault } from '../store/vault';
 import { displayName } from '../lib/paths';
 import { toast } from '../ui/overlays';
 import { closeLinkDialog, useShell } from './shell';
+import { useModal } from './useModal';
 
 /** Picks the working folder of a vault folder: path line, subfolder list, "up", "take this one". */
 export function LinkProjectDialog() {
@@ -23,14 +24,7 @@ function Inner({ folder }: { folder: string }) {
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    dialogRef.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) closeLinkDialog();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  useModal(dialogRef, closeLinkDialog);
 
   const go = useCallback(async (target?: string) => {
     try {

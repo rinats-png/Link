@@ -12,6 +12,7 @@ import { KindIcon } from './KindIcon';
 import { closePalette, revealInSidebar, useShell } from './shell';
 import { queryWords, scoreWords } from './fuzzy';
 import { prettyShortcut } from './shortcuts';
+import { useModal } from './useModal';
 
 type Item =
   | { id: string; group: string; kind: 'file'; entry: VaultEntry; hint: string }
@@ -62,16 +63,9 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
   const [search, setSearch] = useState<{ q: string; loading: boolean; hits: SearchHit[]; error: string | null } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const returnFocus = useRef<Element | null>(document.activeElement);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const searchSeq = useRef(0);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-    const back = returnFocus.current;
-    return () => {
-      if (back instanceof HTMLElement && document.contains(back)) requestAnimationFrame(() => back.focus());
-    };
-  }, []);
+  useModal(dialogRef, closePalette, inputRef);
 
   useEffect(() => {
     let live = true;
@@ -240,7 +234,7 @@ function PaletteInner({ mode, initial }: { mode: 'all' | 'trash' | 'shortcuts'; 
   let lastGroup = '';
   return (
     <div className="overlay palette-overlay" onPointerDown={(e) => e.target === e.currentTarget && closePalette()}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Befehlspalette" onKeyDown={onKey}>
+      <div className="palette" ref={dialogRef} role="dialog" aria-modal="true" aria-label="Befehlspalette" onKeyDown={onKey}>
         <div className="palette-input">
           <Search size={15} aria-hidden />
           <input
