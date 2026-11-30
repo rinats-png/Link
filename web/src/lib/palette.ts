@@ -155,7 +155,7 @@ const WORLDS: WorldDef[] = [
     id: 'morgen', name: 'Morgen', sub: 'Helles Glas, Himmel, Pfirsich, Minze', theme: 'light',
     colors: {
       bg: '#eef3f2', dot: '#d3dcdc', s1: '#f5f8f8', s2: '#fbfcfc', s3: '#e3eaeb', line: 'rgba(20, 40, 50, 0.1)', line2: 'rgba(20, 40, 50, 0.2)',
-      t1: '#17222a', t2: '#3c4c56', t3: '#4f5f6a', acc: '#c75a3c', acc2: '#2a8069', ink: '#ffffff',
+      t1: '#17222a', t2: '#3c4c56', t3: '#4f5f6a', acc: '#b5502f', acc2: '#2a8069', ink: '#ffffff',
     },
     demo: '#4d7f96',
     tint: [255, 255, 255],
@@ -310,7 +310,7 @@ function over(top: [Rgb, number], under: [Rgb, number]): [Rgb, number] {
 const flat = (c: [Rgb, number], on: Rgb): Rgb => c[0].map((v, k) => v * c[1] + on[k]! * (1 - c[1])) as Rgb;
 
 /** Least tint alpha (≥ floor) at which all texts keep `target`:1 on (sheen over tint) over every ground sample. */
-function solveTint(tint: Rgb, sheen: number, texts: string[], worst: Rgb[], floor: number, target = 4.6): number {
+function solveTint(tint: Rgb, sheen: number, texts: string[], worst: Rgb[], floor: number, target = 4.75): number {
   const ok = (a: number) => {
     const fill = over([[255, 255, 255], sheen], [tint, a]);
     return worst.every((g) => texts.every((t) => contrast(t, flat(fill, g)) >= target));
