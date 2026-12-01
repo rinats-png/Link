@@ -29,6 +29,7 @@ import app.aether.android.data.AetherRepository
 import app.aether.android.pair.PairingService
 import app.aether.android.service.Notifier
 import app.aether.android.ui.components.AetherBackground
+import app.aether.android.ui.components.SecureScreen
 import app.aether.android.ui.components.Tab
 import app.aether.android.ui.screens.CanvasActions
 import app.aether.android.ui.screens.CanvasScreen
@@ -43,6 +44,8 @@ import app.aether.android.ui.screens.SettingsActions
 import app.aether.android.ui.screens.SettingsScreen
 import app.aether.android.ui.screens.VaultActions
 import app.aether.android.ui.screens.VaultScreen
+import app.aether.android.ui.vm.Approval
+import app.aether.android.ui.vm.ApprovalGuard
 import app.aether.android.ui.vm.CanvasViewModel
 import app.aether.android.ui.vm.ChatViewModel
 import app.aether.android.ui.vm.HomeViewModel
@@ -97,6 +100,7 @@ fun AetherApp(
     onChatOpened: () -> Unit = {},
     nav: NavHostController = rememberNavController(),
     version: String = appVersion(),
+    guard: ApprovalGuard = ApprovalGuard { Approval.NoLock },
 ) {
     val paired by produceState<Boolean?>(null) { repo.laptop.map { it != null }.distinctUntilChanged().collect { value = it } }
     val isPaired = paired ?: return AetherBackground {}
@@ -124,7 +128,8 @@ fun AetherApp(
                 }
             }
             LaunchedEffect(state.done) { if (state.done) nav.restartAt(Tab.Home.route) }
-            PairScreen(state, vm::onAddress, vm::submit, onScan = { nav.navigate(Routes.Scan) })
+            SecureScreen()
+            PairScreen(state, vm::onAddress, vm::submit, onScan = { nav.navigate(Routes.Scan) }, onConfirm = vm::confirm, onCancel = vm::cancel)
         }
         composable(Routes.Scan) {
             ScanScreen(
@@ -172,12 +177,15 @@ fun AetherApp(
         }
         composable(Routes.Chat, arguments = listOf(navArgument("path") { type = NavType.StringType })) { entry ->
             val path = entry.arguments?.getString("path").orEmpty()
-            val vm = viewModel { ChatViewModel(repo, path) }
+            val vm = viewModel { ChatViewModel(repo, path, guard) }
             val state by vm.state.collectAsStateWithLifecycle()
-            DisposableEffect(path) {
-                notifier?.visibleChat = path
-                onDispose { if (notifier?.visibleChat == path) notifier.visibleChat = null }
+            // The chat's current path: it follows a rename on the laptop.
+            val shown = state.path
+            DisposableEffect(shown) {
+                notifier?.visibleChat = shown
+                onDispose { if (notifier?.visibleChat == shown) notifier.visibleChat = null }
             }
+            SecureScreen()
             ChatScreen(
                 state,
                 ChatActions(
@@ -186,6 +194,8 @@ fun AetherApp(
                     onStop = vm::stop,
                     onPermission = vm::answerPermission,
                     onQuestion = vm::answerQuestion,
+                    onConfirmApproval = vm::confirmApproval,
+                    onCancelApproval = vm::cancelApproval,
                 ),
             )
         }
@@ -193,6 +203,7 @@ fun AetherApp(
             val path = entry.arguments?.getString("path").orEmpty()
             val vm = viewModel { NoteViewModel(repo, path) }
             val state by vm.state.collectAsStateWithLifecycle()
+            SecureScreen()
             NoteScreen(
                 state,
                 NoteActions(
@@ -205,6 +216,7 @@ fun AetherApp(
                     onSaveAndLeave = { vm.saveAndLeave() },
                     onDiscard = vm::discardAndLeave,
                     onStay = vm::stay,
+                    onRecreate = vm::recreate,
                 ),
             )
         }

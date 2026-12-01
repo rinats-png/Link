@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import app.aether.android.data.AgentRequest
 import app.aether.android.data.ChatMessage
 import app.aether.android.data.ChatStep
+import app.aether.android.data.MsgDeletedOnLaptop
 import app.aether.android.ui.components.AetherButton
+import app.aether.android.ui.components.ConfirmDialog
 import app.aether.android.ui.components.AetherField
 import app.aether.android.ui.components.AetherIconButton
 import app.aether.android.ui.components.AetherIcons
@@ -67,6 +69,9 @@ class ChatActions(
     /** decision: allow, always, deny */
     val onPermission: (requestId: String, decision: String) -> Unit = { _, _ -> },
     val onQuestion: (requestId: String, answers: List<List<String>>) -> Unit = { _, _ -> },
+    /** The in-app confirmation of an "allow" (no screen lock set up). */
+    val onConfirmApproval: () -> Unit = {},
+    val onCancelApproval: () -> Unit = {},
 )
 
 /** Chat: history with the live answer, a pending request above the composer, send and stop. */
@@ -97,10 +102,11 @@ fun ChatScreen(state: ChatState, actions: ChatActions, modifier: Modifier = Modi
         scroll = false,
         bottomBar = {
             Column(verticalArrangement = Arrangement.spacedBy(AetherSpace.s2)) {
-                state.pending?.let { RequestCard(it, state.answering, actions) }
+                if (state.deleted) Message("$MsgDeletedOnLaptop Der Verlauf bleibt hier lesbar, senden geht nicht mehr.")
+                else state.pending?.let { RequestCard(it, state.answering, actions) }
                 state.error?.let { Message(it) }
                 state.notice?.let { Message(it) }
-                Row(horizontalArrangement = Arrangement.spacedBy(AetherSpace.s2), verticalAlignment = Alignment.CenterVertically) {
+                if (!state.deleted) Row(horizontalArrangement = Arrangement.spacedBy(AetherSpace.s2), verticalAlignment = Alignment.CenterVertically) {
                     AetherField(draft, { draft = it }, "Nachricht", Modifier.weight(1f), singleLine = false)
                     val canSend = draft.isNotBlank() && !state.sending
                     Box(
@@ -131,6 +137,21 @@ fun ChatScreen(state: ChatState, actions: ChatActions, modifier: Modifier = Modi
             }
         }
     }
+    ApprovalDialog(state, actions)
+}
+
+@Composable
+private fun ApprovalDialog(state: ChatState, actions: ChatActions) {
+    val c = state.confirm ?: return
+    val what = (state.pending as? AgentRequest.Permission)?.summary
+    val text = buildString {
+        append(if (c.decision == "always") "Immer erlauben" else "Erlauben")
+        append(if (what != null) ": $what" else ".")
+        append(" Der Agent darf in diesem Chat Dateien ändern")
+        append(if (state.chat?.permission == "full") " und Befehle ausführen." else ".")
+        if (c.hint) append("\n\nRichte am Handy eine Displaysperre ein (PIN oder Fingerabdruck). Dann fragt Aether vor solchen Freigaben danach.")
+    }
+    ConfirmDialog("Freigabe bestätigen", text, if (c.decision == "always") "Immer erlauben" else "Erlauben", actions.onConfirmApproval, actions.onCancelApproval)
 }
 
 @Composable

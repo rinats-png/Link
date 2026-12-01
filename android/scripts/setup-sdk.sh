@@ -6,6 +6,8 @@ set -euo pipefail
 
 SDK="${1:-${ANDROID_HOME:-/opt/android-sdk}}"
 CLT_ZIP="commandlinetools-linux-16111833_latest.zip"
+# SHA-256 of that ZIP (its SHA-1 e025545c… matches Google's repository2-3.xml); a changed download is refused.
+CLT_SHA256="0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
 PLATFORM="platforms;android-37.2"
 BUILD_TOOLS="build-tools;37.0.0"
 
@@ -20,6 +22,10 @@ SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
 if [ ! -x "$SDKMANAGER" ]; then
   tmp=$(mktemp -d)
   curl -sSfL -o "$tmp/clt.zip" "https://dl.google.com/android/repository/$CLT_ZIP"
+  if ! echo "$CLT_SHA256  $tmp/clt.zip" | sha256sum -c --status; then
+    echo "SHA-256 of $CLT_ZIP does not match; refusing to install it." >&2
+    rm -rf "$tmp"; exit 1
+  fi
   unzip -q "$tmp/clt.zip" -d "$tmp"
   mkdir -p "$SDK/cmdline-tools"
   rm -rf "$SDK/cmdline-tools/latest"

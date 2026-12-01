@@ -44,7 +44,10 @@ class IntegrationTest {
     @Test
     fun pairsAndChatsWithARealServer() {
         val tsx = root?.resolve("node_modules/.bin/tsx")
-        assumeTrue("Repository mit node_modules nötig", tsx != null && tsx.canExecute())
+        val ready = tsx != null && tsx.canExecute()
+        // Acceptance (-Paether.acceptance=true): a missing server is a failure, not a skip.
+        if (System.getProperty("aether.acceptance") == "true") assertTrue("Repository mit node_modules nötig (npm ci)", ready)
+        else assumeTrue("Repository mit node_modules nötig", ready)
         val process = ProcessBuilder(tsx!!.path, "tests/android-server.ts").directory(root).redirectErrorStream(true).start()
         val lines = LinkedBlockingQueue<String>()
         Thread { process.inputStream.bufferedReader().forEachLine { lines.put(it) } }.apply { isDaemon = true }.start()

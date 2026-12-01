@@ -337,6 +337,10 @@ sealed interface ServerEvent {
     @Serializable @SerialName("vault.moved")
     data class VaultMoved(val from: String, val to: String) : ServerEvent
 
+    /** Not sent by every server version; a 404 after `vault.changed` means the same. */
+    @Serializable @SerialName("vault.deleted")
+    data class VaultDeleted(val path: String) : ServerEvent
+
     @Serializable @SerialName("chat.updated")
     data class ChatUpdated(val path: String, val chat: ChatFile) : ServerEvent
 
@@ -363,7 +367,7 @@ sealed interface ServerEvent {
 }
 
 private val knownEvents = setOf(
-    "hello", "vault.changed", "vault.moved", "chat.updated", "chat.delta", "chat.step", "chat.step.update",
+    "hello", "vault.changed", "vault.moved", "vault.deleted", "chat.updated", "chat.delta", "chat.step", "chat.step.update",
     "chat.status", "activity", "settings.changed", "flow.waiting",
 )
 
@@ -374,6 +378,18 @@ fun parseEvent(text: String, json: Json = AetherJson): ServerEvent? = runCatchin
     if (type !in knownEvents) return null
     json.decodeFromJsonElement(ServerEvent.serializer(), obj as JsonElement)
 }.getOrNull()
+
+/** Where [path] is after `vault.moved` [from] → [to] (the file itself or a folder above it); null when untouched. */
+fun movedPath(path: String, from: String, to: String): String? = when {
+    path == from -> to
+    path.startsWith("$from/") -> to + path.substring(from.length)
+    else -> null
+}
+
+/** True when `vault.deleted` of [deleted] takes [path] with it. */
+fun isGone(path: String, deleted: String) = path == deleted || path.startsWith("$deleted/")
+
+const val MsgDeletedOnLaptop = "Wurde am Laptop gelöscht."
 
 /** Display name of a vault path: last segment without extension. */
 fun displayName(path: String): String = path.substringAfterLast('/').substringBeforeLast('.')

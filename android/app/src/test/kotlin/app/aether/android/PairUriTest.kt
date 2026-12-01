@@ -1,5 +1,6 @@
 package app.aether.android
 
+import app.aether.android.pair.MaxNameLength
 import app.aether.android.pair.PairUriException
 import app.aether.android.pair.isTailscale
 import app.aether.android.pair.parsePairUri
@@ -52,6 +53,15 @@ class PairUriTest {
         assertTrue(refused(good.replace("c=123456", "c=12a456")).contains("sechs Ziffern"))
         assertTrue(refused(good.replace("&c=123456", "")).contains("sechs Ziffern"))
         assertTrue(refused(good.replace("n=Mein%20Laptop", "n=%ZZ")).contains("keine Kopplungsadresse"))
+    }
+
+    @Test
+    fun theComputerNameIsCutAndFreeOfControlCharacters() {
+        val long = parsePairUri("aether://pair?v=2&n=${"A".repeat(100_000)}&h=10.0.0.5&p=1&fp=$fp&c=000042")
+        assertEquals(MaxNameLength, long.name.length)
+        val sneaky = parsePairUri("aether://pair?v=2&n=Studio%0A%1B%5B31mFremd%00&h=10.0.0.5&p=1&fp=$fp&c=000042")
+        assertEquals("Studio[31mFremd", sneaky.name)
+        assertEquals("Laptop", parsePairUri("aether://pair?v=2&n=%0A%0D&h=10.0.0.5&p=1&fp=$fp&c=000042").name)
     }
 
     @Test

@@ -35,7 +35,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
@@ -53,7 +55,24 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             // The integration test starts a real Aether server from the repository (tests/android-server.ts).
-            all { it.systemProperty("aether.repoRoot", rootProject.projectDir.parentFile.absolutePath) }
+            all {
+                it.systemProperty("aether.repoRoot", rootProject.projectDir.parentFile.absolutePath)
+                // -Paether.acceptance=true: the integration test must run (it fails instead of being skipped).
+                it.systemProperty("aether.acceptance", providers.gradleProperty("aether.acceptance").getOrElse("false"))
+            }
+        }
+    }
+}
+
+// Release APK: Aether-Android-<versionName>.apk (docs/ANDROID.md, "Ausgabe").
+androidComponents {
+    // Unit tests also against the release variant (./gradlew testReleaseUnitTest); AGP 9 only adds them for debug.
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            (output as? com.android.build.api.variant.impl.VariantOutputImpl)?.outputFileName?.set("Aether-Android-${output.versionName.get()}.apk")
         }
     }
 }
@@ -87,6 +106,7 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.biometric)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

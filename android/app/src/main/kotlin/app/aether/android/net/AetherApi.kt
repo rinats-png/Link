@@ -95,6 +95,18 @@ class AetherApi(private val client: OkHttpClient, val baseUrl: String, private v
     suspend fun pair(code: String): RemotePairResult = request("POST", "/api/remote/pair", PairRequest(code, client = "android"), RemotePairResult.serializer())
     suspend fun remoteInfo(): RemoteInfo = get("/api/remote", RemoteInfo.serializer())
 
+    /** `DELETE /api/remote/device/self`: the laptop forgets this device. Any 2xx counts, the body does not matter. */
+    suspend fun unpairSelf() {
+        val request = Request.Builder().url(url("/api/remote/device/self")).delete()
+            .apply { if (key != null) header("Authorization", "Bearer $key") }.build()
+        client.newCall(request).await().use { res ->
+            if (!res.isSuccessful) {
+                val err = runCatching { json.decodeFromString(ApiError.serializer(), res.body.string()) }.getOrNull()
+                throw ApiException(res.code, err?.error ?: "Der Laptop antwortet mit Fehler ${res.code}.", err?.pair == true)
+            }
+        }
+    }
+
     suspend fun tree(): VaultEntry = get("/api/vault/tree", VaultEntry.serializer())
     suspend fun readFile(path: String): FileContent = get("/api/vault/file", FileContent.serializer(), "path" to path)
     suspend fun writeFile(path: String, content: String, ifMtime: Double?): Double =

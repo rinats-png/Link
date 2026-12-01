@@ -18,6 +18,7 @@ import app.aether.android.net.ConnectionState
 import app.aether.android.net.Route
 import app.aether.android.pair.MsgFingerprint
 import app.aether.android.pair.PairingService
+import app.aether.android.pair.parsePairUri
 import app.aether.android.data.VaultEntry
 import app.aether.android.data.canvasOverview
 import app.aether.android.data.parseCanvas
@@ -39,32 +40,45 @@ import app.aether.android.ui.vm.SettingsState
 import app.aether.android.ui.vm.VaultState
 import app.aether.android.ui.theme.AetherPalette
 import app.aether.android.ui.theme.AetherTheme
+import app.aether.android.ui.theme.Glut
+import app.aether.android.ui.theme.Horizont
 import app.aether.android.ui.theme.Morgen
 import app.aether.android.ui.theme.Nordlicht
 import app.aether.android.ui.vm.ChatState
 import app.aether.android.ui.vm.HomeState
 import app.aether.android.ui.vm.PairState
 import app.aether.android.ui.vm.needsOf
+import com.dropbox.differ.SimpleImageComparator
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Screenshots in Nordlicht (dark) and Morgen (light). Record: recordRoborazziDebug, check: verifyRoborazziDebug. */
+/** Screenshots in Nordlicht (dark) and Morgen (light); the start page also in Horizont and Glut. Record: recordRoborazziDebug, check: verifyRoborazziDebug. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
 class ScreenshotTest {
-    @get:Rule
     val rule = createComposeRule()
+
+    @get:Rule
+    val chain: RuleChain = RuleChain.outerRule(ComposeHostActivity()).around(rule)
+
+    /**
+     * Half-transparent layers (disabled buttons) render with ±2/255 noise from run to run; a per-pixel tolerance of
+     * 2 % ignores that, any visible change is far above it.
+     */
+    private val tolerant = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(imageComparator = SimpleImageComparator(maxDistance = 0.02f)))
 
     private fun shot(name: String, palette: AetherPalette, content: @Composable () -> Unit) {
         rule.setContent { AetherTheme(palette) { content() } }
-        rule.onRoot().captureRoboImage("src/test/screenshots/${name}_${palette.id}.png")
+        rule.onRoot().captureRoboImage("src/test/screenshots/${name}_${palette.id}.png", roborazziOptions = tolerant)
     }
 
     private val activity = StrictJson.decodeFromString(ListSerializer(ActivityItem.serializer()), contractText("activity-waiting"))
@@ -94,11 +108,16 @@ class ScreenshotTest {
 
     @Test fun pair_nordlicht() = shot("pair", Nordlicht) { PairScreen(PairState(), {}, {}, {}) }
     @Test fun pair_morgen() = shot("pair", Morgen) { PairScreen(PairState(), {}, {}, {}) }
+    @Test fun pair_confirm_nordlicht() = shot("pair_confirm", Nordlicht) {
+        PairScreen(PairState(confirm = parsePairUri("aether://pair?v=2&n=Studio&h=192.168.1.20,100.101.102.103&p=4518&fp=${"5f".repeat(32)}&c=123456")), {}, {}, {})
+    }
     @Test fun pair_error_nordlicht() = shot("pair_error", Nordlicht) { PairScreen(PairState("aether://pair?v=2&…", message = MsgFingerprint), {}, {}, {}) }
     @Test fun pair_error_morgen() = shot("pair_error", Morgen) { PairScreen(PairState("aether://pair?v=2&…", message = MsgFingerprint), {}, {}, {}) }
 
     @Test fun home_nordlicht() = shot("home", Nordlicht) { HomeScreen(home, {}, {}, {}, {}, {}) }
     @Test fun home_morgen() = shot("home", Morgen) { HomeScreen(home, {}, {}, {}, {}, {}) }
+    @Test fun home_horizont() = shot("home", Horizont) { HomeScreen(home, {}, {}, {}, {}, {}) }
+    @Test fun home_glut() = shot("home", Glut) { HomeScreen(home, {}, {}, {}, {}, {}) }
     @Test fun home_offline_nordlicht() = shot("home_offline", Nordlicht) { HomeScreen(HomeState(ConnectionState.Offline("Laptop nicht erreichbar"), "Studio"), {}, {}, {}, {}, {}) }
 
     @Test fun chat_nordlicht() = shot("chat", Nordlicht) { ChatScreen(ChatState("Vom Handy.chat", runningChat, home.connection, loading = false), ChatActions()) }
@@ -179,6 +198,8 @@ class ScreenshotTest {
         rule.onAllNodes(hasSetTextAction()).onFirst()
             .performTextInput("aether://pair?v=2&n=Studio&h=192.168.1.20&p=4518&fp=${"ab".repeat(32)}&c=123456")
         rule.onNodeWithText("Mit Adresse koppeln").performClick()
+        rule.onNodeWithText("Mit diesem Laptop koppeln?").assertExists()
+        rule.onNodeWithText("Koppeln").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(androidx.compose.ui.test.hasText("Braucht dich")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Welche Variante soll ich nehmen?").assertExists()
         rule.onNodeWithText("Vault").performClick()

@@ -9,7 +9,10 @@ import app.aether.android.data.KindsOnPhone
 import app.aether.android.data.ServerEvent
 import app.aether.android.data.canvasOverview
 import app.aether.android.data.desktopOnlyNotice
+import app.aether.android.data.MsgDeletedOnLaptop
 import app.aether.android.data.displayName
+import app.aether.android.data.isGone
+import app.aether.android.data.movedPath
 import app.aether.android.data.parseCanvas
 import app.aether.android.net.ApiException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,10 +33,17 @@ data class CanvasState(
     val title: String get() = displayName(path)
 }
 
-/** A canvas as a list of its elements. Waiting flows of this canvas (from "Braucht dich") show at their frame. */
-class CanvasViewModel(private val repo: AetherRepository, val path: String) : ViewModel() {
-    private val _state = MutableStateFlow(CanvasState(path))
+/**
+ * A canvas as a list of its elements. Waiting flows of this canvas (from "Braucht dich") show at their frame.
+ * Follows a rename on the laptop; a canvas deleted there says so.
+ */
+class CanvasViewModel(private val repo: AetherRepository, initialPath: String) : ViewModel() {
+    private val _state = MutableStateFlow(CanvasState(initialPath))
     val state: StateFlow<CanvasState> = _state.asStateFlow()
+
+    /** The canvas's current path; changes when it is renamed or moved on the laptop. */
+    var path: String = initialPath
+        private set
 
     init {
         viewModelScope.launch {
@@ -42,6 +52,12 @@ class CanvasViewModel(private val repo: AetherRepository, val path: String) : Vi
                     is ServerEvent.VaultChanged -> if (path in e.paths) load(quiet = true)
                     is ServerEvent.FlowWaiting -> if (e.canvas == path) load(quiet = true)
                     is ServerEvent.Hello -> load(quiet = true)
+                    is ServerEvent.VaultMoved -> movedPath(path, e.from, e.to)?.let { to ->
+                        path = to
+                        _state.update { it.copy(path = to) }
+                        load(quiet = true)
+                    }
+                    is ServerEvent.VaultDeleted -> if (isGone(path, e.path)) _state.update { it.copy(overview = null, error = MsgDeletedOnLaptop, loading = false) }
                     else -> Unit
                 }
             }
@@ -58,7 +74,8 @@ class CanvasViewModel(private val repo: AetherRepository, val path: String) : Vi
                     .filter { it.canvas == path }.associate { f -> f.groupId to f.items.map { it.text } }
                 _state.update { it.copy(overview = overview, waiting = waiting, loading = false, error = null) }
             } catch (e: ApiException) {
-                if (!quiet) _state.update { it.copy(loading = false, error = e.message) }
+                if (e.status == 404) _state.update { it.copy(overview = null, loading = false, error = MsgDeletedOnLaptop) }
+                else if (!quiet) _state.update { it.copy(loading = false, error = e.message) }
             } catch (e: kotlinx.serialization.SerializationException) {
                 if (!quiet) _state.update { it.copy(loading = false, error = "Die Canvas-Datei lässt sich nicht lesen.") }
             }

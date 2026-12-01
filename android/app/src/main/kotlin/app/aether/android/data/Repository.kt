@@ -7,7 +7,9 @@ import app.aether.android.net.ConnectionState
 import app.aether.android.net.EventSocket
 import app.aether.android.net.MsgUnreachable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -51,11 +53,22 @@ interface AetherRepository {
     suspend fun putSettings(patch: JsonObject): Settings
     suspend fun remoteInfo(): RemoteInfo
 
-    /** Forgets the laptop on this phone. The server has no unpair route for devices; the laptop lists it until it expires or is removed there. */
-    suspend fun unpair()
+    /**
+     * Unpairs: asks the laptop to forget this device (`DELETE /api/remote/device/self`), then forgets the laptop here,
+     * closes the event socket and drops the pairing either way. True when the laptop confirmed (or no longer knew the
+     * device); false when it was not reachable or does not offer the route – then it lists the phone until it expires
+     * or is removed there.
+     */
+    suspend fun unpair(): Boolean
     /** "Verbunden bleiben": the app starts or stops the service on this flag. */
     suspend fun setKeepAlive(on: Boolean)
 }
+
+private const val UnpairTimeoutMs = 8_000L
+
+const val MsgUnpairedBoth = "Entkoppelt. Der Laptop hat dieses Handy aus seiner Geräteliste entfernt."
+const val MsgUnpairedHereOnly = "Auf diesem Handy entkoppelt. Der Laptop war nicht erreichbar oder kennt die Abmeldung nicht: " +
+    "Entferne das Handy dort unter Einstellungen → Fernzugriff → Geräte."
 
 class RemoteRepository(
     private val store: PairingStore,
@@ -119,9 +132,22 @@ class RemoteRepository(
     override suspend fun putSettings(patch: JsonObject) = write { putSettings(patch) }
     override suspend fun remoteInfo() = read { remoteInfo() }
 
-    override suspend fun unpair() {
+    override suspend fun unpair(): Boolean {
+        val removed = try {
+            withTimeout(UnpairTimeoutMs) { conn.endpoint().api.unpairSelf() }
+            true
+        } catch (e: ApiException) {
+            e.unpaired
+        } catch (e: TimeoutCancellationException) {
+            false
+        } catch (e: IOException) {
+            false
+        }
+        socket.disconnect()
         store.clear()
         conn.lost(null)
+        conn.notice.value = if (removed) MsgUnpairedBoth else MsgUnpairedHereOnly
+        return removed
     }
 
     override suspend fun setKeepAlive(on: Boolean) = store.setKeepAlive(on)

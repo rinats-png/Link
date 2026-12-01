@@ -20,6 +20,7 @@ import app.aether.android.ui.theme.Nordlicht
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,8 +32,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
 class NavigationUiTest {
-    @get:Rule
     val rule = createComposeRule()
+
+    @get:Rule
+    val chain: RuleChain = RuleChain.outerRule(ComposeHostActivity()).around(rule)
 
     private fun repo() = FakeRepository().apply {
         root = StrictJson.decodeFromString(VaultEntry.serializer(), contractText("vault-tree"))

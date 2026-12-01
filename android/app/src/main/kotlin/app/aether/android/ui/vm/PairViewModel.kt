@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aether.android.pair.MsgNotReachable
 import app.aether.android.pair.PairException
+import app.aether.android.pair.PairInfo
 import app.aether.android.pair.PairUriException
 import app.aether.android.pair.PairingService
 import app.aether.android.pair.parsePairUri
@@ -20,6 +21,8 @@ data class PairState(
     /** Why the last attempt failed, or why pairing is needed again. */
     val message: String? = null,
     val done: Boolean = false,
+    /** Read from the QR code or the address, waiting for "Koppeln": the code is only sent after the owner saw this. */
+    val confirm: PairInfo? = null,
 )
 
 class PairViewModel(private val service: PairingService, notice: String? = null) : ViewModel() {
@@ -31,16 +34,25 @@ class PairViewModel(private val service: PairingService, notice: String? = null)
     /** Pairs with the address in the field. */
     fun submit() = pair(_state.value.address)
 
-    /** Pairs with a scanned QR code. */
+    /** Reads a scanned QR code or the typed address and shows what it would pair with ([PairState.confirm]). */
     fun pair(text: String) {
         if (_state.value.busy) return
         val info = try {
             parsePairUri(text)
         } catch (e: PairUriException) {
-            _state.update { it.copy(message = e.message) }
+            _state.update { it.copy(message = e.message, confirm = null) }
             return
         }
-        _state.update { it.copy(busy = true, message = null) }
+        _state.update { it.copy(confirm = info, message = null) }
+    }
+
+    fun cancel() = _state.update { it.copy(confirm = null) }
+
+    /** "Koppeln": the shown laptop is the right one; now the code goes out. */
+    fun confirm() {
+        val info = _state.value.confirm ?: return
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, message = null, confirm = null) }
         viewModelScope.launch {
             val message = try {
                 service.pair(info)

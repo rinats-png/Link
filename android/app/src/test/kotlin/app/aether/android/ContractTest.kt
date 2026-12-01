@@ -23,6 +23,7 @@ import app.aether.android.data.parseEvent
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -46,6 +47,7 @@ class ContractTest {
         "chats-get-waiting" to ChatFile.serializer(),
         "chats-send" to SendResult.serializer(),
         "chats-stop" to EmptyResult.serializer(),
+        "error-app-key-as-cookie" to ApiError.serializer(),
         "error-bearer-over-http" to ApiError.serializer(),
         "error-conflict" to ApiError.serializer(),
         "error-forbidden" to ApiError.serializer(),
@@ -53,6 +55,8 @@ class ContractTest {
         "flows-waiting-all" to ListSerializer(WaitingFlow.serializer()),
         "providers" to ListSerializer(ProviderInfo.serializer()),
         "remote-info" to RemoteInfo.serializer(),
+        // DELETE /api/remote/device/self: the app only looks at the status (AetherApi.unpairSelf).
+        "remote-device-self" to JsonObject.serializer(),
         "remote-pair" to RemotePairResult.serializer(),
         "search" to ListSerializer(SearchHit.serializer()),
         "settings" to Settings.serializer(),

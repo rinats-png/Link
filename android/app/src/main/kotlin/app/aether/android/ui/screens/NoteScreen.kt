@@ -33,6 +33,7 @@ import app.aether.android.ui.theme.AetherShapes
 import app.aether.android.ui.theme.AetherSpace
 import app.aether.android.ui.theme.AetherType
 import app.aether.android.ui.vm.MsgConflict
+import app.aether.android.data.MsgDeletedOnLaptop
 import app.aether.android.ui.vm.NoteState
 
 class NoteActions(
@@ -46,6 +47,8 @@ class NoteActions(
     val onSaveAndLeave: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     val onStay: () -> Unit = {},
+    /** Writes the note again after it was deleted on the laptop. */
+    val onRecreate: () -> Unit = {},
 )
 
 /** A note: read (formatted) or edit (plain text), save with the laptop's mtime, conflict choice, leave question. */
@@ -75,7 +78,8 @@ fun NoteScreen(state: NoteState, actions: NoteActions, modifier: Modifier = Modi
         modifier = modifier, scroll = false,
     ) {
         Segmented(listOf("Lesen", "Bearbeiten"), if (state.editing) 1 else 0, { actions.onMode(it == 1) }, Modifier.fillMaxWidth())
-        if (state.conflict) ConflictCard(actions)
+        if (state.deleted) DeletedCard(state, actions)
+        else if (state.conflict) ConflictCard(actions)
         else {
             state.error?.takeIf { state.loaded }?.let { Message(it) }
             if (state.changedOnLaptop) Message("Die Notiz wurde auf dem Laptop geändert. Beim Speichern fragt die App nach.")
@@ -105,6 +109,21 @@ fun NoteScreen(state: NoteState, actions: NoteActions, modifier: Modifier = Modi
             AetherButton("Weiter bearbeiten", actions.onStay, Modifier.fillMaxWidth())
         },
     ) { Text("Du hast Änderungen, die noch nicht auf dem Laptop sind.", style = AetherType.body, color = p.text2) }
+}
+
+@Composable
+private fun DeletedCard(state: NoteState, actions: NoteActions) {
+    val p = Aether.palette
+    GlassCard(Modifier.fillMaxWidth(), GlassLevel.Floating, AetherShapes.md) {
+        Column(Modifier.padding(AetherSpace.s4), verticalArrangement = Arrangement.spacedBy(AetherSpace.s3)) {
+            Text(MsgDeletedOnLaptop, style = AetherType.name, color = p.warn)
+            Text(
+                "Die Notiz ist am Laptop nicht mehr da (im Papierkorb oder entfernt). Speichern legt sie nicht still neu an. „Neu anlegen“ schreibt diese Fassung wieder unter „${state.title}“.",
+                style = AetherType.sm, color = p.text2,
+            )
+            AetherButton("Neu anlegen", actions.onRecreate, Modifier.fillMaxWidth(), icon = AetherIcons.Save, enabled = !state.saving)
+        }
+    }
 }
 
 @Composable

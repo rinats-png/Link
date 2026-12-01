@@ -2,6 +2,8 @@ package app.aether.android.net
 
 import app.aether.android.data.Pairing
 import app.aether.android.data.PairingStore
+import app.aether.android.data.RemoteInfo
+import app.aether.android.pair.isIpv4
 import app.aether.android.pair.isTailscale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +29,21 @@ sealed interface ConnectionState {
 const val MsgUnreachable = "Laptop nicht erreichbar"
 const val MsgUnpaired = "Der Laptop kennt dieses Handy nicht mehr. Bitte neu koppeln."
 const val MsgCertChanged = "Der Laptop zeigt ein anderes Zertifikat als beim Koppeln. Bitte neu koppeln."
+
+/** How many addresses reported by the laptop the app keeps (the QR code's come on top, as fallback). */
+const val MaxLearnedHosts = 8
+
+/**
+ * The addresses to try after the laptop answered with [info]: its current HTTPS addresses (IPv4 only, at most
+ * [MaxLearnedHosts], in the server's order), then the QR code's. Unchanged when [info] is about another port or
+ * certificate. Safe to take over: every address is still checked against the pinned fingerprint.
+ */
+fun learnedHosts(pairing: Pairing, info: RemoteInfo): List<String> {
+    val https = info.https ?: return pairing.hosts
+    if (https.port != pairing.port || !https.fingerprint.equals(pairing.fingerprint, ignoreCase = true)) return pairing.hosts
+    val reported = https.urls.mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.filter(::isIpv4)
+    return (reported.distinct().take(MaxLearnedHosts) + pairing.qrHosts).distinct()
+}
 
 class NotPairedException : IOException("Kein Laptop gekoppelt")
 
@@ -59,8 +76,10 @@ class Connection(
 
     init {
         scope.launch {
-            store.pairing.collect { p ->
+            store.pairing.collect {
                 mutex.withLock {
+                    // Not the emitted value: it may be older than a forget() that ran in between.
+                    val p = store.current()
                     if (endpoint?.pairing?.key != p?.key) endpoint = null
                     if (p == null) _state.value = ConnectionState.NotPaired
                     else if (_state.value == ConnectionState.NotPaired) _state.value = ConnectionState.Connecting
@@ -88,11 +107,13 @@ class Connection(
         var certChanged = false
         for (host in p.tryOrder) {
             try {
-                AetherApi(probe, "https://$host:${p.port}", p.key).remoteInfo()
+                val info = AetherApi(probe, "https://$host:${p.port}", p.key).remoteInfo()
                 val ep = Endpoint(host, p, client)
                 endpoint = ep
                 _state.value = ConnectionState.Online(host, routeOf(host))
                 if (host != p.lastHost) store.setLastHost(host)
+                val hosts = learnedHosts(p, info)
+                if (hosts != p.hosts) store.setHosts(hosts)
                 return ep
             } catch (e: ApiException) {
                 if (e.unpaired) {

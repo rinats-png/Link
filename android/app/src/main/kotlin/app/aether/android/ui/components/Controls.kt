@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.border
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -101,6 +102,7 @@ fun AetherField(
     leading: ImageVector? = null,
     style: TextStyle = AetherType.body,
     singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val p = Aether.palette
     Row(
@@ -121,7 +123,7 @@ fun AetherField(
             BasicTextField(
                 value, onValueChange, Modifier.fillMaxWidth(),
                 textStyle = style.copy(color = p.text), singleLine = singleLine,
-                cursorBrush = SolidColor(p.accent),
+                cursorBrush = SolidColor(p.accent), keyboardOptions = keyboardOptions,
             )
         }
     }

@@ -2,7 +2,6 @@ package app.aether.android
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
@@ -11,7 +10,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.fragment.app.FragmentActivity
 import app.aether.android.service.KeepAliveService
+import app.aether.android.ui.components.BiometricGuard
 import app.aether.android.service.Notifier
 import app.aether.android.ui.theme.AetherTheme
 import app.aether.android.ui.theme.DefaultPaletteId
@@ -21,7 +22,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+/** A FragmentActivity because the biometric prompt for confirming permissions needs one. */
+class MainActivity : FragmentActivity() {
     /** Chat to open, from a tapped notification. */
     private val openChat = MutableStateFlow<String?>(null)
 
@@ -30,6 +32,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val graph = aetherGraph
         val store = ThemeStore(applicationContext)
+        val guard = BiometricGuard(this)
         if (savedInstanceState == null) openChat.value = intent.getStringExtra(Notifier.ExtraChat)
         setContent {
             val id by store.paletteId.collectAsStateWithLifecycle(DefaultPaletteId)
@@ -45,6 +48,7 @@ class MainActivity : ComponentActivity() {
                     takeNotice = { graph.connection.notice.value.also { graph.connection.notice.value = null } },
                     openChat = chat,
                     onChatOpened = { openChat.value = null },
+                    guard = guard,
                 )
             }
         }

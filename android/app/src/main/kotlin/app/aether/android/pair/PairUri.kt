@@ -8,8 +8,13 @@ data class PairInfo(val name: String, val hosts: List<String>, val port: Int, va
 class PairUriException(message: String) : Exception(message)
 
 private val ipv4 = Regex("""^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$""")
+fun isIpv4(text: String): Boolean = ipv4.matches(text)
+
 private val hex64 = Regex("^[0-9a-f]{64}$")
 private val sixDigits = Regex("^\\d{6}$")
+
+/** The QR code's computer name is shown and stored; anything longer is cut. */
+const val MaxNameLength = 64
 
 /** Parses the pairing address; every refusal carries a German message for the screen. */
 fun parsePairUri(input: String): PairInfo {
@@ -34,7 +39,7 @@ fun parsePairUri(input: String): PairInfo {
     if (!hex64.matches(fp)) throw PairUriException("Der Fingerabdruck in der Kopplungsadresse ist unvollständig.")
     val code = params["c"].orEmpty()
     if (!sixDigits.matches(code)) throw PairUriException("Der Kopplungscode fehlt oder hat nicht sechs Ziffern.")
-    val name = params["n"].orEmpty().trim().ifEmpty { "Laptop" }
+    val name = params["n"].orEmpty().filterNot { it.isISOControl() }.trim().take(MaxNameLength).trim().ifEmpty { "Laptop" }
     return PairInfo(name, hosts.distinct(), port, fp, code)
 }
 

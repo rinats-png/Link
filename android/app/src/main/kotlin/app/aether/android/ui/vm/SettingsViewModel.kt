@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aether.android.data.AetherRepository
 import app.aether.android.data.Laptop
-import app.aether.android.net.ApiException
 import app.aether.android.net.ConnectionState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +16,8 @@ data class SettingsState(
     val connection: ConnectionState = ConnectionState.Connecting,
     val keepAlive: Boolean = false,
     val error: String? = null,
+    /** The laptop is being asked to forget this phone. */
+    val unpairing: Boolean = false,
 )
 
 /** Fingerprint for people: the first and last 8 hex digits in groups of four ("5F5F 5F5F … 5F5F 5F5F"). */
@@ -46,13 +47,18 @@ class SettingsViewModel(private val repo: AetherRepository) : ViewModel() {
         }
     }
 
-    /** Forgets the laptop on this phone; the app then shows pairing (the laptop's device list is only changed there). */
+    /**
+     * Signs off at the laptop and forgets it here (also when the laptop cannot be asked); the app then shows pairing,
+     * with a note whether the laptop removed the phone from its device list.
+     */
     fun unpair() {
+        if (_state.value.unpairing) return
+        _state.update { it.copy(unpairing = true, error = null) }
         viewModelScope.launch {
             try {
                 repo.unpair()
-            } catch (e: ApiException) {
-                _state.update { it.copy(error = e.message) }
+            } finally {
+                _state.update { it.copy(unpairing = false) }
             }
         }
     }

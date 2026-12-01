@@ -145,6 +145,24 @@ open class FakeRepository : AetherRepository {
     override suspend fun settings(): Settings = StrictJson.decodeFromString(Settings.serializer(), contractText("settings"))
     override suspend fun putSettings(patch: JsonObject) = settings()
     override suspend fun remoteInfo(): RemoteInfo = StrictJson.decodeFromString(RemoteInfo.serializer(), contractText("remote-info"))
-    override suspend fun unpair() { laptop.value = null }
+    var unpairConfirmed = true
+    override suspend fun unpair(): Boolean { laptop.value = null; return unpairConfirmed }
     override suspend fun setKeepAlive(on: Boolean) { keepAlive.value = on }
+}
+
+/**
+ * Declares the Compose test host activity to Robolectric. The debug variant gets it from ui-test-manifest; the release
+ * unit-test APK carries the app's own manifest only, so the release tests need it registered by hand.
+ */
+class ComposeHostActivity : org.junit.rules.ExternalResource() {
+    override fun before() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val info = android.content.pm.ActivityInfo().apply {
+            name = androidx.activity.ComponentActivity::class.java.name
+            packageName = app.packageName
+            applicationInfo = app.applicationInfo
+            exported = true
+        }
+        org.robolectric.Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
+    }
 }

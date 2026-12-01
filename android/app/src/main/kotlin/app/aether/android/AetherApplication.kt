@@ -11,7 +11,12 @@ import app.aether.android.net.Connection
 import app.aether.android.net.EventSocket
 import app.aether.android.pair.Pairer
 import app.aether.android.pair.PairingService
+import app.aether.android.data.ServerEvent
+import app.aether.android.service.KeepAliveService
 import app.aether.android.service.Notifier
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +26,7 @@ import okhttp3.OkHttpClient
 private val Context.pairingData by preferencesDataStore(name = "pairing")
 
 /** The app's single instances, wired by hand. */
-class AppGraph(context: Context) {
+class AppGraph(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val http = OkHttpClient()
     val store = PairingStore(context.pairingData, KeystoreCipher())
@@ -32,7 +37,21 @@ class AppGraph(context: Context) {
     val notifier = Notifier(context)
 
     init {
-        scope.launch { socket.events.collect { notifier.onEvent(it) } }
+        scope.launch {
+            socket.events.collect { e ->
+                notifier.onEvent(e)
+                if (e is ServerEvent.Hello) launch { runCatching { repo.activity() }.onSuccess(notifier::onActivity) }
+            }
+        }
+        // Unpaired (here or by the laptop): no notification of the old laptop stays, the background service ends.
+        scope.launch {
+            store.pairing.map { it != null }.distinctUntilChanged().drop(1).collect { paired ->
+                if (!paired) {
+                    notifier.clear()
+                    KeepAliveService.stop(context)
+                }
+            }
+        }
     }
 }
 

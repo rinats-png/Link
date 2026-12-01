@@ -96,7 +96,10 @@ fun SettingsScreen(
                         Text(shortFingerprint(laptop.fingerprint), style = AetherType.mono, color = p.text)
                     }
                 }
-                AetherButton("Entkoppeln", { confirmUnpair = true }, Modifier.fillMaxWidth(), ButtonKind.Danger, enabled = laptop != null)
+                AetherButton(
+                    if (state.unpairing) "Melde ab …" else "Entkoppeln", { confirmUnpair = true }, Modifier.fillMaxWidth(), ButtonKind.Danger,
+                    enabled = laptop != null && !state.unpairing,
+                )
             }
         }
         SectionTitle("Benachrichtigungen")
@@ -129,14 +132,14 @@ fun SettingsScreen(
             Column(Modifier.padding(AetherSpace.s4), verticalArrangement = Arrangement.spacedBy(AetherSpace.s3)) {
                 HelpStep(1, "Tailscale installieren", "Auf dem Laptop und auf diesem Handy, beide mit demselben Konto angemeldet.")
                 HelpStep(2, "Tailscale einschalten", "Auf beiden Geräten, und Aether läuft auf dem Laptop. Es braucht keine Portfreigabe im Router.")
-                HelpStep(3, "Koppeln, solange Tailscale an ist", "Dann steht die Tailscale-Adresse (100.x.y.z) in der Kopplung. Ist das WLAN weg, nimmt die App sie automatisch.")
+                HelpStep(3, "Einmal verbinden, solange Tailscale an ist", "Dann übernimmt die App die Tailscale-Adresse (100.x.y.z) vom Laptop. Ist das WLAN weg, nimmt sie sie automatisch.")
             }
         }
         Text("Aether für Android $version", style = AetherType.sm, color = p.text3, modifier = Modifier.padding(horizontal = AetherSpace.s1))
     }
     if (confirmUnpair) ConfirmDialog(
         "Vom Laptop entkoppeln?",
-        "Dieses Handy vergisst den Laptop und den Schlüssel. Zum Wiederverbinden brauchst du einen neuen QR-Code vom Laptop. In der Geräteliste des Laptops bleibt das Handy stehen, bis du es dort entfernst.",
+        "Das Handy meldet sich beim Laptop ab und vergisst ihn samt Schlüssel. Ist der Laptop gerade nicht erreichbar, wird hier trotzdem alles gelöscht; dann entfernst du das Handy am Laptop unter Fernzugriff → Geräte. Zum Wiederverbinden brauchst du einen neuen QR-Code.",
         "Entkoppeln", { confirmUnpair = false; actions.onUnpair() }, { confirmUnpair = false }, danger = true,
     )
 }

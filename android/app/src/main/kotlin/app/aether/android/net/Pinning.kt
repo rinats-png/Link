@@ -56,6 +56,9 @@ fun pinnedClient(fingerprint: String, base: OkHttpClient = OkHttpClient()): OkHt
         .sslSocketFactory(ssl.socketFactory, trust)
         .hostnameVerifier(PinnedHostnameVerifier(fingerprint))
         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+        // The contract has no redirects; never follow one somewhere else.
+        .followRedirects(false)
+        .followSslRedirects(false)
         .addInterceptor(Interceptor { chain ->
             if (!chain.request().url.isHttps) throw java.io.IOException("Nur verschlüsselte Verbindungen")
             chain.proceed(chain.request())

@@ -42,11 +42,15 @@ Betrieb ohne Laptop.
    (WLAN / Tailscale) und klarer Meldung „Laptop nicht erreichbar“.
 3. Vault durchsuchen (Ordnerbaum), Chats, Notizen, Canvases (als Liste ihrer Elemente) öffnen.
 4. Chat: Verlauf, Antwort läuft live mit (WebSocket-Ereignisse), Senden, Stoppen, Rückfragen beantworten
-   (Erlauben / Ablehnen), neuen Chat anlegen.
+   (Erlauben / Ablehnen), neuen Chat anlegen. „Erlauben“ und „Immer erlauben“ in Chats mit den Rechten `edits` oder
+   `full` verlangen Biometrie oder Geräte-PIN (ohne Displaysperre: Bestätigungsdialog mit Hinweis).
+   Geöffnete Chats, Notizen und Canvases folgen dem Umbenennen am Laptop und zeigen „Wurde am Laptop gelöscht.“;
+   Speichern legt eine gelöschte Notiz nicht still neu an.
 5. Notizen lesen und bearbeiten (Markdown als Text, Vorschau).
 6. Benachrichtigungen: optionaler Hintergrunddienst („Verbunden bleiben“) hält den WebSocket und meldet Rückfragen
    und fertige Antworten; ohne ihn Benachrichtigungen nur bei offener App.
-7. Einstellungen: Verbindung anzeigen, entkoppeln, Farbwelt (Nordlicht Standard, Morgen hell, Horizont, Glut – Werte
+7. Einstellungen: Verbindung anzeigen, entkoppeln (meldet sich mit `DELETE /api/remote/device/self` ab; ist der
+   Laptop nicht erreichbar, wird trotzdem auf dem Handy alles gelöscht), Farbwelt (Nordlicht Standard, Morgen hell, Horizont, Glut – Werte
    aus `web/src/lib/palette.ts`), „Verbunden bleiben“.
 8. Oberflächensprache Deutsch; Gestaltung nach `docs/DESIGN.md` (ruhig, Glas-Anmutung zurückhaltend, kein Lila).
 
@@ -81,8 +85,13 @@ android/scripts/setup-sdk.sh              Android SDK nach /opt/android-sdk (ide
                                           Integrationstest gegen einen echten Server (tests/android-server.ts, braucht node_modules)
 ./gradlew recordRoborazziDebug            Referenzbilder neu aufnehmen: app/src/test/screenshots/
 ./gradlew verifyRoborazziDebug            Bildschirme gegen die Referenzbilder prüfen
-./gradlew assembleRelease                 signiert, wenn die vier Variablen gesetzt sind
+./gradlew assembleRelease                 R8 (minify + shrinkResources): app/build/outputs/apk/release/Aether-Android-<versionName>.apk,
+                                          signiert, wenn AETHER_KEYSTORE gesetzt ist
+./gradlew test -Paether.acceptance=true   wie oben; der Integrationstest scheitert statt übersprungen zu werden
 ```
+
+Abhängigkeiten werden gegen `gradle/verification-metadata.xml` (SHA-256) geprüft. Nach einer Versionsänderung neu
+schreiben: `./gradlew --write-verification-metadata sha256 assembleDebug assembleRelease test` und den Unterschied ansehen.
 
 Release-Signatur nur über die Umgebung, nie im Repository: `AETHER_KEYSTORE` (Pfad), `AETHER_KEYSTORE_PASSWORD`,
 `AETHER_KEY_ALIAS`, `AETHER_KEY_PASSWORD`. Ohne `AETHER_KEYSTORE` bleibt die Release-APK unsigniert.
