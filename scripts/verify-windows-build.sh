@@ -68,7 +68,7 @@ check "app.asar enthält dist/electron/main.cjs" grep -qx '/dist/electron/main.c
 cat "$WORK/asar.txt" | sed 's#^/##' >> "$WORK/unpacked.txt"
 FORBIDDEN='(^|/)(\.claude|\.tools|\.git|\.github|test-results)/|^(tests?|docs|site|scripts|server|shared|web|desktop)/|(^|/)\.env|\.(ts|tsx|map|pem|key|p12|pfx)$|(^|/)(tsconfig[^/]*\.json|vite\.config\.[jt]s|vitest\.config\.[jt]s|CLAUDE\.md|PLAN\.md|\.mcp\.json)$|id_rsa'
 # node_modules may keep .d.ts type files of the SDK (harmless); everything else must not be there.
-grep -E "$FORBIDDEN" "$WORK/unpacked.txt" | grep -vE '^node_modules/.*\.d\.ts$' | grep -v '^dist/server/' > "$WORK/forbidden.txt"
+grep -E "$FORBIDDEN" "$WORK/unpacked.txt" | grep -vE '^node_modules/.*\.d\.ts$' > "$WORK/forbidden.txt"
 if [ -s "$WORK/forbidden.txt" ]; then bad "unerwünschte Dateien im Paket: $(head -5 "$WORK/forbidden.txt" | tr '\n' ' ')"; else ok "keine Tests, Docs, Quelltexte, Source-Maps, .env, Werkzeug-Ordner im Paket"; fi
 TOP="$(cut -d/ -f1 "$WORK/unpacked.txt" | sort -u | tr '\n' ' ')"
 check "nur erlaubte Ordner oben im Paket ($TOP)" bash -c "[ -z \"\$(cut -d/ -f1 '$WORK/unpacked.txt' | sort -u | grep -vxE 'bin|dist|seed|node_modules|package.json')\" ]"

@@ -1371,7 +1371,7 @@
 }
 .pp-card strong {
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: 500;
 }
 .pp-t2 {
   color: var(--text-2);

@@ -14,7 +14,7 @@ import { corruptText } from '../health';
 import { exists, readJson, withLock, writeJson } from '../vault/fsutil';
 import { remapPath } from '../vault/refs';
 import {
-  DEFAULT_MAX_HOPS,
+  hopStep,
   DEFAULT_TRIES,
   REVIEW_HINT,
   START_TEXT,
@@ -54,8 +54,6 @@ const START_FROM = 'Start';
 /** A state file that could not be written is tried again after this. */
 const FLUSH_RETRY_MS = 1000;
 const USER_FROM = 'Rückmeldung';
-/** Even a flow set to "no limit" (0) stops here and asks: nobody means an endless loop. */
-const HARD_MAX_HOPS = 500;
 const UNCONFIRMED = 'Dieser Flow wurde außerhalb der App angelegt oder geändert. Starte ihn einmal am Rechner selbst, dann gilt er wieder.';
 
 /** A flow as the user last confirmed it at the computer (`<appDir>/flows-confirmed.json`). */
@@ -179,7 +177,7 @@ const stamp = (t: number) => {
 
 /**
  * Passes answers along the arrows of flow frames. The canvas file is read fresh for every step;
- * run state (runs, waiting items, log) lives in `.aether/flows/<key>.json`.
+ * run state (runs, waiting items, log) lives in `<appDir>/flows/<key>.json`.
  * Every mutation runs in one serialized chain, so events never interleave.
  */
 export class FlowEngine {
@@ -1010,10 +1008,7 @@ export class FlowEngine {
         return;
       }
     }
-    const set = flow.config.budget?.maxHops;
-    // 0 or nonsense in the canvas means "no limit of my own" — the hard ceiling still asks before it goes on.
-    const maxHops = typeof set === 'number' && Number.isFinite(set) && set > 0 ? Math.min(set, HARD_MAX_HOPS) : set === 0 ? HARD_MAX_HOPS : DEFAULT_MAX_HOPS;
-    const hopLimit = run.hopLimit ?? maxHops;
+    const hopLimit = run.hopLimit ?? hopStep(flow.config.budget?.maxHops);
     if (run.hops >= hopLimit) {
       const t = `${hopLimit} Weitergaben in diesem Lauf erreicht (${from} → ${target.name})`;
       this.addWaiting(st, run.id, { kind: 'limit', text: t, preview: cut(text), edgeId: edge?.id, nodeId: target.id }, { ...payload, limit: 'hops' });
@@ -1398,8 +1393,8 @@ export class FlowEngine {
         const tries = edges[0].tries ?? DEFAULT_TRIES;
         run.edgeLimit[edges[0].id] = (run.edgeLimit[edges[0].id] ?? tries) + tries;
       } else if (p.limit === 'hops') {
-        const max = flow.config.budget?.maxHops || DEFAULT_MAX_HOPS;
-        run.hopLimit = (run.hopLimit ?? max) + max;
+        const step = hopStep(flow.config.budget?.maxHops);
+        run.hopLimit = (run.hopLimit ?? step) + step;
       } else if (p.limit === 'cost') {
         const max = flow.config.budget?.maxCostUsd ?? 0;
         run.costLimit = (run.costLimit ?? max) + max;

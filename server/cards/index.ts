@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import express, { type Express } from 'express';
 import { customAlphabet } from 'nanoid';
-import type { CanvasFile, CanvasFileNode, EntryKind } from '@shared/types';
+import { NODE_SIZE, NODE_SIZE_FALLBACK, type CanvasFile, type CanvasFileNode, type EntryKind } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError, requireString } from '../errors';
 import { corruptText } from '../health';
@@ -16,17 +16,6 @@ const nodeId = customAlphabet('0123456789abcdef', 16);
 /** Largest stored data of one card (JSON). */
 export const MAX_CARD_DATA_BYTES = 1024 * 1024;
 
-/** Default node size per kind when `place` gets no width/height. */
-export const DEFAULT_NODE_SIZE: Partial<Record<EntryKind, [number, number]>> = {
-  chat: [440, 560],
-  note: [380, 320],
-  card: [480, 380],
-  image: [360, 280],
-  web: [520, 400],
-  canvas: [400, 300],
-  focus: [400, 300],
-};
-const FALLBACK_SIZE: [number, number] = [320, 220];
 export const PLACE_GAP = 40;
 
 export interface PlaceOptions {
@@ -41,7 +30,7 @@ export interface PlaceOptions {
  * all existing nodes, top-aligned with the topmost one — a spot that is always free.
  */
 export function placeNode(canvas: CanvasFile, file: string, opts: PlaceOptions = {}): CanvasFileNode {
-  const [dw, dh] = DEFAULT_NODE_SIZE[kindOfPath(file)] ?? FALLBACK_SIZE;
+  const [dw, dh] = NODE_SIZE[kindOfPath(file)] ?? NODE_SIZE_FALLBACK;
   const width = positive(opts.width) ?? dw;
   const height = positive(opts.height) ?? dh;
   const nodes = canvas.nodes ?? (canvas.nodes = []);

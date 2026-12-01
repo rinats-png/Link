@@ -28,3 +28,11 @@ export function leavesVaultFile(frameUrl: string, target: string, appOrigin: str
   };
   return vaultFile(frameUrl) && !vaultFile(target);
 }
+
+/**
+ * The window host name the server reports, or null. Only a name below .localhost keeps the window cookie away from
+ * other local servers; under 127.0.0.1 it would reach every one of them, so there is no fallback.
+ */
+export function windowHostName(host: unknown): string | null {
+  return typeof host === 'string' && /^[a-z0-9-]+\.localhost$/.test(host) ? host : null;
+}

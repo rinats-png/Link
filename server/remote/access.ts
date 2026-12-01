@@ -64,12 +64,21 @@ export function clientIsLoopback(req: { headers: IncomingHttpHeaders; socket: { 
   return !last || isLoopbackAddress(last);
 }
 
+/** Address a request comes from, for per-address limits: behind the Vite dev proxy the last X-Forwarded-For entry. */
+export function clientAddress(req: { headers: IncomingHttpHeaders; socket: { remoteAddress?: string } }): string {
+  const socket = req.socket.remoteAddress ?? '';
+  if (!isLoopbackAddress(socket)) return socket;
+  const xff = req.headers['x-forwarded-for'];
+  return (Array.isArray(xff) ? xff.join(',') : (xff ?? '')).split(',').pop()?.trim() || socket;
+}
+
 export const cookieHeader = (token: string) =>
   `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}`;
 
 // ───────────── Pairing code and throttle ─────────────
 
-export type PairResult = 'ok' | 'bad' | 'throttled';
+/** `throttled`: this address, for a minute; `locked`: all addresses, until the hour is over or remote access restarts. */
+export type PairResult = 'ok' | 'bad' | 'throttled' | 'locked';
 
 const MAX_PER_ADDRESS_MINUTE = 5;
 const MAX_TOTAL_HOUR = 20;
@@ -110,7 +119,7 @@ export class PairingCode {
     this.failures = this.failures.filter((f) => t - f.t < 3600_000);
     if (this.failures.length >= MAX_TOTAL_HOUR) {
       this.invalidate();
-      return 'throttled';
+      return 'locked';
     }
     if (this.failures.filter((f) => f.from === from && t - f.t < 60_000).length >= MAX_PER_ADDRESS_MINUTE) return 'throttled';
     const valid = this.code && t < this.expiresAt ? this.code : null;
@@ -133,7 +142,7 @@ interface RemoteFile {
   devices: DeviceRecord[];
 }
 
-/** `<vault>/.aether/remote.json`: switched on or off, and the paired devices (hashes only). */
+/** `<appDir>/remote.json`: switched on or off, and the paired devices (hashes only). */
 export class DeviceStore {
   enabled = false;
   private devices: DeviceRecord[] = [];

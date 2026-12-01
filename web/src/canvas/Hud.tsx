@@ -45,7 +45,7 @@ export function colorItems(canvas: CanvasStore, ids: string[]): MenuItem[] {
           else delete n.color;
         }
     });
-  const names = ['Rot', 'Kupfer', 'Gelb', 'Seegrün', 'Blau', 'Lila'];
+  const names = ['Rot', 'Akzent', 'Gelb', 'Seegrün', 'Blau', 'Rosé'];
   return [
     ...names.map((label, i) => ({
       label,

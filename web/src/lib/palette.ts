@@ -56,7 +56,6 @@ export type Glass = Record<(typeof GLASS_KEYS)[number], string>;
 
 interface Colors {
   bg: string;
-  dot: string;
   s1: string;
   s2: string;
   s3: string;
@@ -95,7 +94,7 @@ const WORLDS: WorldDef[] = [
   {
     id: 'nordlicht', name: 'Nordlicht', sub: 'Polarnacht, Grün und Blau, warmer Schein', theme: 'dark',
     colors: {
-      bg: '#07110f', dot: '#1a2c28', s1: '#0f1b19', s2: '#182825', s3: '#243733', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
+      bg: '#07110f', s1: '#0f1b19', s2: '#182825', s3: '#243733', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
       t1: '#eef0e6', t2: '#c4cfc8', t3: '#adbbb3', acc: '#ecc170', acc2: '#7fdcb6', ink: '#221704',
     },
     demo: '#9fc0c9',
@@ -113,7 +112,7 @@ const WORLDS: WorldDef[] = [
   {
     id: 'horizont', name: 'Horizont', sub: 'Nachtblau über warmem Horizont', theme: 'dark',
     colors: {
-      bg: '#0a1220', dot: '#1d2a40', s1: '#121a2a', s2: '#1c2638', s3: '#28344a', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
+      bg: '#0a1220', s1: '#121a2a', s2: '#1c2638', s3: '#28344a', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
       t1: '#f1ede6', t2: '#c8ccd5', t3: '#b1b7c3', acc: '#f3a988', acc2: '#84d3ae', ink: '#2a120a',
     },
     demo: '#9fb6c9',
@@ -137,7 +136,7 @@ const WORLDS: WorldDef[] = [
   {
     id: 'glut', name: 'Glut', sub: 'Glimmende Kohle, Bernstein, Salbei', theme: 'dark',
     colors: {
-      bg: '#140d0a', dot: '#33251c', s1: '#1c1410', s2: '#2a1f18', s3: '#3a2c22', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
+      bg: '#140d0a', s1: '#1c1410', s2: '#2a1f18', s3: '#3a2c22', line: 'rgba(255, 255, 255, 0.1)', line2: 'rgba(255, 255, 255, 0.22)',
       t1: '#f4ebdd', t2: '#d2c5b4', t3: '#bdae9b', acc: '#f0b060', acc2: '#a9c7a2', ink: '#241505',
     },
     demo: '#c9b79f',
@@ -154,7 +153,7 @@ const WORLDS: WorldDef[] = [
   {
     id: 'morgen', name: 'Morgen', sub: 'Helles Glas, Himmel, Pfirsich, Minze', theme: 'light',
     colors: {
-      bg: '#eef3f2', dot: '#d3dcdc', s1: '#f5f8f8', s2: '#fbfcfc', s3: '#e3eaeb', line: 'rgba(20, 40, 50, 0.1)', line2: 'rgba(20, 40, 50, 0.2)',
+      bg: '#eef3f2', s1: '#f5f8f8', s2: '#fbfcfc', s3: '#e3eaeb', line: 'rgba(20, 40, 50, 0.1)', line2: 'rgba(20, 40, 50, 0.2)',
       t1: '#17222a', t2: '#3c4c56', t3: '#4f5f6a', acc: '#b5502f', acc2: '#2a8069', ink: '#ffffff',
     },
     demo: '#4d7f96',
@@ -217,15 +216,16 @@ function hexToRgb(hex: string): Rgb {
 const hex = (c: Rgb) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 const rgba = (c: readonly number[], a: number) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 
-/** Hue and chroma of a hex colour in OKLCH. */
-function hueChroma(hexColor: string): { h: number; c: number } {
+/** Lightness, hue and chroma of a hex colour in OKLCH. */
+function hueChroma(hexColor: string): { l: number; h: number; c: number } {
   const [r, g, b] = hexToRgb(hexColor).map((v) => toLinear(v / 255)) as [number, number, number];
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
   const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  return { h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360, c: Math.hypot(A, B) };
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  return { l: L, h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360, c: Math.hypot(A, B) };
 }
 
 /** WCAG relative luminance of a hex or rgb triple. */
@@ -387,12 +387,12 @@ function glassFor(w: Pick<WorldDef, 'theme' | 'colors' | 'ground' | 'tint' | 'gl
  */
 const STEPS = {
   dark: {
-    bg: [0.17, 0.022], dot: [0.3, 0.03], s1: [0.2, 0.026], s2: [0.255, 0.031], s3: [0.31, 0.035],
+    bg: [0.17, 0.022], s1: [0.2, 0.026], s2: [0.255, 0.031], s3: [0.31, 0.035],
     t1: [0.94, 0.01], t2: [0.84, 0.02], t3: [0.78, 0.024],
     accent: 0.8, accent2: 0.8, ink: [0.2, 0.035],
   },
   light: {
-    bg: [0.96, 0.008], dot: [0.88, 0.015], s1: [0.975, 0.006], s2: [0.99, 0.004], s3: [0.93, 0.012],
+    bg: [0.96, 0.008], s1: [0.975, 0.006], s2: [0.99, 0.004], s3: [0.93, 0.012],
     t1: [0.24, 0.015], t2: [0.4, 0.022], t3: [0.46, 0.022],
     accent: 0.55, accent2: 0.52, ink: [1, 0],
   },
@@ -416,7 +416,7 @@ function deriveWorld(hue: number, chroma: number, theme: Theme): Omit<WorldDef, 
   const right = notViolet(hue + 40);
   const dark = theme === 'dark';
   const colors: Colors = {
-    bg: hex(n(S.bg)), dot: hex(n(S.dot)), s1: hex(n(S.s1)), s2: hex(n(S.s2)), s3: hex(n(S.s3)),
+    bg: hex(n(S.bg)), s1: hex(n(S.s1)), s2: hex(n(S.s2)), s3: hex(n(S.s3)),
     line: dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(20, 40, 50, 0.1)',
     line2: dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(20, 40, 50, 0.2)',
     t1: hex(n(S.t1, 1)), t2: hex(n(S.t2, 1)), t3: hex(n(S.t3, 1)),
@@ -444,6 +444,65 @@ function deriveWorld(hue: number, chroma: number, theme: Theme): Omit<WorldDef, 
   return { theme, colors, ground, demo: hex(oklch(dark ? 0.78 : 0.52, 0.05, notViolet(hue + 180))), tint: dark ? oklch(0.13, 0.02, hue) : [255, 255, 255] };
 }
 
+// ───────────── state and content tones ─────────────
+
+/**
+ * Colours that appear as text (states, provider tones, the JSON-Canvas colours "1".."6") in their dark-world shade.
+ * Each world keeps hue and chroma and moves only the lightness until the tone keeps 4.5:1 (solved for 4.75) on the
+ * world's surfaces and on every glass level over the ground: lighter in dark worlds, darker in light ones.
+ * "6" is the JSON-Canvas purple slot; Aether shows it as rosé (no violet anywhere), the file keeps "6".
+ */
+export const TONE_BASE: Record<string, string> = {
+  '--warn': '#dcb26a',
+  '--danger': '#d9776c',
+  '--tone-codex': '#7fb9c4',
+  '--tone-other': '#94a6a3',
+  '--c1': '#d9776c',
+  '--c3': '#c8dc50',
+  '--c5': '#7fb9c4',
+  '--c6': '#e79bb8',
+};
+
+const parseRgba = (v: string): [Rgb, number] => {
+  const m = /^rgba\(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)$/.exec(v);
+  return m ? [[Number(m[1]), Number(m[2]), Number(m[3])], Number(m[4])] : [hexToRgb(v), 1];
+};
+
+/** Everything text of a world can lie on: its surfaces and each glass level over the extreme spots of the ground. */
+function textGrounds(w: Pick<WorldDef, 'theme' | 'colors' | 'ground'>, glass: Glass): Rgb[] {
+  const lum = (c: Rgb) => luminance(c);
+  const worst = groundSamples(w.ground, 20)
+    .sort((a, b) => (w.theme === 'dark' ? lum(b) - lum(a) : lum(a) - lum(b)))
+    .slice(0, 12);
+  const levels = (['--glass-1-bg', '--glass-2-bg', '--glass-3-bg', '--glass-sheet-bg'] as const).map((k) => parseRgba(glass[k]));
+  return [...[w.colors.bg, w.colors.s1, w.colors.s2, w.colors.s3].map(hexToRgb), ...levels.flatMap((l) => worst.map((g) => flat(l, g)))];
+}
+
+/** `base` at the lightness nearest its own at which it keeps `target`:1 on all `grounds`. */
+function readableTone(base: string, theme: Theme, grounds: Rgb[], target = 4.75): string {
+  const { l, c, h } = hueChroma(base);
+  const ok = (L: number) => grounds.every((g) => contrast(oklch(L, c, h), g) >= target);
+  if (ok(l)) return base;
+  // Dark worlds: search lighter (l … 1); light ones: darker (0 … l).
+  let [bad, good] = theme === 'dark' ? [l, 1] : [l, 0];
+  for (let i = 0; i < 20; i++) {
+    const mid = (bad + good) / 2;
+    if (ok(mid)) good = mid;
+    else bad = mid;
+  }
+  return hex(oklch(good, c, h));
+}
+
+const toneCache = new Map<string, Tokens>();
+function tonesFor(w: Pick<WorldDef, 'theme' | 'colors' | 'ground'>, glass: Glass, key: string): Tokens {
+  const cached = toneCache.get(key);
+  if (cached) return cached;
+  const grounds = textGrounds(w, glass);
+  const tones = Object.fromEntries(Object.entries(TONE_BASE).map(([k, v]) => [k, readableTone(v, w.theme, grounds)]));
+  toneCache.set(key, tones);
+  return tones;
+}
+
 // ───────────── resolving ─────────────
 
 /** The world shown for a stored choice and theme: light → Morgen (unless own), dark → the chosen dark world. */
@@ -454,25 +513,27 @@ export function shownPalette(choice: PaletteChoice | undefined, theme: Theme): s
 }
 
 /** Colours, ground and glass of a stored choice; unknown or missing → Nordlicht (dark) or Morgen (light). */
-export function paletteWorld(choice: PaletteChoice | undefined, theme: Theme): { colors: Colors; ground: Ground; glass: Glass; demo: string } {
+export function paletteWorld(choice: PaletteChoice | undefined, theme: Theme): { colors: Colors; ground: Ground; glass: Glass; demo: string; tones: Tokens } {
   const id = shownPalette(choice, theme);
   if (id === CUSTOM_PALETTE) {
     const hue = choice?.hue ?? 200;
     const chroma = choice?.chroma ?? 1;
     const w = deriveWorld(hue, chroma, theme);
-    return { ...w, glass: glassFor(w, `${CUSTOM_PALETTE}:${hue}:${chroma}:${theme}`) };
+    const key = `${CUSTOM_PALETTE}:${hue}:${chroma}:${theme}`;
+    const glass = glassFor(w, key);
+    return { ...w, glass, tones: tonesFor(w, glass, key) };
   }
   const w = WORLDS.find((x) => x.id === id)!;
-  return { colors: w.colors, ground: w.ground, demo: w.demo, glass: glassFor(w, w.id) };
+  const glass = glassFor(w, w.id);
+  return { colors: w.colors, ground: w.ground, demo: w.demo, glass, tones: tonesFor(w, glass, w.id) };
 }
 
 /** CSS variables of a world: colours as hex/rgba, the ground as a resolved gradient list, the glass values. */
 export function paletteTokens(choice: PaletteChoice | undefined, theme: Theme): Tokens {
-  const { colors: c, ground, glass, demo } = paletteWorld(choice, theme);
+  const { colors: c, ground, glass, demo, tones } = paletteWorld(choice, theme);
   const dark = theme === 'dark';
   return {
     '--bg': c.bg,
-    '--bg-dot': c.dot,
     '--surface': c.s1,
     '--surface-2': c.s2,
     '--surface-3': c.s3,
@@ -490,6 +551,7 @@ export function paletteTokens(choice: PaletteChoice | undefined, theme: Theme): 
     '--tone-demo': demo,
     '--c2': c.acc,
     '--c4': c.acc2,
+    ...tones,
     '--ground': groundCss(ground),
     '--canvas-dot': dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(30, 60, 80, 0.1)',
     '--overlay': dark ? 'rgba(2, 4, 6, 0.6)' : 'rgba(20, 34, 40, 0.28)',

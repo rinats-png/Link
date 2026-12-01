@@ -19,7 +19,6 @@
 
   /* Hauptfarbe */
   --bg: #07110f; /* Grund der Canvas und der Arbeitsfläche (Chat, Notiz) */
-  --bg-dot: #1a2c28; /* Punktraster der Canvas */
   --surface: #0f1b19; /* eingelassen: Suchfeld, Codeblöcke, Segmentwahl, Kacheln, Diff-Fenster */
 
   /* Sekundärfarbe */
@@ -51,25 +50,26 @@
   /* Zustände */
   --ok: #7fdcb6;
   --warn: #dcb26a;
-  --danger: #d9776c;
+  --danger: #ff9e93;
   --working: var(--accent-2);
   --needs-you: var(--accent);
 
   /* Provider-Töne: dezente Kennfarbe je KI */
   --tone-claude: #ecc170;
-  --tone-codex: #7fb9c4;
+  --tone-codex: #87c2cd;
   --tone-gemini: #86a9dc;
   --tone-grok: #a9c08a;
   --tone-demo: #9fc0c9;
-  --tone-other: #94a6a3;
+  --tone-other: #a9bcb8;
 
-  /* JSON-Canvas-Palette "1".."6" */
-  --c1: #d9776c;
+  /* JSON-Canvas-Palette "1".."6" ("6" ist in JSON Canvas Lila, in Aether Rosé). Zustände, Töne und Palette folgen der
+     Farbwelt: palette.ts (TONE_BASE) rechnet ihre Helligkeit auf 4,5:1; hier stehen die Werte von Nordlicht und Morgen. */
+  --c1: #ff9e93;
   --c2: #ecc170;
-  --c3: #dcb26a;
+  --c3: #c8dc50;
   --c4: #7fdcb6;
-  --c5: #7fb9c4;
-  --c6: #a9a4cf;
+  --c5: #87c2cd;
+  --c6: #efa2bf;
 
   /* Schrift */
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
@@ -93,8 +93,6 @@
   --r-sm: 10px;
   --r-md: 18px;
   --r-lg: 24px;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-2: 0 12px 36px rgba(0, 0, 0, 0.45);
   /* Akzent auf Glas: feiner Rand mit sehr weichem Schein. */
   --ring: 0 0 0 1px var(--accent-line), 0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent), 0 0 18px -4px color-mix(in oklab, var(--accent) 45%, transparent);
 
@@ -118,8 +116,8 @@
    * Glas. Hinter der App liegt ein leuchtender Grund (--ground, mehrere Lichtfelder); darauf schweben Glaskarten:
    *   1      Rahmen der App   (Seitenleiste, Tab-Leiste, Dock, Handy-Leisten)        --glass-1-bg, --float-shadow
    *   2      Inhalte          (Canvas-Elemente, Eingabe, Blasen, Kacheln)              --glass-2-bg, --node-shadow
-   *   Bogen  große Inhalte    (Chat im Tab, Fokus-Kacheln, Notiz, Karte, Web, Diff)    --glass-sheet-bg, --float-shadow
-   *   3      Schwebendes      (Menüs, Dialoge, Palette, Hinweise, Panels)              --glass-3-bg, --glass-shadow
+   *   Bogen  große Inhalte    (Chat im Tab, Fokus-Kacheln, Notiz, Karte, Web)          --glass-sheet-bg, --float-shadow
+   *   3      Schwebendes      (Menüs, Dialoge, Palette, Hinweise, Panels, Diff)        --glass-3-bg, --glass-shadow
    * Die Tönung jeder Stufe ist so gewählt, dass alle Textstufen 4,5:1 auch über der hellsten Stelle des Grunds halten.
    * Unschärfe auf allen Stufen; beim Schwenken der Canvas und beim Ziehen von Trennern ist sie aus (glass.css).
    * Innerhalb einer Glasfläche gelten --glass-hover und --glass-inset statt der deckenden --surface-3/--surface.
@@ -172,7 +170,6 @@
   --logo-overlap: #b5502f;
   color-scheme: light;
   --bg: #eef3f2;
-  --bg-dot: #d3dcdc;
   --surface: #f5f8f8;
   --surface-2: #fbfcfc;
   --surface-3: #e3eaeb;
@@ -192,6 +189,14 @@
   --tone-grok: #5c7a3a;
   --c2: #b5502f;
   --c4: #2a8069;
+  --warn: #805a00;
+  --danger: #9f443b;
+  --tone-codex: #2f6873;
+  --tone-other: #546462;
+  --c1: #9f443b;
+  --c3: #5b6600;
+  --c5: #2f6873;
+  --c6: #8f4b67;
   --ground:
     radial-gradient(60% 50% at 14% 8%, rgba(142, 204, 238, 0.95) 0%, transparent 70%),
     radial-gradient(55% 50% at 88% 14%, rgba(255, 204, 174, 0.95) 0%, transparent 72%),
@@ -210,8 +215,6 @@
   --node-shadow: 0 28px 60px -24px rgba(40, 70, 90, 0.38), 0 6px 16px -8px rgba(40, 70, 90, 0.18);
   --glass-inset: rgba(255, 255, 255, 0.55);
   --glass-hover: rgba(20, 40, 50, 0.06);
-  --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
-  --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
 }
 
 @media (prefers-color-scheme: light) {
@@ -221,7 +224,6 @@
     --logo-overlap: #b5502f;
     color-scheme: light;
     --bg: #eef3f2;
-    --bg-dot: #d3dcdc;
     --surface: #f5f8f8;
     --surface-2: #fbfcfc;
     --surface-3: #e3eaeb;
@@ -241,6 +243,14 @@
     --tone-grok: #5c7a3a;
     --c2: #b5502f;
     --c4: #2a8069;
+    --warn: #805a00;
+    --danger: #9f443b;
+    --tone-codex: #2f6873;
+    --tone-other: #546462;
+    --c1: #9f443b;
+    --c3: #5b6600;
+    --c5: #2f6873;
+    --c6: #8f4b67;
     --ground:
       radial-gradient(60% 50% at 14% 8%, rgba(142, 204, 238, 0.95) 0%, transparent 70%),
       radial-gradient(55% 50% at 88% 14%, rgba(255, 204, 174, 0.95) 0%, transparent 72%),
@@ -259,8 +269,6 @@
     --node-shadow: 0 28px 60px -24px rgba(40, 70, 90, 0.38), 0 6px 16px -8px rgba(40, 70, 90, 0.18);
     --glass-inset: rgba(255, 255, 255, 0.55);
     --glass-hover: rgba(20, 40, 50, 0.06);
-    --shadow-1: 0 1px 2px rgba(20, 40, 40, 0.1);
-    --shadow-2: 0 8px 28px rgba(20, 40, 40, 0.14);
   }
 }
 

@@ -49,7 +49,7 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
   });
 
   // Binary upload (pictures dropped or pasted on a canvas, chat attachments). Body = raw bytes.
-  r.post('/vault/upload', express.raw({ type: () => true, limit: '64mb' }), async (req, res) => {
+  r.post('/vault/upload', express.raw({ type: () => true, limit: '64mb', inflate: false }), async (req, res) => {
     const folder = normalizeVaultPath(typeof req.query.folder === 'string' ? req.query.folder : '');
     const rawName = path.basename(requireString(req.query.name, 'name')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
     const ext = path.extname(rawName);
@@ -82,6 +82,8 @@ export function registerVaultRoutes(app: Express, ctx: ServerContext): void {
     const { from, to } = req.body ?? {};
     // Renaming a chat stays possible; turning another file into one does not.
     if (!isChatName(from)) noChatFromDevice(req, to);
+    // A device may rename a chat, but not turn it into a file it can then write.
+    else if (callerOf(req)?.kind === 'device' && !isChatName(to)) throw new HttpError(403, 'Chat-Dateien schreibt nur die App selbst.');
     res.json(await vault.move(requireString(from, 'from'), requireString(to, 'to')));
   });
 

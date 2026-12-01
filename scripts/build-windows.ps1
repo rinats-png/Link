@@ -32,7 +32,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { Fail "Ungültige V
 Step 'Voraussetzungen prüfen'
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'Node.js 22+ fehlt (https://nodejs.org).' }
 if ([int](node -p "process.versions.node.split('.')[0]") -lt 22) { Fail "Node.js $(node -v) ist zu alt (22+)." }
-if (-not (Test-Path 'node_modules\electron-builder')) { Step 'npm ci'; Run npm @('ci') }
+if (-not ((Test-Path 'node_modules\electron-builder') -and (Test-Path 'node_modules\electron'))) { Fail 'npm-Abhängigkeiten fehlen: npm ci' }
 if (-not (Test-Path 'node_modules\node-pty\prebuilds\win32-x64\pty.node')) { Fail 'node-pty ohne Windows-x64-Prebuild.' }
 
 Step 'Abhängigkeiten gegen package-lock.json prüfen'

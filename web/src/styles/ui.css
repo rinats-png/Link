@@ -69,8 +69,8 @@
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -190,7 +190,7 @@
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-shadow);
 }
 /* Dialogs stay centred (no trigger to grow from) and only enter; closing is instant. */
 .overlay[data-enter] {
@@ -265,7 +265,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: var(--surface-3);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-shadow);
   color: var(--text);
   pointer-events: auto;
   /* Transitions, not keyframes: toasts arrive in bursts and must retarget instead of restarting. */
@@ -319,7 +319,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-shadow);
 }
 .toolbar .toolbar-sep {
   width: 1px;
@@ -411,7 +411,7 @@ button.chip:active,
   transform: scale(0.97);
 }
 .icon-btn:not(:disabled):active {
-  transform: scale(0.92);
+  transform: scale(0.97);
 }
 .chip,
 .segmented button,

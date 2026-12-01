@@ -41,6 +41,11 @@
     transform: rotate(360deg);
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
 
 /* Centered reading column in tabs and focus tiles; full width inside canvas nodes. */
 .col {
@@ -149,7 +154,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--surface-3);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-shadow);
   color: var(--text);
   font-size: var(--fs-sm);
 }
@@ -1114,7 +1119,7 @@
     transform var(--t-press) var(--ease-out);
 }
 .send:not(:disabled):active {
-  transform: scale(0.94);
+  transform: scale(0.97);
 }
 .send.go {
   background: var(--accent);
@@ -1161,7 +1166,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: var(--surface-2);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-shadow);
 }
 .pop-item {
   display: flex;

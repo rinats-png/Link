@@ -1,4 +1,4 @@
-import type { CanvasEdge, CanvasFile, CanvasGroupNode, CanvasNode, ChatFile, EntryKind, FocusFile } from '@shared/types';
+import { NODE_SIZE, NODE_SIZE_FALLBACK, type CanvasEdge, type CanvasFile, type CanvasGroupNode, type CanvasNode, type ChatFile, type EntryKind, type FocusFile } from '@shared/types';
 import { api } from '../lib/api';
 import { basename, dirname, displayName, kindOfPath } from '../lib/paths';
 import { useVault } from '../store/vault';
@@ -9,18 +9,7 @@ import { newId, type CanvasStore } from './store';
 import { handleConnect } from './api';
 import { safeHttpUrl } from '../lib/urls';
 
-/** Default node sizes per kind (world px). */
-export const NODE_SIZE: Partial<Record<EntryKind, [number, number]>> = {
-  chat: [460, 560],
-  note: [380, 320],
-  card: [480, 380],
-  image: [360, 280],
-  web: [520, 400],
-  canvas: [400, 300],
-  focus: [400, 300],
-};
-const FALLBACK: [number, number] = [320, 220];
-export const sizeFor = (kind: EntryKind): [number, number] => NODE_SIZE[kind] ?? FALLBACK;
+export const sizeFor = (kind: EntryKind): [number, number] => NODE_SIZE[kind] ?? NODE_SIZE_FALLBACK;
 
 const folderOf = (canvasPath: string) => dirname(canvasPath);
 

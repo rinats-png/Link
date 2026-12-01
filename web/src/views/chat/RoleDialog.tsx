@@ -44,7 +44,7 @@ function RoleDialog({ path, onClose }: { path: string; onClose(): void }) {
             className="input"
             style={{ width: 64, textAlign: 'center' }}
             value={icon}
-            placeholder="🙂"
+            placeholder="A"
             onChange={(e) => setIcon(firstGlyph(e.target.value))}
           />
         </div>

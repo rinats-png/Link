@@ -34,6 +34,19 @@ export const KIND_BY_EXT: Record<string, EntryKind> = {
   '.svg': 'image',
 };
 
+/** Default size of a new canvas node per kind (world px), for the server (`place`, flow templates) and the web alike. */
+export const NODE_SIZE: Partial<Record<EntryKind, [number, number]>> = {
+  chat: [460, 560],
+  note: [380, 320],
+  card: [480, 380],
+  image: [360, 280],
+  web: [520, 400],
+  canvas: [400, 300],
+  focus: [400, 300],
+};
+/** Size of a new node of any other kind. */
+export const NODE_SIZE_FALLBACK: [number, number] = [320, 220];
+
 export interface VaultEntry {
   /** Vault-Pfad inkl. Dateiendung. Die Wurzel selbst hat path "". */
   path: string;

@@ -17,7 +17,7 @@ import type {
   RoleSetup,
   Worktree,
 } from '@shared/types';
-import { DEFAULT_NODE_SIZE } from '../cards';
+import { NODE_SIZE } from '@shared/types';
 import { createWorktree, WorktreeRegistry } from '../changes/worktree';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
@@ -699,8 +699,8 @@ export async function createFromTemplate(
 
   // Layout relative to the frame's top-left corner.
   type Item = { key: string; kind: 'chat' | 'note'; col: number; w: number; h: number; dx: number; dy: number };
-  const [cw, ch] = DEFAULT_NODE_SIZE.chat!;
-  const [nw, nh] = DEFAULT_NODE_SIZE.note!;
+  const [cw, ch] = NODE_SIZE.chat!;
+  const [nw, nh] = NODE_SIZE.note!;
   const items: Item[] = [
     ...tpl.chats.map((c) => ({ key: c.key, kind: 'chat' as const, col: c.col, w: cw, h: ch, dx: 0, dy: 0 })),
     ...tpl.notes.map((n) => ({ key: n.key, kind: 'note' as const, col: n.col, w: nw, h: nh, dx: 0, dy: 0 })),

@@ -3,6 +3,15 @@ import { displayName, kindOfPath } from '../vault/paths';
 
 export const DEFAULT_TRIES = 3;
 export const DEFAULT_MAX_HOPS = 24;
+/** Even a flow set to "no limit" (0) stops here and asks: nobody means an endless loop. */
+export const HARD_MAX_HOPS = 500;
+
+/** Hand-ons a run may make before it asks, and how many more each "Weiter" allows: `budget.maxHops`, capped. */
+export function hopStep(set: unknown): number {
+  // 0 or nonsense in the canvas means "no limit of my own" — the hard ceiling still asks before it goes on.
+  if (typeof set === 'number' && Number.isFinite(set) && set > 0) return Math.min(set, HARD_MAX_HOPS);
+  return set === 0 ? HARD_MAX_HOPS : DEFAULT_MAX_HOPS;
+}
 export const START_TEXT = 'Beginne mit deinem Auftrag.';
 export const DONE_MARK = '[flow done]';
 
@@ -202,7 +211,7 @@ export function pairOf(flow: Flow, edge: CanvasEdge): Pair | undefined {
 
 /** Name of a provider for a sentence („Claude“, „Codex (ChatGPT)“), with the model if one is set. */
 export function providerLabel(provider?: string, model?: string): string {
-  const names: Record<string, string> = { claude: 'Claude', codex: 'Codex (ChatGPT)', demo: 'Demo-Agent' };
+  const names: Record<string, string> = { claude: 'Claude', codex: 'Codex (ChatGPT)', gemini: 'Gemini', grok: 'Grok', demo: 'Demo-Agent' };
   const name = provider ? (names[provider] ?? provider) : 'unbekannte KI';
   return model && model !== 'default' && model !== 'auto' ? `${name}, Modell ${model}` : name;
 }

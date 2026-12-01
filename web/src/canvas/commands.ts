@@ -1,8 +1,5 @@
 import { registerCommand } from '../lib/commands';
-import { onRequest } from '../views/actions';
-import { useTabs } from '../store/tabs';
 import { getCanvasStore } from './store';
-import { revealInCanvas } from './api';
 import { arrangeGrid, createAt, groupSelection } from './ops';
 
 /** Path of the canvas the user works in right now (set by the board while its tab is active). */
@@ -36,10 +33,3 @@ registerCommand({ id: 'canvas.group', title: 'Auswahl einrahmen', group: G, shor
 registerCommand({ id: 'canvas.grid', title: 'Ordentliches Raster', group: G, keywords: 'anordnen ausrichten', when, run: withCanvas(arrangeGrid) });
 registerCommand({ id: 'canvas.only', title: 'Nur Canvas', group: G, keywords: 'vollbild ausblenden', when, run: () => setCanvasOnly(!isCanvasOnly()) });
 registerCommand({ id: 'canvas.search', title: 'Auf der Canvas suchen', group: G, shortcut: 'Mod+F', when, run: ctl((c) => c.openSearch()) });
-
-/** "Bring this into view": a canvas node if a canvas is named, else the file's tab. */
-onRequest('reveal', ({ path, canvas }) => {
-  if (!canvas) return useTabs.getState().open(path);
-  useTabs.getState().open(canvas);
-  revealInCanvas(canvas, path);
-});

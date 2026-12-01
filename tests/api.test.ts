@@ -136,9 +136,9 @@ describe('placeNode', () => {
   it('starts at the origin on an empty canvas and uses kind sizes', () => {
     const c: CanvasFile = { nodes: [], edges: [] };
     const n = placeNode(c, 'a/b.chat');
-    expect(n).toMatchObject({ x: 0, y: 0, width: 440, height: 560, type: 'file', file: 'a/b.chat' });
+    expect(n).toMatchObject({ x: 0, y: 0, width: 460, height: 560, type: 'file', file: 'a/b.chat' });
     expect(n.id).toMatch(/^[0-9a-f]{16}$/);
     const m = placeNode(c, 'n.md');
-    expect(m.x).toBe(440 + PLACE_GAP);
+    expect(m.x).toBe(460 + PLACE_GAP);
   });
 });

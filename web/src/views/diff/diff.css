@@ -200,7 +200,7 @@
   width: 12px;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   text-align: center;
 }
 .dv-letter[data-status='added'],
@@ -401,7 +401,7 @@
   background: var(--accent);
   color: var(--accent-ink);
   opacity: 0;
-  transform: scale(0.85);
+  transform: scale(0.96);
   transition:
     opacity var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);

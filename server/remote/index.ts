@@ -12,6 +12,7 @@ import {
   DeviceStore,
   PairingCode,
   authorize,
+  clientAddress,
   clientIsLoopback,
   cookieHeader,
   deviceName,
@@ -229,8 +230,9 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   app.post('/api/remote/pair', (req, res) => {
     if (!store.enabled) throw new HttpError(403, 'Fernzugriff ist ausgeschaltet.');
     const code = (req.body as { code?: unknown } | undefined)?.code;
-    const result = codes.attempt(typeof code === 'string' ? code.trim() : '', req.socket.remoteAddress ?? '');
-    if (result === 'throttled') throw new HttpError(429, 'Zu viele Versuche. Hol dir am Rechner einen neuen Code.');
+    const result = codes.attempt(typeof code === 'string' ? code.trim() : '', clientAddress(req));
+    if (result === 'throttled') throw new HttpError(429, 'Zu viele Versuche. Warte eine Minute und versuch es noch einmal.');
+    if (result === 'locked') throw new HttpError(429, 'Zu viele Fehlversuche in der letzten Stunde. Schalte den Fernzugriff am Rechner aus und wieder ein.');
     if (result === 'bad') throw new HttpError(401, 'Der Code stimmt nicht oder ist abgelaufen.');
     const token = randomBytes(32).toString('hex');
     store.add(token, deviceName(req.headers['user-agent']));

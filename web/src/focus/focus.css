@@ -363,7 +363,7 @@
   width: min(920px, 94%);
   height: 92%;
   border-radius: var(--r-md);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--glass-shadow);
 }
 
 /* ── compare ── */

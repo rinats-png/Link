@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, Menu, nativeImage, screen, session, shell, 
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { leavesVaultFile, otherPortOfWindowHost } from './frames';
+import { leavesVaultFile, otherPortOfWindowHost, windowHostName } from './frames';
 import { extendPath } from './path-env';
 import { clearStaleStatus } from './status';
 
@@ -159,9 +159,10 @@ function startServer(): Promise<Server> {
       } else resolve(result);
     };
     child.on('message', (m: { type?: string; port?: number; vault?: string; version?: string; message?: string; cookie?: string; host?: string }) => {
-      if (m?.type === 'ready' && m.port)
-        settle({ child, port: m.port, vault: m.vault ?? vault, version: m.version ?? app.getVersion(), cookie: m.cookie ?? '', host: /^[a-z0-9-]+\.localhost$/.test(m.host ?? '') ? m.host! : '127.0.0.1' });
-      else if (m?.type === 'error') settle(new Error(m.message ?? 'Unbekannter Fehler'));
+      if (m?.type === 'ready' && m.port) {
+        const host = windowHostName(m.host);
+        settle(host ? { child, port: m.port, vault: m.vault ?? vault, version: m.version ?? app.getVersion(), cookie: m.cookie ?? '', host } : new Error('Der Server hat keinen gültigen Fensternamen gemeldet.'));
+      } else if (m?.type === 'error') settle(new Error(m.message ?? 'Unbekannter Fehler'));
     });
     child.on('exit', (code, signal) => {
       log.write(`── server exited (${code ?? signal})\n`);

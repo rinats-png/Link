@@ -183,7 +183,7 @@ describe('pairing code', () => {
       expect(c.attempt(wrong, `10.0.0.${i}`)).toBe('bad');
       now += 20_000;
     }
-    expect(c.attempt(code, '10.0.0.99')).toBe('throttled');
+    expect(c.attempt(code, '10.0.0.99')).toBe('locked');
     expect(c.current().code).not.toBe(code);
   });
 });
