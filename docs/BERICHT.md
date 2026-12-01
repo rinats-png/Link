@@ -129,3 +129,42 @@ fragt, ist per Test abgesichert, im echten Lauf aber nicht eigens beobachtet.
 2. Codex-Adapter mit installiertem CLI prüfen; danach `claudex-loop` testen.
 3. Fernzugriff mit einem echten Telefon prüfen; für fremde Netze TLS oder VPN.
 4. Desktop-Hülle (Tauri oder Electron), wenn ein eigenes Fenster gewünscht ist.
+
+## Anhang: Bauplan und Werkzeugstand (aus `PLAN.md` überführt, Dez. 2026)
+
+Bis zur Neufassung am 1.12.2026 stand dies als §3–§5 in `PLAN.md`; dort ist es gekürzt, hier steht der Stand des Bauplans.
+Die Abschnitte oben bleiben unverändert (Stand 30.11.2026).
+
+**Rollen des Modell-Routings im Bauplan** (die Beobachtungen dazu stehen in Abschnitt 3):
+
+| Rolle | Modell | Aufgaben |
+|---|---|---|
+| Erkennen, Planen, Vertrag, Abnahme | Fable 5.2 | Recon der Website und Docs, Plan, `shared/types.ts`, Integration, Endprüfung im Browser |
+| Schwer | Opus 5.5 | Fundament, Agenten-Laufzeit, Canvas-Engine, Flow-Engine, Flow-Oberfläche und Fokus, Änderungen/Review, Code-Review |
+| Mittel | Sonnet 5.5 | Chat-Oberfläche, Inhalts-Views, Shell, Dock/Terminal, Zeitpläne/Verbrauch/Suche, Fernzugriff, E2E-Tests, Startseite |
+| Leicht | Haiku 5.5 | README, Beispiel-Vault, kleine Aufräumarbeiten |
+
+**Phasen** (Umfang seit der ersten Fassung gewachsen: Review mit Zeilenkommentaren, Zug rückgängig, eigene Kopie, Verbrauch,
+Zeitpläne, Volltextsuche, Inbox, Fernzugriff; später Gemini und Grok, Farbwelten, Desktop-App und Windows-Build):
+
+| Phase | Inhalt | Stand |
+|---|---|---|
+| 0 Erkennen und Planen | Website, 33 Docs-Seiten, Changelog, Roadmap ausgewertet; Vertrag, Design-Tokens, Design-Leitfaden, Plan | erledigt |
+| 1 Fundament | Projektgerüst, Server-Kern (Vault-API mit Pfadsicherheit, Verweis-Nachzug, Papierkorb, Watcher, WS, Projekte, Einstellungen), Web-Shell, API-Client, View-Registry | erledigt |
+| 2 Kern | Agenten-Laufzeit und Provider, Canvas-Engine, Chat-Oberfläche, Inhalts-Views, Shell, README und Beispiel-Vault | erledigt |
+| 3 Zusammenarbeit und Prüfen | Flow-Engine und -Oberfläche, Fokus, Änderungen/Review, Dock, Zeitpläne/Verbrauch/Suche, Fernzugriff und Handy-Layout | erledigt |
+| 4 Härten | E2E-Tests, Code-Reviews (Sicherheit, stille Fehler, React) mit Behebung, Startseite | erledigt |
+| 5 Abnahme | Durchspielen im Browser mit echten Claude-Agenten und Demo, Wissensgraph, Doku, dieser Bericht | erledigt |
+| danach | Gemini und Grok, Farbwelten, Desktop-Hülle (Electron), Windows-Build, EGM-Prüfung der Dokumente | erledigt |
+
+**Eingerichtete Werkzeuge.** `scripts/setup-tools.sh` klont 16 Repos nach `.tools/` (agent-browser, modern-web-guidance, graphify,
+playwright-mcp, ECC, hallmark, claudex-loop, harness2, andrej-karpathy-skills, taste-skill, rea, emilkowalski/skills,
+security-audit-skill, unlazy, logo-design-skill, skill-finder). Die elf des Berichts oben sind die der ersten Ausbaustufe;
+die fünf späteren sind Hilfen für Design, Sicherheit und Skill-Suche. Zusätzlich liegen fünf Sicherheits-Skill-Repos in `.tools/`,
+die nicht vom Skript stammen: ShieldNet-360-secure-vibe, anthropics-claude-code-security-review, briiirussell-cybersecurity-skills,
+semgrep-skills und trailofbits-skills. Sie wurden für die Sicherheitsprüfung per skill-finder geholt. Playwright-MCP steht
+unversioniert in `.mcp.json` (`@latest`). Das Codex-CLI ist inzwischen installiert (0.172.0, ohne Anmeldung); die Angabe „nicht lauffähig“ zu `claudex-loop` oben gilt
+für den Stand vom 30.11.2026.
+
+**Zahlen nach der Prüfung vom 1.12.2026:** 39 Testdateien (vitest) mit 1369 Fällen (grün), 22 E2E-Skripte (`npm run e2e`); die Zahlen
+oben (458 Tests, 14 E2E-Dateien) beschreiben den Stand vom 30.11.2026.

@@ -448,7 +448,9 @@ export type CardRequest =
   /** Schickt Text an den Assistenten bzw. im Flow entlang der Pfeile der Karte. */
   | { type: 'aether.send'; requestId?: string; text: string }
   /** Legt Text nur ins Eingabefeld des Assistenten. */
-  | { type: 'aether.fill'; requestId?: string; text: string };
+  | { type: 'aether.fill'; requestId?: string; text: string }
+  /** Die Karte ist bereit: die App schickt `aether.theme` sofort noch einmal. */
+  | { type: 'aether.ready' };
 
 export type CardResponse =
   | { type: 'aether.data.result'; requestId: string; ok: boolean; data?: unknown; error?: string }
@@ -549,6 +551,7 @@ export type CardResponse =
 //   GET    /api/remote                     → RemoteInfo
 //   PUT    /api/remote                     { enabled: boolean } → RemoteInfo       (bindet zusätzlich ans lokale Netz; Zugriff nur mit Kopplungs-Code)
 //   POST   /api/remote/pair                { code } → { ok: true }                 (setzt ein Geräte-Cookie)
+//   DELETE /api/remote/device?id=          → RemoteInfo                            (Gerät entkoppeln; nur am Rechner)
 // Skills
 //   GET    /api/skills                     → Skill[]
 //   PUT    /api/skills                     Skill → Skill
@@ -741,6 +744,22 @@ export interface RemoteInfo {
   urls: string[];
   /** Sechsstelliger Kopplungs-Code; nur an Anfragen vom eigenen Rechner. */
   code?: string;
+  /** Ablauf des Codes (ms seit 1970); nur an Anfragen vom eigenen Rechner. */
+  codeExpiresAt?: number;
+  /** Gekoppelte Geräte; nur an Anfragen vom eigenen Rechner. */
+  devices?: RemoteDevice[];
+  /** Gründe, warum eine Adresse nicht erreichbar ist (z. B. „Port belegt“); nur an Anfragen vom eigenen Rechner. */
+  problems?: string[];
+}
+
+export interface RemoteDevice {
+  id: string;
+  /** Grob aus dem User-Agent: iPhone, iPad, Android, Browser. */
+  name: string;
+  /** Zeitpunkt der Kopplung (ms seit 1970). */
+  created: number;
+  /** Zuletzt gesehen (ms seit 1970), höchstens einmal pro Minute aktualisiert. */
+  lastSeen: number;
 }
 
 export interface Skill {

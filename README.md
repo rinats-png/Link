@@ -1,7 +1,7 @@
 # Aether
 
-Ein ruhiger Arbeitsplatz für mehrere KI-Coding-Agenten. Claude Code, Codex und ein eingebauter Demo-Agent
-arbeiten nebeneinander auf einer endlosen Canvas, und alles, was entsteht — Chats, Notizen, Canvases, Karten —
+Ein ruhiger Arbeitsplatz für mehrere KI-Coding-Agenten. Claude Code, Codex, Gemini CLI, Grok und ein eingebauter
+Demo-Agent arbeiten nebeneinander auf einer endlosen Canvas, und alles, was entsteht — Chats, Notizen, Canvases, Karten —
 liegt als normale Datei in einem Ordner auf deinem Rechner.
 
 Aether ist ein eigenständiger Nachbau der Idee hinter [Morphy](https://www.appmorphy.com): eigener Code, eigener
@@ -13,16 +13,21 @@ wie geprüft wurde, steht in [`docs/BERICHT.md`](docs/BERICHT.md).
 
 ## Schnellstart
 
-Voraussetzungen: Node.js 22 oder neuer, Git. Für echte Agenten das Claude-Code-CLI (`claude`, angemeldet); `codex`
-ist optional. Ohne KI-Konto lässt sich alles mit dem Provider „Demo“ ausprobieren.
+Voraussetzungen: Node.js 22 oder neuer, Git. Für echte Agenten das Claude-Code-CLI (`claude`, angemeldet); `codex`,
+`gemini` und `grok` sind optional. Ohne KI-Konto lässt sich alles mit dem Provider „Demo“ ausprobieren.
 
 ```bash
 npm install
 npm run build
-npm start          # http://localhost:4517
+npm start
 ```
 
-Entwicklung: `npm run dev` (Server auf 4517, Oberfläche auf http://localhost:5173).
+`npm start` liefert die Oberfläche erst nach `npm run build` aus. Öffne dann die Adresse, die der Server beim Start
+im Terminal ausgibt (`[aether] Im Browser öffnen: http://aether-<Zufall>.localhost:4517/auth?token=…`). Sie meldet den
+Browser an und gilt einmal; ohne sie antwortet der Server mit „Anmeldung nötig“.
+
+Entwicklung: `npm run dev` (Server auf 4517, Oberfläche über Vite auf Port 5173); auch hier öffnest du die im Terminal
+ausgegebene Adresse.
 Die Vault liegt unter `~/Aether Vault` oder dort, wohin `AETHER_VAULT` zeigt. Beim ersten Start wird sie mit
 einem kleinen Beispiel gefüllt.
 
@@ -46,10 +51,10 @@ einem kleinen Beispiel gefüllt.
 | Vault | Ein Ordner. `.chat`, `.md`, `.canvas` (JSON Canvas, in Obsidian lesbar), `.html`-Karten, `.focus`, `.url`. Umbenennen im Dateisystem zieht die App nach; Gelöschtes bleibt 3 Tage im Papierkorb. |
 | Canvas | Schwenken, Zoomen, Minimap, Auswahl, Einrasten, Rahmen, Pfeile, Rückgängig, Bilder, Web-Seiten, Canvas in Canvas. |
 | Chats | Jeder Chat ist ein Agent mit eigener KI, eigenem Modell und eigenen Rechten. Schritte gefaltet mit Ein- und Ausgabe, Rückfragen als Karte, Warteschlange, `/`-Befehle, `@`-Verweise, Anhänge, Rollen. Der ganze Verlauf steht in der Datei. |
-| Rechte | Nur lesen · Erst fragen · Änderungen erlaubt · Alles erlaubt. „Immer erlauben“ gilt je Chat. Geschützte Pfade (`.git`, `.claude`, `.aether`) fragen immer. |
+| Rechte | Nur lesen · Erst fragen · Änderungen erlaubt · Alles erlaubt. „Immer erlauben“ gilt je Chat. In „Änderungen erlaubt“ fragen geschützte Pfade immer (`.git`, `.claude`, `.aether`, `.vscode`, `.husky`, `.gemini`, `.codex`, `.grok`, `.agents`, `.github/workflows/`) und ebenso Chat- und Canvas-Dateien; „Alles erlaubt“ fragt nichts mehr. Die App-Daten und die `.aether` der Vault sind unterhalb von „Alles erlaubt“ gesperrt. |
 | Änderungen | Schattenkopie vor und nach jedem Zug (auch ohne Git-Repo), Diff mit Zeilenkommentaren, Zug oder einzelne Datei rückgängig, eigene Kopie per Git-Worktree. |
 | Flows | Rahmen mit Pfeilen: jede Antwort · ein freier Chat · auf alle warten · erst fragen; Bedingungen (PASS/FAIL), Versuchs- und Kostengrenzen, Zeitplan, Protokoll. Elf Vorlagen, sieben davon als Arbeitsweisen mit besetzten Rollen („Agenten zusammenarbeiten lassen“). |
-| Modell-Routing | Vorlagen besetzen Planer, Bauer und Prüfer mit verschiedenen Modellen; Modell „Automatisch“ wählt je Nachricht eine Stufe (Einstellungen → Modell-Routing). |
+| Modell-Routing | Vorlagen besetzen Planer, Bauer und Prüfer mit verschiedenen Modellen; Modell „Auto (je Nachricht)“ wählt je Nachricht eine Stufe (Einstellungen → Modell-Routing). |
 | Fokus | Kacheln, Bühne, Wand; „An alle senden“; letzte Antworten nebeneinander vergleichen. |
 | Karten | Mini-Apps als eine HTML-Datei, in einer Sandbox ohne Netz, mit eigenem Datenspeicher. |
 | Dock | Terminal (Sitzungen überleben das Neuladen), Projektdateien mit Git-Status, Dateibetrachter. |
@@ -70,7 +75,8 @@ einem kleinen Beispiel gefüllt.
 npm run dev         Server + Oberfläche mit Neuladen
 npm run build       Oberfläche bauen
 npm start           Server liefert die gebaute Oberfläche aus
-npm run typecheck   TypeScript prüfen (Server und Oberfläche)
+npm run desktop:dev Desktop-App (Electron) bauen und starten; desktop:dist / desktop:dist:win verpacken
+npm run typecheck   TypeScript prüfen (Server, Oberfläche, Desktop-Hülle)
 npm test            Unit- und Integrationstests (vitest)
 npm run e2e         Ende-zu-Ende-Tests im Browser (Playwright, Demo-Agent)
 ```
@@ -81,18 +87,22 @@ Für Agenten und Skripte: `node bin/aether-ctl.mjs help` (Chats anlegen, Nachric
 
 ```
 shared/types.ts   Vertrag: Dateiformate, Routen, Ereignisse
-server/           Node + TypeScript: vault, agents (Laufzeit, Provider), flows, changes, project, term,
-                  schedules, usage, search, skills, remote, security
+server/           Node + TypeScript: vault, agents (Laufzeit, Provider), flows, changes, cards, project, term,
+                  schedules, usage, search, skills, remote; security, health, hub, bus
 web/src/          React: app (Shell), canvas (+ flow), views (chat, note, card, image, web, diff),
-                  focus, dock, panels, remote, store, ui
+                  focus, dock, panels, remote, lib, store, styles, ui
+desktop/          Electron-Hülle (Fenster, Server-Wirt, Installer)
+bin/              aether-ctl (Kommandozeile für Agenten)
+scripts/          Werkzeuge einrichten, Server und Desktop bündeln, Windows-Build, eigene Dev-Instanzen
 site/             Startseite (statisch)
 seed/             Beispiel-Vault
 tests/            vitest und tests/e2e (Playwright)
-docs/             Analyse, Design-Leitfaden, Module, Provider, Flows, Fernzugriff, Reviews, Bericht
+docs/             Analyse, Design-Leitfaden, Module, Provider, Flows, Fernzugriff, Desktop, Windows-Build, Reviews, Bericht
 ```
 
 Mehr: [`docs/MODULES.md`](docs/MODULES.md) · [`docs/DESIGN.md`](docs/DESIGN.md) · [`docs/PROVIDERS.md`](docs/PROVIDERS.md) ·
-[`docs/FLOWS.md`](docs/FLOWS.md) · [`docs/reviews/`](docs/reviews/)
+[`docs/FLOWS.md`](docs/FLOWS.md) · [`docs/REMOTE.md`](docs/REMOTE.md) · [`docs/DESKTOP.md`](docs/DESKTOP.md) ·
+[`docs/WINDOWS-BUILD.md`](docs/WINDOWS-BUILD.md) · [`docs/reviews/`](docs/reviews/)
 
 ## Stand und Grenzen
 
@@ -101,15 +111,19 @@ Eine frühe Version, in einer langen Sitzung von mehreren KI-Agenten gebaut. Ehr
 - **Geprüft mit echtem Claude-Code-CLI** (Modell Haiku): ein Chat ändert Dateien in einem verknüpften Repo, der
   Assistent baut und platziert eine Karte, der Flow „Plan → Bau → Prüfung“ läuft inklusive einer FAIL-Runde durch.
   Alles Weitere ist mit dem Demo-Agenten und automatischen Tests geprüft.
-- **Codex** ist nach Dokumentation angebunden, aber nie gegen das echte CLI gelaufen.
-- **Nur unter Linux gebaut und getestet.** macOS und Windows sind ungeprüft (Terminal, Pfade, Dateiüberwachung).
+- **Codex, Gemini und Grok** sind nach Dokumentation angebunden und gegen aufgezeichnete Ausgaben der echten CLIs getestet
+  (Mitschnitte ohne Anmeldung, `tests/fixtures/`); nie angemeldet gelaufen.
+- **Linux** ist die Hauptplattform. Für Windows gibt es einen Build (`docs/WINDOWS-BUILD.md`, unter Wine geprüft) und eigene Tests;
+  auf echtem Windows und auf macOS ist Aether ungeprüft (Terminal, Pfade, Dateiüberwachung).
 - **Fernzugriff** ist nur im Testbrowser mit Handy-Profil geprüft, nicht mit einem echten Telefon, und unverschlüsselt.
 - **Sicherheit:** Drei Reviews mit Behebung liegen in `docs/reviews/`. Ein Agent mit „Alles erlaubt“ darf wirklich
   alles; Aether ist für den eigenen Rechner gedacht, nicht für fremde Nutzer.
-- **Bewusst nicht gebaut:** Plugin-Marktplatz, Spracheingabe, Skins und Wallpaper, Rangliste, Maskottchen.
+- **Bewusst nicht gebaut:** Plugin-Marktplatz, Spracheingabe, Skins und Wallpaper des Vorbilds, Rangliste, Maskottchen.
+  Die Farbwelten (Einstellungen → Farbwelt) sind eigenes Design: Sie färben die Oberfläche und ihren Lichtgrund, bringen aber
+  keine Bilder und keine Hintergründe zum Austauschen mit (Begründung: `docs/DESIGN.md`).
 
 ## Werkzeuge für Agenten
 
-`bash scripts/setup-tools.sh` klont elf Agenten-Werkzeuge nach `.tools/` und legt passende Skills unter
-`.claude/skills/` ab (beides nicht eingecheckt). Welche davon beim Bau wirklich geholfen haben, steht in
+`bash scripts/setup-tools.sh` klont 16 Agenten-Werkzeuge nach `.tools/` und legt passende Skills unter
+`.claude/skills/` und Agenten unter `.claude/agents/` ab (alles nicht eingecheckt). Welche davon beim Bau wirklich geholfen haben, steht in
 [`docs/BERICHT.md`](docs/BERICHT.md).

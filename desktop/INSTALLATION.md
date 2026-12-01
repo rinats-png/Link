@@ -20,7 +20,9 @@ auf deinem Rechner. Die App läuft vollständig lokal; sie meldet sich bei keine
    installiert werden soll, wohin, und ob eine Verknüpfung auf dem Desktop entstehen soll. Ein Eintrag im
    Startmenü wird immer angelegt.
 4. Am Ende startet Aether. Beim ersten Start fragt die Windows-Firewall eventuell nach, ob Aether im Netzwerk
-   kommunizieren darf: Das ist nicht nötig, Aether spricht nur mit sich selbst (127.0.0.1). „Abbrechen“ ist in Ordnung.
+   kommunizieren darf. Normalerweise spricht Aether nur mit sich selbst (127.0.0.1); dann ist „Abbrechen“ in Ordnung. Schaltest du
+   später den **Fernzugriff** ein (Handy im selben Netz, `docs/REMOTE.md`), öffnet Aether Listener auf den Adressen deines
+   Rechners im Netzwerk. Dafür muss die Firewall den Zugriff erlauben; „Abbrechen“ sperrt dann das Handy aus.
 
 ## Was Aether für echte Agenten braucht
 
@@ -30,10 +32,12 @@ funktioniert sofort. Für echte KI-Agenten brauchst du die jeweiligen Programme 
 - **Claude Code** (`claude`): installieren (Installer von claude.com/claude-code oder `npm i -g @anthropic-ai/claude-code`),
   einmal `claude` in einem Terminal starten und anmelden.
 - **Codex** (optional, `codex`): `npm i -g @openai/codex`, dann `codex login`.
+- **Gemini CLI** (optional, `gemini`): `npm i -g @google/gemini-cli`, dann `gemini` einmal starten und anmelden (oder `GEMINI_API_KEY` setzen).
+- **Grok** (optional, `grok`): `npm i -g @xai-official/grok`, dann `grok login` (oder `XAI_API_KEY` setzen).
 - **Git** (empfohlen, https://git-scm.com): ohne Git gibt es keine Schattenkopien, Diffs und kein Rückgängig für Agenten-Züge.
 
 Nach einer Installation Aether einmal neu starten. Welche KI gefunden wurde, steht in Aether unter
-**Einstellungen** in der Liste der KIs („nicht gefunden“ mit Hinweis, falls etwas fehlt); fehlt Git, erscheint
+**Einstellungen** in der Liste der KIs („nicht installiert“ oder „nicht angemeldet“ mit Hinweis, falls etwas fehlt); fehlt Git, erscheint
 ein Hinweis unten in der Seitenleiste.
 
 ## Wo deine Daten liegen

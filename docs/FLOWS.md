@@ -3,22 +3,34 @@
 Ein Flow ist ein Rahmen (`group`-Knoten mit `flow`) auf einer Canvas. Beendet ein Chat im Rahmen einen Zug, geht seine Antwort
 entlang seiner Pfeile weiter: in den nächsten Chat, ans Ende einer Notiz oder in eine Karte. Code: `server/flows/`, Tests: `tests/flows.test.ts`.
 
+**Nur bestätigte Flows handeln.** Die Engine gibt nur etwas weiter, solange der Flow der Fassung gleicht, die der Nutzer am Rechner
+bestätigt hat (Teilnehmer, Pfeile, Einstellungen samt Zeitplan; gespeichert in `<App-Daten>/flows-confirmed.json`). Bestätigt wird,
+was im Fenster geschieht: einen Flow anlegen oder die Canvas speichern, eine Vorlage anlegen, einen Flow starten. Ein Flow, den ein
+Agent, ein gekoppeltes Gerät oder eine Bearbeitung der Datei von außen angelegt oder geändert hat, ist **unbestätigt**:
+- `start` und `emit` antworten 409 „Dieser Flow wurde außerhalb der App angelegt oder geändert …“; er gibt nichts weiter, bekommt
+  keinen verborgenen Kontext, läuft nicht nach Zeitplan und fehlt in `card-routes`;
+- in der Systemgesundheit erscheint eine Warnung; ein Start aus dem Fenster bestätigt ihn wieder (`flowStartGate`);
+- ein Agent darf nur bestätigte Flows starten, in denen kein Chat mehr Rechte hat als sein eigener (403 sonst); dasselbe gilt für
+  `chats/send` eines Agenten in einen Chat, der in einem solchen Flow steckt (`agentMaySend`).
+Ein Umbenennen in der App ändert die Bestätigung nicht.
+
 ## Agenten verbinden
 - **Pfeil ziehen** von einem Chat zu einem Chat, einer Notiz oder Karte: Liegt ein Ende in keinem Flow, entsteht ein Flow
   „Verbindung“ um alles, was über Pfeile zusammenhängt (oder der Flow des anderen Endes wächst). Er gilt sofort, ohne
-  Start: Was du in den Chat tippst, geht mit seiner Antwort weiter. Die Chats behalten ihr Gespräch (`freshRuns: false`).
+  Start, sobald du ihn im Fenster angelegt hast (bestätigt, s. o.): Was du in den Chat tippst, geht mit seiner Antwort weiter. Die Chats behalten ihr Gespräch (`freshRuns: false`).
   Der Hinweis am Fuß bietet „Rückgängig“. Pfeile zwischen Notizen bleiben Zeichnung.
-- **Verbinden** (Werkzeugleiste, ab 2 Chats): *Im Wechsel* (A → B und B → A), *Der Reihe nach* (Lese-Reihenfolge),
-  *Alle an einen* (die übrigen → der zuletzt gewählte, „auf alle warten“).
+- **Verbinden** (Werkzeugleiste, ab 2 Chats): *Im Wechsel* (A → B und B → A; nur mit genau 2 Chats), *Der Reihe nach*
+  (Lese-Reihenfolge), *Alle an einen* (die übrigen → der zuletzt gewählte, „auf alle warten“; ab 3 Chats).
 - **Runden.** Zwei Chats mit je einem Pfeil hin und zurück wechseln sich ab. Eine Runde = einmal hin und zurück, egal
   in welchem Chat es beginnt. Standard 3, am Pfeil zurück zu sehen („3 Runden“), einstellbar im Pfeil-Menü (1 · 2 · 3 ·
   5 · 10 · ohne Grenze; gespeichert als `tries`). Danach hält der Flow an: „3 Runden zwischen A und B“ · Weiter / Stopp.
   Ohne Wort hält er vor der nächsten Runde; trägt genau einer der beiden Pfeile ein Wort (FAIL), erst vor der nächsten
-  Weitergabe über diesen Pfeil, damit die letzte Nachbesserung noch geprüft wird – egal, welcher Chat begonnen hat.
+  Weitergabe über diesen Pfeil, damit die letzte Nachbesserung noch geprüft wird – egal, welcher Chat begonnen hat. Tragen
+  beide Pfeile ein Wort, hält er vor jeder Rückwärts-Weitergabe (zu dem Chat, der im Lauf zuerst gearbeitet hat).
   Der Eintrag nennt die letzte Position beider Seiten (`positions`) und bei einem Pfeil mit Wort zusätzlich
   „Annehmen wie es ist“ (`accept`, z. B. `PASS`). Die Obergrenze je Lauf (24 Weitergaben) gilt zusätzlich.
 - **Beenden.** Jeder der beiden kann den Wechsel mit der letzten Zeile `[flow done]` beenden. Beide erfahren im
-  verborgenen Kontext, mit wem (Name und KI) sie sich abwechseln und dass ein Agent, kein Mensch, ihre Antwort liest.
+  verborgenen Kontext, mit wem (Name und KI: Claude, Codex, Gemini, Grok oder Demo-Agent) sie sich abwechseln und dass ein Agent, kein Mensch, ihre Antwort liest.
   Ausnahme Prüfschleife (nur der Pfeil zurück trägt ein Wort): Die geprüfte Seite erfährt nichts von `[flow done]`,
   sondern „Der Wechsel endet, wenn er deine Arbeit abnimmt“ – sonst beendet ein Erbauer den Lauf, bevor geprüft wurde
   (so geschehen mit `haiku`).
@@ -91,12 +103,14 @@ bisher nur das Eingabefeld des Assistenten. Routen: `GET /api/flows/card-routes?
 - **Rückwärtspfeil** (zu einem Chat, der in diesem Lauf vor dem Absender gearbeitet hat): höchstens `tries` Mal je
   Lauf (Standard 3, `0` = ohne Grenze). Zwei Chats mit Pfeilen in beide Richtungen zählen stattdessen Runden (siehe
   „Agenten verbinden“); `tries` darf an einem der beiden Pfeile stehen (`0` gewinnt, sonst der größere Wert).
-- **Weitergaben** in Chats je Lauf: `budget.maxHops` (Standard 24). **Kosten**: `budget.maxCostUsd` (Summe der
+- **Weitergaben** in Chats je Lauf: `budget.maxHops` (Standard 24; `0` = ohne eigene Grenze, jeder Wert wird auf 500 gedeckelt).
+  Bei der Grenze bricht der Lauf nicht ab, sondern wartet auf dich (`limit`); „Weiter“ erlaubt noch einmal so viele (bei `0` oder
+  mehr als 500: weitere 500). **Kosten**: `budget.maxCostUsd` (Summe der
   gemeldeten Kosten der Züge).
 - `[flow done]` als letzte Zeile beendet den Lauf: die Antwort landet noch auf Notizen und Karten, an keinen Chat mehr.
 - Fehlt ein Ziel (Datei gelöscht, Knoten weg), wird übersprungen und protokolliert.
 - Was du selbst in einen Flow-Chat tippst, geht wie jede Antwort weiter: im laufenden Lauf, sonst (auch wenn der letzte
-  nur noch auf dich wartet) in einem neuen – mit frischen Runden und Versuchen. Ein Flow muss dafür nie gestartet worden sein.
+  nur noch auf dich wartet) in einem neuen – mit frischen Runden und Versuchen. Ein Flow muss dafür nie gestartet worden sein, nur bestätigt.
 
 ## Wartet auf dich
 `GET /api/flows/waiting?canvas=&groupId=` liefert die Einträge eines Flows, `GET /api/flows/waiting/all` jeden Flow der
@@ -108,20 +122,25 @@ deren Canvas oder Rahmen es nicht mehr gibt, fehlen) – daraus füllt die Oberf
 |---|---|---|---|
 | `ask-first` „Antwort von Prüfer wartet auf dich“ | geht weiter | verwerfen | `sendback` + `text`: zurück an den Absender; seine neue Antwort wartet wieder |
 | `no-route` „… passt zu keinem Pfeil“ | `text` = eines der Wörter aus `options` | bleibt im Chat | |
-| `limit` „Prüfer → Bauer: 3 Versuche“, „3 Runden zwischen A und B“ | Weiter (noch einmal so viele) | Stopp | bei Runden: `positions` (je Seite ein Auszug, die letzten 400 Zeichen); mit `accept`: `decision: 'accept'` = Annehmen wie es ist (die gehaltene Antwort geht über die Pfeile mit diesem Wort, z. B. PASS → Ergebnis) |
+| `limit` „Prüfer → Bauer: 3 Versuche“, „3 Runden zwischen A und B“, „24 Weitergaben …“ | Weiter (noch einmal so viele, höchstens 500) | Stopp | bei Runden: `positions` (je Seite ein Auszug, die letzten 400 Zeichen); mit `accept`: `decision: 'accept'` = Annehmen wie es ist (die gehaltene Antwort geht über die Pfeile mit diesem Wort, z. B. PASS → Ergebnis) |
 | `failed` „Schreiber: Fehler …“ | Nochmal senden (dieselbe Eingabe) | Überspringen | |
 | `incomplete` „Schreiber hat 2 von 3“ | Senden, was da ist | Verwerfen | |
 
 ## Steuern
 `POST /api/flows/start { canvas, groupId, text, restart? }` → `{ runId }` (409 `{ running: true }`, solange ein Lauf
-unterwegs ist; `restart: true` stoppt ihn vorher) · `stop` (stoppt die Züge des Flows, verwirft Wartendes) ·
+unterwegs ist; `restart: true` stoppt ihn vorher; 409 auch für einen unbestätigten Flow, wenn der Aufruf nicht aus dem Fenster kommt) · `stop` (stoppt die Züge des Flows, verwirft Wartendes) ·
 `pause { paused }` (Antworten sammeln sich und gehen beim Fortsetzen weiter) · `GET log` (neueste zuerst, 200) ·
 `GET state` → `{ runId, state, paused, running }`. Ereignisse: `flow.state`, `flow.hop` (je Pfeil), `flow.waiting`.
 
-Laufzustand: `<vault>/.aether/flows/<hash>.json`. Nach einem Neustart: fertige Antworten gehen weiter, abgebrochene Züge werden `failed` („beim Neustart unterbrochen“).
+Laufzustand: `<App-Daten>/flows/<key>.json` (außerhalb der Vault). Gespeichert werden höchstens 1000 Protokolleinträge und 20 Läufe je Flow.
+`emit` kürzt `text` auf 20 000 Zeichen; leerer Text ergibt 400. Nach einem Neustart: fertige Antworten gehen weiter, abgebrochene Züge
+werden `failed` („beim Neustart unterbrochen“); Flow-Nachrichten, die noch in der Warteschlange eines Chats lagen, nimmt die Engine
+heraus und sendet sie sofort neu (in dem Chat läuft nach dem Neustart nichts mehr, das die Schlange abarbeiten würde).
 
-**Zeitplan** (`flow.schedule`: `every` hour|day|week, `at`, `weekday`, `text`, `paused`), jede Minute geprüft. Verpasst (Server aus) → einmal
-nachholen, außer der nächste Termin ist näher als 10 Minuten; läuft der vorige Lauf noch → ausgelassen und protokolliert.
+**Zeitplan** (`flow.schedule`: `every` hour|day|week, `at`, `weekday`, `text`, `paused`), jede Minute geprüft und bei jeder Änderung einer
+Canvas. Ohne `weekday` startet ein Wochenplan montags. Verpasst (Server aus) → einmal nachholen; ausgelassen (und protokolliert) wird
+der Termin nur, wenn er mehr als 2 Minuten zurückliegt **und** der nächste in weniger als 10 Minuten kommt; läuft der vorige Lauf noch →
+ebenfalls ausgelassen. Ein geänderter oder pausierter Zeitplan holt nichts nach. Nur ein bestätigter Flow läuft nach Zeitplan.
 
 ## Vorlagen (Arbeitsweisen)
 **In der Oberfläche:** „Agenten zusammenarbeiten lassen“ (Kachel der Startansicht, leere Canvas, Rechtsklick → Neuer Flow →

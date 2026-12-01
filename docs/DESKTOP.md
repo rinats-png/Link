@@ -19,9 +19,14 @@ Ablauf beim Start: Einzelinstanz-Sperre (ein zweiter Start holt das Fenster nach
 mit `PORT=0` (freier Port auf `127.0.0.1`, stört keine Entwickler-Instanz auf 4517) und `AETHER_DATA_DIR` = `userData` →
 der Server-Wirt meldet Port, **Fenster-Cookie** und den Host-Namen des Fensters (`aether-<Zufall>.localhost`) über den
 IPC-Kanal → Statusdatei → Cookie in die Sitzung des Fensters (`session.cookies.set`, HttpOnly, SameSite=Strict, nur für
-diesen Namen) → Fenster auf `http://aether-<Zufall>.localhost:<port>/` (Chromium löst den Namen selbst zu Loopback auf). Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad.
+diesen Namen) → Fenster auf `http://aether-<Zufall>.localhost:<port>/` (Chromium löst den Namen selbst zu Loopback auf). Startet der Server nicht (Rechte, kaputte Vault …), erscheint ein Dialog mit Grund und Protokollpfad. Der Server hat 60 Sekunden Zeit, sich zu melden. Meldet er keinen gültigen
+Fensternamen (nicht von der Form `<name>.localhost`), bricht die Hülle mit einer Meldung ab: ein Rückfall auf `127.0.0.1` für das
+Cookie gibt es bewusst nicht, weil es dort an jeden lokalen Server ginge. Das Serverprotokoll (`logs/server.log`) wird ab 5 MB beim
+nächsten Start gelöscht. Beendet sich der Server später unerwartet, erscheint der Dialog „Der Aether-Server wurde unerwartet beendet“
+mit „Neu starten“ und „Beenden“. Position und Größe des Fensters (und ob es maximiert war) liegen in `window-state.json`; beim Start
+wird geprüft, dass der Bildschirm noch da ist. Zeigt das Fenster `ready-to-show` nicht, erscheint es nach 5 s trotzdem.
 
-**Schließen:** Arbeiten oder warten Agenten (`GET /api/activity`), fragt ein Dialog „N Agenten arbeiten noch“:
+**Schließen:** Ist mehr als ein Fenster offen, schließt das Fenster ohne Rückfrage. Beim letzten Fenster: Arbeiten oder warten Agenten (`GET /api/activity`), fragt ein Dialog „N Agenten arbeiten noch“:
 *Im Hintergrund weiterlaufen lassen* (Fenster zu, Server läuft, Tray-Symbol mit „Öffnen“/„Beenden“), *Beenden*
 (Server wird per IPC-Nachricht sauber geschlossen — Windows kennt kein SIGTERM), *Abbrechen*. Ohne laufende Agenten beendet sich die App.
 
@@ -38,7 +43,7 @@ steht in keiner Umgebungsvariable und in keiner Datei.
   Entwicklerwerkzeuge nur unpaketiert (`npm run desktop:dev`); die installierte App beendet sich bei `--remote-debugging-*`/`--inspect*`.
 - Navigation nur innerhalb von `http://aether-<Zufall>.localhost:<port>`; fremde `http(s)`- und `mailto:`-Adressen öffnen den Standard-Browser
   bzw. das Mailprogramm. Neue App-Seiten (z. B. „in neuem Tab öffnen“) bekommen ein Fenster mit denselben Einstellungen; Dateien aus
-  `/vault-raw` (Karten) öffnen im Browser, dort mit ihrer Sandbox-CSP. Berechtigungen nur für Benachrichtigungen, Zwischenablage, Vollbild.
+  `/vault-raw` (Karten) öffnen im Browser, dort mit ihrer Sandbox-CSP. Berechtigungen nur für Benachrichtigungen, **Schreiben** in die Zwischenablage (`clipboard-sanitized-write`; Lesen ist nicht erlaubt) und Vollbild.
 - Die Host-/Origin-Prüfung des Servers nimmt Namen unter `.localhost` wie `127.0.0.1` an; Seiten-Origin und Host sind
   beide `aether-<Zufall>.localhost:<port>`. Warum ein eigener Name: Cookies trennen nicht nach Port. Unter `127.0.0.1` ginge
   das Fenster-Cookie an jeden Server auf `127.0.0.1`, den die Web-Ansicht einbettet (ein Entwicklungsserver auf Port 3000
@@ -73,13 +78,14 @@ steht in keiner Umgebungsvariable und in keiner Datei.
 
 - **Prozessbaum beenden:** `server/proc.ts` (`killTree`) ruft unter Windows `taskkill /PID <pid> /T /F` (fester Argument-Array, ohne Shell,
   `System32\taskkill.exe`) auf; die PID stammt nur aus dem eigenen `ChildProcess`/PTY. Schlägt es fehl, folgt `child.kill()`.
-  Sonst bleibt es beim bisherigen `kill(signal)`. Genutzt von Codex (`stop()`) und dem Terminal (`server/term/sessions.ts`).
+  Sonst bleibt es beim bisherigen `kill(signal)`. Genutzt von Codex, Gemini und Grok (`stop()`, nach 3 s mit SIGKILL hinterher) und dem Terminal (`server/term/sessions.ts`).
   Claude Code läuft über das Agent-SDK und wird dort abgebrochen; `server/flows/` startet keine Prozesse.
 - **Starter ohne Shell:** `launch()` in `server/agents/providers/exec.ts` löst npm-`.cmd`-Shims auf (`shimTarget`) und startet ein
   `.js`-Ziel mit dem Node der App (in der Hülle Electron mit `ELECTRON_RUN_AS_NODE=1`; der Server-Wirt entfernt die Variable aus
-  seiner eigenen Umgebung, damit sie nicht an Agenten vererbt wird). Der Editor des Projekt-Panels darf zusätzlich über
+  seiner eigenen Umgebung. `jsRunner()` in `exec.ts` setzt sie für das Ziel wieder und lädt einen `--import data:text/javascript,…`-Preload,
+  der sie im gestarteten Programm sofort löscht; so erbt kein Unterprozess des Agenten sie). Der Editor des Projekt-Panels darf zusätzlich über
   `cmd.exe /d /s /c` laufen, wenn ein `.cmd`/`.bat` sich nicht auflösen lässt; Argumente werden dafür nach cross-spawn/qntm
-  maskiert (`cmdEscapeArg`). Codex bekommt diesen Weg nicht (Prompts können Zeilenumbrüche enthalten, cmd kann sie nicht tragen).
+  maskiert (`cmdEscapeArg`). Codex, Gemini und Grok (`launch()` ohne `cmd`) bekommen diesen Weg nicht (Prompts können Zeilenumbrüche enthalten, cmd kann sie nicht tragen).
   Ein Editor-Eintrag, der selbst eine ausführbare Datei ist (Pfad mit Leerzeichen), zählt als ein Wort.
 - **Speichern/Verschieben:** alle Umbenennungen im Server laufen über `renameRetrying` (kurze Wiederholung bei EPERM/EBUSY/EACCES).
 - **Statusdatei:** Beim Start prüft `desktop/status.ts`, ob die vorhandene `desktop-status.json` noch lebt (PID läuft und Port antwortet);
@@ -104,12 +110,13 @@ scripts/build-windows.sh  Windows-Installer und portable exe nach dist/windows/ 
 
 `AETHER_VAULT` überschreibt den Vault-Ort, `AETHER_DATA_DIR` den App-Daten-Ordner (er darf nicht in der Vault liegen);
 `AETHER_DESKTOP_STATUS` den Pfad der Statusdatei (`desktop-status.json`
-mit `pid`, `serverPid`, `port`, `url`, `vault`, `version`), die Skripte und Tests zum Finden des Ports lesen.
+mit `pid`, `serverPid`, `port`, `url`, `vault`, `version`, `startedAt`), die Skripte und Tests zum Finden des Ports lesen.
 
 ## Voraussetzungen beim Nutzer
 
-Keine für die App selbst. Für echte Agenten: Claude Code (`claude`, angemeldet) bzw. Codex (`codex login`); Git empfohlen.
-Fehlt ein KI-Programm, steht es in den Einstellungen als „nicht gefunden“ mit Hinweis; fehlt Git, erscheint ein Hinweis
+Keine für die App selbst. Für echte Agenten: Claude Code (`claude`, angemeldet), Codex (`codex login`), Gemini CLI (`gemini`) bzw.
+Grok (`grok login`); Git empfohlen. Fehlt ein KI-Programm, steht es in den Einstellungen als „nicht installiert“, fehlt nur die Anmeldung
+als „nicht angemeldet“, jeweils mit Hinweis; fehlt Git, erscheint ein Hinweis
 in der Seitenleiste. Der Demo-Agent funktioniert immer.
 
 ## Bekannte Grenzen

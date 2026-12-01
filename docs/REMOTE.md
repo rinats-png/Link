@@ -7,7 +7,10 @@ dem Aether-Server auf dem Rechner, im eigenen Netz. Code: `server/remote/**`, `w
 ## Einschalten
 Einstellungen → **Fernzugriff** (oder Befehl „Fernzugriff …“): Schalter an, QR-Code scannen oder die Adresse eintippen,
 den sechsstelligen Code auf dem Handy eingeben. Das Handy bekommt ein Geräte-Cookie und bleibt gekoppelt.
-Aus ist der Normalzustand: Aether hört sonst nur auf `127.0.0.1`.
+Aus ist der Normalzustand: Aether hört sonst nur auf `127.0.0.1`. Eingeschaltet öffnet der Server eigene Listener auf den
+Adressen des Rechners im LAN/VPN; eine Firewall (unter Windows der Dialog „Zugriff zulassen“) fragt typischerweise erst dann
+nach, und ein „Abbrechen“ dort sperrt das Handy aus. Schlägt das Einschalten fehl (keine Netzadresse, Port belegt), antwortet
+`PUT /api/remote` mit 500 und schaltet zurück; das Fenster zeigt die Gründe in `problems`.
 
 ## Ehrlich vorweg
 - **Unverschlüsselt (http).** Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
@@ -33,10 +36,12 @@ auf ihn mit seinem eigenen Port lenkt, ebenso. Ein Agent mit seinem Token für `
 zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit ein Handy über `vite --host` nicht als lokal gilt.
 
 **Ablauf** (`server/remote/access.ts`, `authorize()`):
-1. Vom Loopback: nur mit dem Geheimnis des Serverstarts (Fenster: alles; Agenten-Token: nur die ctl-Routen); sonst 401.
+1. Vom Loopback: nur mit dem Geheimnis des Serverstarts (Fenster: alles; Agenten-Token: nur die ctl-Routen, auf jeder anderen
+   Route 403); sonst 401. Ohne Geheimnis laufen nur lokale GET/HEAD-Anfragen **außerhalb** von `/api`, `/vault-raw` und `/ws`
+   durch (Seiten, statische Dateien); Ticket-Adressen unter `/vault-raw/~…` brauchen es ebenfalls nicht.
 2. Fernzugriff aus: alles von außen → 403.
 3. Host-Header muss eine eigene Adresse sein (`refusalReason`, schützt gegen DNS-Rebinding) → sonst 403.
-4. Ohne gültiges Geräte-Cookie erreichbar sind nur `GET /pair` (die Kopplungsseite), `POST /api/remote/pair`,
+4. Ohne gültiges Geräte-Cookie erreichbar sind nur `GET`/`HEAD` auf `/pair` (die Kopplungsseite; der Rechner und gekoppelte Geräte werden von dort auf `/` umgeleitet), `POST /api/remote/pair`,
    `GET /manifest.webmanifest` und die Symbole aus `web/public/` (`icon.svg`, `favicon.svg`, `favicon.ico`,
    `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-*.png`; Tab- und Startbildschirm-Symbole
    laden auch ungekoppelt). Alles andere: Seiten leiten auf `/pair` um, `/api`, `/vault-raw` und
@@ -46,41 +51,45 @@ zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit
 | Gesperrt für Handys | Warum |
 |---|---|
 | `/ws/term` (Terminal) | bleibt am Rechner |
-| `PUT /api/remote`, `/api/remote/device` | Fernzugriff und Geräte nur am Rechner ändern |
-| `PUT/DELETE /api/projects` | keine Arbeitsordner verknüpfen oder lösen |
-| `GET /api/fs/list` | keine Ordner des Rechners durchstöbern |
-| `PUT /api/project/file` | keine Projektdateien schreiben |
-| `POST /api/project/open` | kein Editor auf dem Rechner starten |
-| `POST/DELETE /api/schedules`, `PUT/DELETE /api/skills` | Zeitpläne und Skills schicken Agenten Aufträge |
-| `POST /api/chats/worktree`, `POST /api/flows/from-template` | legen Kopien und Abläufe auf dem Rechner an |
+| jede schreibende Methode auf `/api/remote`; `/api/remote/device` mit jeder Methode | Fernzugriff und Geräte nur am Rechner ändern |
+| jede schreibende Methode auf `/api/projects` (PUT, POST, PATCH, DELETE) | keine Arbeitsordner verknüpfen oder lösen |
+| `/api/fs` und alles darunter | keine Ordner des Rechners durchstöbern |
+| jede schreibende Methode auf `/api/project/file` | keine Projektdateien schreiben |
+| `/api/project/open` mit jeder Methode | kein Editor auf dem Rechner starten |
+| jede schreibende Methode auf `/api/schedules` und `/api/skills` | Zeitpläne und Skills schicken Agenten Aufträge |
+| `/api/chats/worktree` mit jeder Methode (auch GET), `/api/flows/from-template` | legen Kopien und Abläufe auf dem Rechner an |
 | `POST /api/chats/undo`, `/api/chats/redo` | schreiben Dateien im Arbeitsordner |
 | `POST /api/chats/rules/remove` | „Immer erlauben“ nimmt man am Rechner zurück (ansehen geht: `GET /api/chats/rules`) |
-| Schreiben, Hochladen oder Umbenennen **in eine `.chat`-Datei** (`PUT /api/vault/file`, `POST /api/vault/upload`, `POST /api/vault/move` von etwas anderem) | Chat-Dateien schreibt nur die App (Name klein verglichen, Punkte und Leerzeichen am Ende zählen nicht); einen Chat umbenennen geht |
+| Schreiben, Hochladen oder Umbenennen **in eine `.chat`-Datei** (`PUT /api/vault/file`, `POST /api/vault/upload`, `POST /api/vault/move` von etwas anderem) und das Umbenennen eines Chats **in einen Namen ohne `.chat`** | Chat-Dateien schreibt nur die App (Name klein verglichen, Punkte und Leerzeichen am Ende zählen nicht); einen Chat unter anderem Namen mit `.chat` umbenennen geht, ihn in eine schreibbare Datei zu verwandeln nicht |
 | `PATCH /api/chats/meta` mit anderer `provider` | die KI bestimmt, wie Rechte durchgesetzt werden |
 | `PATCH /api/chats/meta`, wenn `permission` erhöht wird | Reihenfolge readonly < ask < edits < full; gleich oder strenger ist erlaubt |
 | `PUT /api/settings` mit geändertem `defaultPermission`, `defaultProvider`, `defaultModel`, `routing`, `editor` oder `maxConcurrentAgents` | weiten aus, was Agenten dürfen, oder starten Programme (Thema, Akzent, Benachrichtigungen gehen) |
 | jeder WebSocket außer `/ws` | gilt für alles, was nicht vom Rechner kommt, gleich wie der Pfad geschrieben ist |
 
 Erlaubt bleibt der Rest: Chats lesen, senden, stoppen, beantworten, Chat-Einstellungen (Modell, Name, Anweisungen), Vault
-lesen und schreiben, bestätigte Flows starten, Suche, Einstellungen (außer den genannten). Selbst wenn ein Gerät eine
+lesen und schreiben, bestätigte Flows starten, Suche, Einstellungen (außer den genannten). Auch **Löschen** einer Chat-Datei ist
+erlaubt: sie landet im Papierkorb und lässt sich zurückholen. Selbst wenn ein Gerät eine
 Chat-Datei doch veränderte: die Rechte stehen im Register der App-Daten, die Datei zeigt sie nur an.
 **Flows:** Ein Gerät darf eine Canvas ändern, aber was es dort an einem Flow ändert (Pfeile, Teilnehmer, Zeitplan), gilt
 nicht als bestätigt: der Flow ruht (Start vom Gerät: 409), bis er am Rechner einmal gestartet wird. Ein Zeitplan, den ein
 Gerät in eine Canvas schreibt, läuft also nie — auch nicht nach dem Entkoppeln.
 `GET /api/skills` liefert einem Gerät nur die Skills der App, nicht die aus `~/.claude/skills`. Den Pfad normalisiert der Server einmal wie die
-WebSocket-Handler (`new URL(...).pathname`, also `/ws/./term` und `/ws/%2e/term` werden zu `/ws/term`), vergleicht ihn klein
-geschrieben und ohne doppelte Schrägstriche und lässt für WebSockets von außen **nur** `/ws` zu: das Terminal ist damit für alles,
-was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
+WebSocket-Handler (`new URL(...).pathname`, also `/ws/./term` und `/ws/%2e/term` werden zu `/ws/term`). Die Sperrliste oben
+vergleicht ihn klein geschrieben und ohne doppelte Schrägstriche. Für WebSockets von außen gilt strenger: erlaubt ist **nur** der
+Pfad `/ws`, genau so geschrieben (`/WS`, `//ws`, `/ws/` werden abgelehnt): das Terminal ist damit für alles, was nicht vom Rechner
+kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
 
 **Kopplung:**
 - Code: sechs Ziffern (`crypto.randomInt`), gilt 10 Minuten oder bis zur ersten erfolgreichen Kopplung, dann neuer Code.
-  `GET /api/remote` liefert `code` (und `codeExpiresAt`, `devices`) **nur dem Rechner**.
-- Drosselung: je Absender-Adresse höchstens 5 Fehlversuche in der Minute (danach 429 nur für diese Adresse, der Code bleibt
-  gültig, andere Geräte können weiter koppeln) und insgesamt 20 Fehlversuche in der Stunde. Erst die Gesamtgrenze macht den
-  Code ungültig (429, neuer Code am Rechner; Fernzugriff aus- und wieder einschalten setzt die Zähler zurück).
+  `GET /api/remote` liefert `code` (und `codeExpiresAt`, `devices`, `problems`) **nur dem Rechner**.
+- Drosselung: je Absender-Adresse höchstens 5 Fehlversuche in der Minute (danach 429 „Warte eine Minute …“ nur für diese Adresse,
+  der Code bleibt gültig, andere Geräte können weiter koppeln) und insgesamt 20 Fehlversuche in der Stunde. Die Gesamtgrenze
+  macht den Code ungültig und gilt für **alle** Adressen, bis die Stunde um ist: auch ein neuer Code hilft in der Zeit nicht
+  (Schutz gegen Durchprobieren). Die Antwort sagt dann: Fernzugriff am Rechner aus- und wieder einschalten (setzt die Zähler zurück).
+  Die Adresse zählt hinter dem Vite-Entwicklungs-Proxy der letzte `X-Forwarded-For`-Eintrag, also die des Handys, nicht die des Proxys.
 - Erfolg: 32 zufällige Bytes als Cookie `aether_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage). Gespeichert wird
   nur der SHA-256-Hash plus Name (grob aus dem User-Agent: iPhone, iPad, Android, Browser), Erstzeitpunkt und „zuletzt
-  gesehen“. Der Vergleich läuft in konstanter Zeit.
+  gesehen“ (höchstens einmal pro Minute aktualisiert). Der Vergleich läuft in konstanter Zeit.
 - Höchstens 8 Geräte; das am längsten ungenutzte fliegt raus. 30 Tage ungenutzt: das Gerät verfällt.
 - Entkoppeln (`DELETE /api/remote/device?id=`, nur am Rechner) sperrt sofort. In allen drei Fällen — entkoppelt, von einem
   neunten Gerät verdrängt, verfallen — werden die offenen WebSockets des Geräts getrennt (`DeviceStore.onDrop`), und alle
@@ -89,8 +98,8 @@ was nicht vom Rechner kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur
   unkomprimiert, egal mit welcher Methode, Pfad-Schreibweise oder wie der Körper ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64) und Wartezeiten.
   Ausschalten schließt die Listener und trennt alle Geräte; die gekoppelten Geräte bleiben gespeichert.
 
-**Technik:** Beim Einschalten öffnet der Server je nicht-interner IPv4-Adresse einen zusätzlichen HTTP-Listener auf demselben
-Port, der dieselbe Express-App bedient; Upgrades gehen an den Hauptserver, damit `guardUpgrades` und die Geräteprüfung
+**Technik:** Beim Einschalten öffnet der Server je nicht-interner IPv4-Adresse (Link-Local `169.254.*` ausgenommen; 192.168.*,
+10.* und 172.16–31.* stehen vorn, `lanAddresses()`) einen zusätzlichen HTTP-Listener auf demselben Port, der dieselbe Express-App bedient; Upgrades gehen an den Hauptserver, damit `guardUpgrades` und die Geräteprüfung
 (`addUpgradeCheck` in `server/security.ts`) greifen. Die Sperre sitzt als erste Schicht im Express-Stapel, vor `express.static`.
 Ändert sich das Netz (WLAN-Wechsel, VPN), zieht die Liste der Listener binnen 10 Sekunden nach. Zustand:
 `<App-Daten>/remote.json` (an/aus, Geräte-Hashes; außerhalb der Vault, damit kein Agent ein Gerät eintragen kann),

@@ -5,12 +5,18 @@ Tokens: `web/src/styles/tokens.css`.
 
 ## Starten
 ```
-npm run dev        Server :4517 (tsx watch, Vault ./.vault-dev) + Vite :5173 (Proxy /api /ws /vault-raw)
+npm run dev        Server :4517 (tsx watch, Vault ./.vault-dev) + Vite :5173 (Proxy /api /ws /vault-raw /auth)
 npm run build      Web nach dist/web       npm start   Server liefert dist/web aus (Vault: AETHER_VAULT oder ~/Aether Vault)
-npm run typecheck  tsc Server + Web        npm test    vitest (tests/*.test.ts, temporäre Vaults)
+npm run typecheck  tsc Server + Web + desktop/   npm test   vitest (tests/*.test.ts, temporäre Vaults)
 npm run e2e        tests/e2e/*.e2e.mjs (Node + globales playwright; baut und startet eine eigene Instanz)
-scripts/dev-instance.sh <name> <server-port> <vite-port>   eigene Instanz mit eigener Vault (paralleles Arbeiten)
+scripts/dev-instance.sh <name> <server-port> <vite-port> [--stable-server]   eigene Instanz mit eigener Vault (paralleles Arbeiten)
+
+npm run build:server    Server als Bündel nach dist/server (scripts/build-server.mjs)
+npm run build:desktop   Hülle nach dist/electron (scripts/build-desktop.mjs)
+npm run desktop:build | desktop:dev | desktop:dist | desktop:dist:win   Desktop-App bauen, starten, verpacken (Windows: docs/WINDOWS-BUILD.md)
 ```
+Die Electron-Hülle liegt in `desktop/` (`main.ts` Fenster und Server-Wirt, `server-host.ts`, `frames.ts`, `path-env.ts`, `status.ts`,
+`electron-builder.yml`); sie ist in `docs/DESKTOP.md` beschrieben, der Windows-Build in `docs/WINDOWS-BUILD.md`.
 Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim Start die Adresse zum Anmelden aus
 (`…/auth?token=…`, gilt einmal; danach steht die nächste im Terminal). App-Daten: siehe „App-Daten und Autorität“.
 
@@ -21,7 +27,7 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 | Modul | Aufgabe | Routen |
 |---|---|---|
 | `vault/` | Dateien der Vault (atomar, Sperre je Datei, `updateJson`), Pfadsicherheit (`paths.ts`), Projekte, Einstellungen, Watcher | `/api/vault/*`, `/api/projects`, `/api/settings`, `/api/fs/list`, `/vault-raw/*` |
-| `agents/` | Agenten-Laufzeit `ctx.chats` (einziger Schreiber der `.chat`), Provider-Adapter (claude, codex, demo), Rechte (`permissions.ts`), „Immer erlauben“ (`always.ts`), Schritt-Etiketten | `/api/providers`, `/api/activity`, `/api/chats/{get,send,stop,meta,answer,clear,branch,broadcast,queue/remove}` |
+| `agents/` | Agenten-Laufzeit `ctx.chats` (einziger Schreiber der `.chat`), Provider-Adapter (claude, codex, gemini, grok, demo; gemeinsamer Helfer `providers/exec.ts`), Modell-Routing (`routing.ts`), Rechte (`permissions.ts`), „Immer erlauben“ (`always.ts`), Schritt-Etiketten (`labels.ts`), Systemtext für den Assistenten (`assistant-prompt.ts`) | `/api/providers`, `/api/activity`, `/api/chats/{get,send,stop,meta,answer,clear,branch,broadcast,queue/remove}` |
 | `changes/` | Schattenkopien je Zug, Diffs, Undo/Redo, Zeilen-Review, eigene Kopien (Worktrees) | `/api/chats/{changes,undo,redo,review,worktree}` |
 | `flows/` | Flow-Engine: Antworten entlang der Pfeile, Warten, Vorlagen, Senden aus Karten | `/api/flows/*` (siehe `docs/FLOWS.md`) |
 | `cards/` | Kartendaten, Platzieren auf der Canvas (`placeNode`) | `/api/cards/data`, `/api/canvas/place` |
@@ -33,6 +39,11 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 | `health.ts` | Hinweise ohne eigenes Ereignis (gesicherte kaputte Dateien, ausgefallener Watcher) | `/api/health` |
 | `security.ts` · `secrets.ts` | Herkunftsprüfung für `/api` und Upgrades · gemeinsame Liste der Geheimnis-Dateien | — |
 | `hub.ts` · `bus.ts` | WebSocket `/ws` (`hello` beim Verbinden) · interner Ereignisbus (`BusEvents`) | `/ws` |
+| `proc.ts` | Prozessbaum beenden (`killTree`; unter Windows `taskkill`) | — |
+
+Weitere Dateien: `vault/refs.ts` (Verweis-Nachzug in Canvases und Fokus-Dateien beim Verschieben), `vault/defaults.ts` (Endung je Art),
+`vault/chat-register.ts` (Register der Chat-Rechte, siehe unten), `project/touched.ts` (welcher Chat zuletzt welche Datei änderte, nur im Speicher),
+`skills/seed.ts` (mitgelieferte Skills), `remote/listeners.ts` (Listener je LAN-Adresse, `lanAddresses()`), `remote/pairPage.ts` (Kopplungsseite).
 
 Kaputte JSON-Dateien der App liest `readJson` (`vault/fsutil.ts`): Sicherung als `<name>.corrupt-<ts>`, Hinweis über
 `ctx.health`. Chat-Dateien mit unlesbaren Einträgen sichert die Laufzeit genauso, bevor sie wieder schreibt.
@@ -40,13 +51,13 @@ Kaputte JSON-Dateien der App liest `readJson` (`vault/fsutil.ts`): Sicherung als
 ### Agenten-Laufzeit — `ctx.chats`
 ```ts
 ctx.chats.read(path) · update(path, mutate) · send(path, text, opts?) · stop(path, opts?) · dequeue(path, match)
-ctx.chats.answer(path, requestId, answer) · isBusy(path) · workdirFor(path)
+ctx.chats.answer(path, requestId, answer) · isBusy(path) · workdirFor(path) · providerInfos()
 ctx.chats.onTurn({ context?(info), before?(info), after?(info & { status, text }) })   // Flows, Schattenkopien
 // SendOptions = { via?, hiddenContext?, fresh?, attachments?, model?, tag? }
 ```
 `send` liefert die messageId der Assistant-Nachricht. `context`-Haken landen im verborgenen Kontext jedes Zugs.
 Eingereihte Nachrichten überleben einen Neustart (`<appDir>/chat-queue.json`). Bus: `chat.started`, `chat.finished`,
-`vault.changed`, `vault.moved`, `vault.deleted`, `settings.changed`. Provider und Rechte: `docs/PROVIDERS.md`.
+`vault.changed`, `vault.moved`, `vault.deleted`, `vault.restored`, `settings.changed`. Provider und Rechte: `docs/PROVIDERS.md`.
 „Immer erlauben“ je Chat (`<appDir>/permission-rules.json`, an die Register-Kennung des Chats gebunden): ansehen und
 zurücknehmen über `GET /api/chats/rules?path=` → `{ rules: [{ rule, text }] }` und `POST /api/chats/rules/remove { path, rule? }`
 (ohne `rule` alle; für Geräte gesperrt). Kommandozeile für Agenten: `bin/aether-ctl.mjs help` (braucht `AETHER_TOKEN`,
@@ -55,15 +66,15 @@ das jeder Agent für seinen Zug bekommt; siehe „Sicherheit“).
 ## Web (`web/src/`)
 | Ordner | Inhalt |
 |---|---|
-| `lib/` | `api.ts` (typisierter Client aller Routen), `ws.ts` (Verbindung, `subscribe`), `paths.ts`, `urls.ts` (`safeHttpUrl`, `embeddable`, `openExternal`), `commands.ts` (Befehlspalette, Kürzel) |
-| `store/` | zustand: `vault` (Baum, Datei-Cache mit `ifMtime`, Konflikte, Speicherfehler), `chats` (Live-Zustand aus WS), `tabs`, `settings`, `health` |
-| `app/` | Shell: Seitenleiste mit Fuß (Hinweise, „Braucht dich“, „Weiter“), Tab-Leiste, Arbeitsfläche, Palette, Einstellungen |
-| `views/` | Ansichten je Dateiart über `registry.ts` (`registerView`, `<EntryView>`): `chat/`, `note/`, `card/` (Brücke), `image/`, `web/`, `diff/` (Änderungen); `actions.ts` für Menüeinträge und modulübergreifende Bitten |
+| `lib/` | `api.ts` (typisierter Client aller Routen), `ws.ts` (Verbindung, `subscribe`), `paths.ts`, `urls.ts` (`safeHttpUrl`, `embeddable`, `openExternal`), `commands.ts` (Befehlspalette, Kürzel), `palette.ts` (Farbwelten), `providers.ts` (Bereitschaft der KIs: „bereit“, „nicht installiert“, „nicht angemeldet“), `product.ts` (Produktname), `devRenders.ts` (Render-Zähler, nur Dev) |
+| `store/` | zustand: `vault` (Baum, Datei-Cache mit `ifMtime`, Konflikte, Speicherfehler), `chats` (Live-Zustand aus WS), `tabs`, `settings`, `health`, `firstSteps` („Erste Schritte“, im Browser gemerkt) |
+| `app/` | Shell: Seitenleiste mit Fuß (Hinweise, „Braucht dich“, „Weiter“), Tab-Leiste, Arbeitsfläche, Palette, Einstellungen; `StartView` und `FirstSteps` (Startseite, erste Schritte), `KiStatus` (Bereitschaft der KIs), `PalettePicker` (Farbwelten) |
+| `views/` | Ansichten je Dateiart über `registry.ts` (`registerView`, `<EntryView>`; in `index.ts` registriert: `chat`, `note`, `card` (Brücke, `frame-gate.ts`, `CARD-API.md`), `image`, `web`, `canvas`, `focus`, dazu `FallbackView.tsx` für Ordner und Dateien ohne eigene Ansicht). `diff/` ist keine registrierte Ansicht, sondern ein Panel, das `onRequest('open-diff', …)` öffnet. `actions.ts` für Menüeinträge und modulübergreifende Bitten |
 | `canvas/` | Canvas-Engine (Store mit strukturellem Teilen, Knoten, Pfeile, HUD) und `flow/` (Flow-Bedienung) |
 | `focus/` · `dock/` · `panels/` | Fokus-Ansichten · Dateien, Terminal, Betrachter · Verbrauch, Zeitpläne, Skills |
 | `remote/` | Handy-Layout (`MobileShell`, `MobileHome`), Kopplung |
-| `ui/` | `overlays.tsx` (`openMenu`, `confirmDialog`, `promptDialog`, `toast`), `useModal`, `ErrorBoundary` |
-| `styles/` | `tokens.css`, `base.css`, `ui.css` (`.btn`, `.chip`, `.dot[data-status]`, `.segmented`, `.dialog` …) |
+| `ui/` | `overlays.tsx` (`openMenu`, `confirmDialog`, `promptDialog`, `toast`), `useModal`, `ErrorBoundary`, `motion.ts` (Bewegungsregeln: Tastatur ohne Bewegung, Austritt nach dem Übergang) |
+| `styles/` | `tokens.css`, `base.css`, `glass.css` (Glasstufen und Grund), `ui.css` (`.btn`, `.chip`, `.dot[data-status]`, `.segmented`, `.dialog` …) |
 
 ## Gemeinsame Bausteine (benutzen, nicht nachbauen)
 - Menüs, Dialoge, Hinweise: `ui/overlays.tsx`. Befehle mit Kürzel: `registerCommand`. Menüeinträge je Art: `registerEntryActions`.
@@ -90,7 +101,11 @@ ineinander liegen (der Start bricht sonst ab); ein Arbeitsordner, der die App-Da
 | `settings.json`, `projects.json` | Vorgaben (Rechte, KI, Editor-Befehl), Arbeitsordner | `PUT /api/settings`, `PUT /api/projects` |
 | `remote.json`, `permission-rules.json`, `schedules.json`, `skills/` | Geräte, „Immer erlauben“, Zeitpläne, Skills | die jeweiligen Routen (für Geräte gesperrt) |
 | `worktrees.json`, `worktrees/` | eigene Kopien; die Ordner darunter sind Arbeitsordner von Agenten, die Dateien daneben nicht | `POST /api/chats/worktree`, Vorlagen |
-| `checkpoints/`, `flows/`, `chat-queue.json`, `activity.json` | Schattenkopien (Git-Ordner, mit denen der Server Git aufruft), Flow-Läufe, eingereihte Nachrichten samt Text und Optionen, „Weiter“-Liste | Laufzeit |
+| `checkpoints/`, `flows/`, `chat-queue.json`, `activity.json` | Schattenkopien (Git-Ordner, mit denen der Server Git aufruft), Flow-Läufe (`flows/<key>.json`), eingereihte Nachrichten samt Text und Optionen, „Weiter“-Liste | Laufzeit |
+| `claude-session-costs.json` | Kosten je Claude-Sitzung (für die Verbrauchsanzeige) | Claude-Adapter |
+| `window-host` | der Host-Name des Fensters (`aether-<Zufall>.localhost`) | `security.ts` |
+| `migrated.json` | Marke der einmaligen Übernahme alter Daten | `vault/appdata.ts` |
+| `vault.json` | `{ root }`: zu welcher Vault dieser Ordner gehört; nur zum Nachsehen, die Zuordnung läuft über den Hash | `prepareVault` |
 
 In der Vault bleibt unter `<vault>/.aether/` (`config.vaultDir`) nur, was Inhalt ist und nichts entscheidet: `trash/`
 (Papierkorb; gleiches Laufwerk, damit Löschen ein Umbenennen bleibt), `order.json` (Reihenfolge im Baum), `card-data/`
@@ -111,12 +126,14 @@ geänderter Flow ruht mit Hinweis, bis der Nutzer ihn im Fenster startet.
 
 **Umbenennung des Arbeitsnamens:** Liegt in einer Vault noch `.tessera` und kein `.aether`, benennt der Server den Ordner beim Start einmal um (`renameLegacyVaultDir`, vor allem anderen); existieren beide, bleibt alles, wie es ist, und das Protokoll sagt es.
 
-**Einmalige Übernahme** eines alten `<vault>/.aether` (`server/vault/appdata.ts`, liest nach der Umbenennung den neuen Namen): übernommen werden Einstellungen ohne
-Editor-Befehl und ohne die Vorgabe „Alles erlaubt“ sowie Projekt-Verknüpfungen mit vorhandenem Ordner (im Hinweis
-aufgezählt). Verworfen, weil sie Rechte tragen und ein Agent sie dort hätte schreiben können: Geräte und der Schalter des
-Fernzugriffs, „Immer erlauben“-Regeln, Zeitpläne, Flow-Läufe, die Zuordnung eigener Kopien, Warteschlangen-Optionen,
-Schattenkopien, Skills. Die alten Dateien wandern nach `.aether/alt-<Datum>/`; ein Hinweis (eine Woche lang bei jedem
-Start) sagt, was fehlt.
+**Einmalige Übernahme** eines alten `<vault>/.aether` (`server/vault/appdata.ts`, liest nach der Umbenennung den neuen Namen):
+übernommen werden nur die Anzeige-Einstellungen `theme`, `accent`, `palette` und `notifications`. Alles andere wird verworfen,
+weil es Rechte trägt und ein Agent es dort hätte schreiben können: die Vorgaben für neue Chats (Rechte, KI, Zuordnung), der
+Editor-Befehl, Geräte und der Schalter des Fernzugriffs, „Immer erlauben“-Regeln, Zeitpläne, Flow-Läufe, die Zuordnung eigener
+Kopien, Warteschlangen-Optionen, Schattenkopien, Skills. Projekt-Verknüpfungen werden **nicht** übernommen; der Hinweis zählt
+sie auf, damit man sie am Rechner neu verknüpft. Die alten Dateien wandern nach `.aether/alt-<Datum>/`; nur `worktrees/` bleibt
+liegen (ein Worktree-Ordner lässt sich nicht verschieben, ohne die Verbindung zum Repository zu brechen). Ein Hinweis (eine Woche
+lang bei jedem Start) sagt, was fehlt. `trash/`, `order.json` und `card-data/` bleiben in der Vault und in Gebrauch.
 
 ## Sicherheit
 **Wer fragt?** (`server/security.ts`, `Auth`; Entscheidung in `server/remote/access.ts`, erste Schicht im Express-Stapel
@@ -133,8 +150,9 @@ Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
 - **Agent**: je Zug ein eigenes Token (`AETHER_TOKEN`, neben `AETHER_URL`) für `aether-ctl`. Es erreicht nur
   `activity`, `vault/tree`, `vault/file` (nur Canvases), `chats/get|send|stop`, `vault/create` (nur Chats), `chats/meta`
   (nur für eben selbst angelegte Chats: KI, Modell, Rechte), `canvas/place`, `flows/start` — und nichts, was mehr darf als
-  der eigene Chat: kein Chat und kein Flow mit höheren Rechten, kein Chat im Rahmen eines Flows, kein Terminal, keine
-  Einstellungen. Mit dem Zug endet das Token.
+  der eigene Chat: kein Chat und kein Flow mit höheren Rechten, kein Terminal, keine Einstellungen. Das gilt auch für
+  `chats/send` an einen Chat, der in einem bestätigten Flow steckt: Seine Antwort geht entlang der Pfeile weiter, deshalb darf
+  dann kein Chat dieser Flows mehr Rechte haben als der Agent (`agentMaySend`). Mit dem Zug endet das Token.
 - **Karte**: ihre Sandbox sendet kein Cookie; `/vault-raw/x.html` leitet auf `/vault-raw/~<Ticket>/x.html` um, das Ticket
   gilt für die Dateien ihres Ordners (im Vault-Wurzelordner nur für die Karte selbst). `?ticket=1` gibt für jede andere
   Datei ein Ticket nur für diese Datei. Entkoppeln eines Geräts und Ausschalten des Fernzugriffs machen alle Tickets ungültig.
@@ -146,6 +164,30 @@ Sec-Fetch-Site). App-Seiten und `/api` tragen `APP_CSP` (`frame-ancestors 'none'
 Plugins, Formulare nur an die eigene Adresse; dieselbe Zeile in `vite.config.ts`), `/vault-raw/*.html` die Karten-CSP ohne
 Netz. Karten senden nie selbst: `aether.send`/`fill` warten auf einen Klick des Nutzers. Anfragekörper werden nicht
 entpackt (`inflate: false`); was ohne Kopplung von außen erreichbar ist, liest höchstens 1 KiB.
+
+## Umgebungsvariablen
+| Variable | Wirkung |
+|---|---|
+| `AETHER_VAULT` | Ordner der Vault (Vorgabe `~/Aether Vault`, im Dev-Modus `./.vault-dev`) |
+| `AETHER_DATA_DIR` | Basis der App-Daten (siehe oben) |
+| `PORT` · `VITE_PORT` | Port des Servers (Vorgabe 4517) · Port der Oberfläche im Dev-Modus (5173); `VITE_PORT` bestimmt auch die ausgegebene Anmeldeadresse |
+| `AETHER_DEV` | `1` = Dev-Modus: Oberfläche kommt von Vite, Vault `./.vault-dev` |
+| `AETHER_APP_ROOT` | Wurzel des Programmordners, wo der Pfad der Datei nichts sagt (Server-Bündel, Desktop-App) |
+| `AETHER_CLAUDE_PATH` · `AETHER_CODEX_PATH` · `AETHER_GEMINI_PATH` · `AETHER_GROK_PATH` | Pfad zum jeweiligen CLI, wenn es nicht im `PATH` liegt |
+| `AETHER_CLAUDE_SKILLS` | Ordner der Claude-Skills (Vorgabe `~/.claude/skills`) |
+| `AETHER_CTL_COMMAND` | Aufruf von `aether-ctl` für Agenten, wo es kein `node` im `PATH` gibt (Desktop-App); `permissions.ts` erkennt ihn neben `node <Pfad>` |
+| `AETHER_TURN_IDLE_MS` | Frist des Leerlauf-Wächters für einen Zug (Vorgabe 15 Minuten, `docs/PROVIDERS.md`) |
+| `AETHER_TOKEN` · `AETHER_URL` · `AETHER_CHAT` | setzt die Laufzeit für `aether-ctl` im Zug: Token, Adresse, Pfad des eigenen Chats |
+| `AETHER_DEMO_SPEED` · `AETHER_TERM_NOPTY` | Tempo des Demo-Agenten · `1` = Terminal ohne PTY (Tests) |
+
+## Bekannte Grenzen
+- **Verschobene oder umbenannte Vault:** Der App-Daten-Ordner heißt nach dem Hash des aufgelösten Vault-Pfads. Wer die Vault
+  verschiebt oder umbenennt, bekommt einen neuen, leeren App-Daten-Ordner; die alte Zuordnung (Rechte der Chats, Projekte,
+  Geräte, Flow-Bestätigungen) bleibt zurück. Zurückholen lässt sich der alte Ordner über `vault.json` darin (`{ root }` nennt
+  den früheren Pfad) und von Hand; eine eingebaute Wiederherstellung gibt es nicht.
+- **Parallele Agenten:** `maxConcurrentAgents: 0` heißt unbegrenzt (Vorgabe). Das Kostenbudget für Flows (`budget.maxCostUsd`) und
+  Zeitpläne ist optional und standardmäßig aus; wer Läufe über Nacht laufen lässt, sollte eines setzen.
+- **Fernzugriff ohne HTTPS:** Die Verbindung zum Handy ist unverschlüsselt (`docs/REMOTE.md`); in fremden Netzen VPN verwenden.
 
 ## Konventionen
 - Vault-Pfade: POSIX, relativ, ohne führenden Slash; Wurzel = `""`.

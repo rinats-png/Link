@@ -10,22 +10,32 @@ Bricht ein CLI-Update etwas, bricht genau ein Adapter.
 interface Provider {
   id: string;
   systemPrompt: boolean;            // true: systemAppend geht in den System-Prompt des CLIs
-  info(opts?: { fresh?: boolean }): Promise<ProviderInfo>;  // available=false + hint, wenn das CLI fehlt oder nicht angemeldet ist
+  info(opts?: { fresh?: boolean }): Promise<ProviderInfo>;  // available=false + hint, wenn das CLI fehlt oder nicht angemeldet ist (Ausnahme: Claude, s. u.)
+  readOnlyDirs?(permission): boolean;  // kann der Adapter Ordner nur zum Lesen freigeben (readDirs)? Claude und Demo: ja, Grok außer unter Windows
   run(turn: TurnInput, sink: TurnSink): TurnHandle;
 }
-TurnInput  = { cwd, prompt, text, sessionId?, model?, effort?, permission, systemAppend?, addDirs?, attachments?, env, chatPath }
+TurnInput  = { cwd, prompt, text, sessionId?, model?, effort?, permission, systemAppend?, addDirs?, readDirs?, attachments?, env, chatPath, chatId? }
 TurnSink   = { text(delta), step(step), stepUpdate(step), session(id), usage(u), ask(request) → Promise<AgentAnswer>, done(), error(msg) }
 TurnHandle = { stop() }
 ```
 
 - `prompt` ist fertig zusammengesetzt (verborgener Kontext, Anhänge, Nutzertext); `text` ist nur der Nutzertext.
+  `readDirs` sind Ordner, die der Zug nur lesen darf (Arbeitsordner des Absenders in Flows, s. u.); `chatId` ist die Kennung des
+  Chats aus dem Register, an der „Immer erlauben“ hängt.
+- **Ausnahme Claude:** `ClaudeProvider.info()` prüft nur, ob das CLI da ist (`available: !!cli`), nicht die Anmeldung; das SDK
+  bietet keine Prüfung ohne einen Zug. Ein nicht angemeldetes Claude gilt daher als bereit, bis der erste Zug mit „nicht
+  angemeldet“ endet; die Besetzung der Vorlagen kann es entsprechend wählen. Codex, Gemini und Grok prüfen die Anmeldung (s. u.).
 - Genau eines von `done()`/`error()` beendet den Zug. Nach `stop()` ruft der Adapter `done()` (die Laufzeit
   setzt dann `stopped`); reagiert er nicht, beendet die Laufzeit den Zug nach 5 s selbst.
+- **Leerlauf-Wächter:** Ein Zug ohne Lebenszeichen (Text, Schritt, Ereignis) wird nach 15 Minuten gestoppt und endet mit
+  „Keine Aktivität seit … – gestoppt.“ (`AETHER_TURN_IDLE_MS`). Bei einem offenen Schritt gilt die vierfache Frist, während
+  einer Rückfrage ruht der Wächter.
 - `ask()` legt eine `AgentRequest` in `chat.pending`, setzt den Status `waiting` und löst mit der Antwort aus
   `POST /api/chats/answer` auf. Wird der Zug gestoppt, kommt eine Ablehnung zurück.
 - Schritte: kurze deutsche Etiketten aus `labelForTool()` (`server/agents/labels.ts`), nie aus dem Text der KI.
   `detail` = Eingabe (gekürzt), `output` ≤ 4 KB, `ok`, Ende über `stepUpdate` mit `endedAt`.
-- `usage`: Tokens dieses Zugs, `costUsd` dieses Zugs (nicht kumuliert), `model` = tatsächlich genutztes Modell.
+- `usage`: Tokens dieses Zugs, `costUsd` dieses Zugs (nicht kumuliert), `model` = tatsächlich genutztes Modell. Ausnahme Codex: das CLI meldet kein Modell, der
+  Adapter gibt das angeforderte weiter (oder nichts), und die Laufzeit trägt dann das gewählte Modell ein.
 
 ## Einen Provider ergänzen
 
@@ -36,6 +46,11 @@ TurnHandle = { stop() }
    Installationsorte (`USUAL_BIN_DIRS`) stehen in `providers/exec.ts`.
 2. In `ChatRuntime` (Konstruktor) eintragen – oder zur Laufzeit `runtime.registerProvider(p)` (so machen es die Tests).
 3. Test in `tests/agents*.test.ts`: am einfachsten ein Mitschnitt des CLI-Ereignisstroms als Fixture.
+
+**Was die Laufzeit vor jedem Zug prüft** (für jeden Provider gleich, `runtime.ts`): ein Modellname außerhalb der Liste muss
+`MODEL_RE` erfüllen, sonst endet der Zug mit „Ungültiger Modellname“; eine unbekannte Aufwandsstufe bricht ab; eine Sitzungskennung,
+die nicht wie eine aussieht (`SESSION_RE`), wird verworfen. Liegen die App-Daten in Arbeitsordner, Zusatz- oder Leseordner, bricht
+der Zug ab („… enthält die App-Daten von Aether“).
 
 ## Rechte-Abbildung
 
@@ -79,10 +94,12 @@ eine Shell etwas bedeutet (`\;`, `\ `, `\*`, `\"`), `$VAR` oder ein Muster als B
 `uniq` ein unquotiertes Muster, das mit `*`, `?`, `[` oder `-` beginnt (es könnte zu einer Datei werden, die wie eine Option
 heißt: `find . -name *.md` fragt, `find . -name '*.md'` nicht).
 Die App-eigene Kommandozeile (`node <genau der Pfad von bin/aether-ctl.mjs> status|ls|results|place|help …`) läuft in
-`edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` fragen immer. Still bleibt
-sie nur, wenn jedes Argument aus ASCII-Buchstaben, Ziffern, Leerzeichen und `_ . / : @ = + -` besteht — der Windows-Wrapper
-reicht die Argumente mit `%*` durch `cmd.exe`, alles andere (`& | % ^ ! " ; ,`, Rückstrich, Muster, Umlaute und andere
-Nicht-ASCII-Zeichen, die eine Codepage-Umsetzung zu einem davon machen kann) fragt. Unter Windows nicht geprüft.
+`edits` ohne Rückfrage (fragt in `ask`, abgelehnt in `readonly`); `spawn`, `send`, `stop`, `flow …` gelten als „nicht durchschaut“
+(`other`): sie fragen in `ask` und `edits` und werden in `readonly` abgelehnt. Erkannt wird neben `node <Pfad>` auch der Wrapper aus
+`AETHER_CTL_COMMAND` (Desktop-App). Still bleibt der Aufruf nur, wenn jedes Argument aus lateinischen Buchstaben (auch `ä`, `ß`, `é`),
+Ziffern, Leerzeichen und `_ . / : @ = + -` besteht (`CTL_ARG`) — der Windows-Wrapper reicht die Argumente mit `%*` durch
+`cmd.exe`; eine Codepage-Umsetzung macht aus lateinischen Buchstaben wieder Buchstaben, nie ein Zeichen, das `cmd` liest. Alles
+andere (`& | % ^ ! " ; ,`, Rückstrich, Muster, andere Schriften und Symbole) fragt. Unter Windows nicht geprüft.
 … und nur, solange kein Wort aus den Arbeitsordnern herausführt (`~`, `$HOME`/`${HOME}`/jedes `$`, absoluter Pfad
 außerhalb, `..`-Ausbruch, ein Link oder Windows-Kurzname, der nach `realpath` außerhalb liegt) oder ein Geheimnis nennt
 (`server/secrets.ts`; auch `git show HEAD:.env`, `-f.env`, `a,.env`). Geprüft wird der ganze echte Pfad: ein geheimer Ordner,
@@ -117,7 +134,9 @@ Arbeitsordner der Shell nennt (`cwd` des Hooks; nach einem erlaubten `cd` also v
 Die Rückfrage zeigt den **ganzen** Befehl (einzeilig, Zeilenumbrüche als „⏎“, ab 200 Zeichen gekürzt); der letzte Absatz
 ihrer Details nennt, was „Immer“ dauerhaft erlaubt (`always.ts`: genau dieser Befehl, bei Ketten immer genau diese Kette;
 ein Präfix wie „`npm test` mit weiteren Argumenten“ nur für einzelne Befehle, nie für eine Kette).
-**Übrige Werkzeuge**: `Read`, `Grep`, `Glob`, `LS` innerhalb der Arbeitsordner laufen ohne Rückfrage; Geheimnis-Pfade und
+**Übrige Werkzeuge**: `Read`, `Grep`, `Glob`, `LS` (und `NotebookRead`) innerhalb der Arbeitsordner laufen ohne Rückfrage; ohne Pfad
+laufen außerdem `TodoWrite`, `ToolSearch`, `ListMcpResourcesTool`, `ReadMcpResourceTool` (MCP-Ressourcen lesen), `EnterPlanMode` und
+`ExitPlanMode` in jedem Modus ohne Rückfrage, auch in `readonly` (`READ_TOOLS`); Geheimnis-Pfade und
 alles außerhalb fragen, ebenso ein `Glob`-Muster, dessen fester Anfang hinausführt (`/etc/**`, `../**`, `~/**`), und ein
 `Grep` mit einem `glob`, der Geheimnisse treffen kann (`**/.env`, `.en*`, `*.{pem,key}`), oder auf einen `.git`-Ordner. Jedes
 andere `Grep` erreicht das CLI über `canUseTool` mit Ausschluss-Globs für die Geheimnis-Liste hinter dem eigenen `glob`
@@ -126,7 +145,9 @@ mitnehmen, was der Agent gelesen hat; „Immer erlauben“ gilt je Host. `WebSea
 `Write`/`Edit` auf `*.chat` und `*.canvas` fragen auch in `edits` und werden nie „immer“ erlaubt (ihr Inhalt trägt Rechte,
 Flows und Zeitpläne). `Task`/`Agent` bleiben in jedem Modus erlaubt: ein Helfer bekommt keine eigenen Rechte, jeder seiner
 Werkzeugaufrufe läuft durch denselben Hook und dasselbe `canUseTool` (so beschreibt es der SDK; mit einem echten Helfer nicht
-geprüft). Die `.aether/` der Vault ist in jedem Modus außer `full` für schreibende Werkzeuge gesperrt (abgelehnt, nicht gefragt).
+geprüft). Die `.aether/` der Vault und der App-Daten-Ordner (`config.appDir`) sind in jedem Modus außer `full` für schreibende
+Werkzeuge gesperrt (abgelehnt, nicht gefragt; Claude zeigt dazu die eigene Meldung `APP_DATA_DENIAL`). Ausgenommen ist ein
+Arbeitsordner, der selbst unter den App-Daten liegt (die eigene Kopie eines Chats).
 
 **Ordner des Absenders in Flows** (`TurnInput.readDirs`, `Provider.readOnlyDirs`): Gibt ein Flow die Arbeit weiter, bekommt
 der Empfänger den Arbeitsordner des Absenders nur zum Lesen, nie als `addDirs`. Claude: Lesen wie in den Arbeitsordnern,
@@ -134,7 +155,8 @@ der Empfänger den Arbeitsordner des Absenders nur zum Lesen, nie als `addDirs`.
 den seine Sandbox nur lesbar macht (Linux/macOS; unter Windows ohne Sandbox nicht mitgegeben). Codex (`--add-dir` ist laut
 `codex exec --help` beschreibbar, einen nur lesenden Zusatzordner nennt die Hilfe nicht) und Gemini (`--include-directories`
 ist in `auto_edit` beschreibbar) bekommen ihn nicht; der Zug-Text sagt dann „Der vorherige Agent hat in … gearbeitet; du
-kannst es nicht direkt öffnen.“ (Ob Codex' Sandbox den Ordner trotzdem lesen lässt, ist ohne Lauf nicht geprüft.)
+kannst es nicht direkt öffnen.“ (Ob Codex' Sandbox den Ordner trotzdem lesen lässt, ist ohne Lauf nicht geprüft.) Der Demo-Agent
+meldet `readOnlyDirs() = true` und bekommt `readDirs` wie Claude.
 
 ### Entscheidungen im Verlauf
 
@@ -150,8 +172,11 @@ Schreiben in geschützte Ordner (`.git/` …) und auf Chat-/Canvas-Dateien wird 
 Eine Regel hängt am **Chat**, nicht nur an seinem Pfad: gespeichert wird `{ id, rules }` je Pfad, und sie gilt nur, solange die
 Chat-Datei unter diesem Pfad dieselbe `id` trägt (`TurnInput.chatId`, sonst liest der Adapter die Datei). Ein neuer Chat unter
 dem Pfad eines gelöschten erbt nichts; Einträge ohne `id` (ältere Versionen) werden nicht mehr benutzt. `AlwaysRules.moved(from, to)`
-führt Regeln beim Verschieben mit (auch ganze Ordner), `deleted(path)` verwirft sie — solange die Laufzeit das nicht aufruft,
-gehen Regeln beim Verschieben verloren (der Chat fragt wieder), mehr nicht.
+führt Regeln beim Verschieben mit (auch ganze Ordner), `deleted(path)` verwirft sie; die Laufzeit ruft beides bei `vault.moved` und
+`vault.deleted` auf, die Regeln folgen dem Chat also.
+Grenzen: je Chat bleiben höchstens 200 Regeln, ältere fallen still weg. Ein Werkzeug ohne Pfad, Befehl oder Host (etwa ein MCP-Werkzeug)
+bekommt die Regel `{ tool }` = „jeden Aufruf von <Werkzeug>“. Eine WebFetch-Adresse, die sich nicht lesen lässt, wird als genau diese
+Zeichenfolge gespeichert.
 **Zurücknehmen** (`alwaysRoutes(rules)`, unter `/api` einzuhängen): `GET /api/chats/rules?path=<chat>` →
 `{ rules: [{ rule, text }] }` (`text` = Klartext wie auf der Rückfrage-Karte); `POST /api/chats/rules/remove { path, rule? }`
 → dieselbe Liste danach; `rule` so, wie die Liste sie nennt, ohne `rule` alle Regeln des Chats.
@@ -171,14 +196,14 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
   wieder heraus, damit Shells, Git und Editoren des Agenten es nicht erben (geprüft mit Electron 45 unter Linux:
   Kindprozess ohne die Variable; unter Windows nicht geprüft).
   `total_cost_usd` ist je Sitzung kumuliert, auch über `resume` hinweg; der Adapter merkt sich den letzten Stand je
-  Sitzung in `.aether/claude-session-costs.json` und meldet die Differenz. Token-Zahlen stammen aus `usage` der
+  Sitzung in `<App-Daten>/claude-session-costs.json` und meldet die Differenz. Token-Zahlen stammen aus `usage` der
   Hauptschleife (ohne Helfer).
   `edits` lief früher mit `acceptEdits`; darin erlaubt das CLI Datei-Befehle (`printf … > datei`, `mkdir`, `mv` …)
   im Arbeitsordner, **bevor** `canUseTool` gefragt wird. Deshalb läuft `edits` jetzt in `default`: Edit/Write gibt
   `canUseTool` selbst frei, Befehle fragen (geprüft mit `haiku`: `printf hallo > hallo.txt` fragt).
-  In `ask`/`edits` darf das CLI Befehle, die es selbst als rein lesend erkennt, weiterhin ohne `canUseTool` ausführen
-  (ein Hook, der hier immer „fragen“ erzwingt, würde „Immer erlauben“ aushebeln). In `readonly` lässt der
-  `PreToolUse`-Hook nur die Positivliste durch.
+  Der `PreToolUse`-Hook läuft in jedem Modus außer `full` (nächster Absatz): Steht ein Befehl nicht auf Aethers Liste und gilt keine
+  „Immer erlauben“-Regel, erzwingt er `ask`. Das CLI kann also auch in `ask` und `edits` nichts selbst durchwinken; in `readonly` lässt er
+  nur die Positivliste durch.
   „Immer erlauben“: siehe oben, eigene Regeln der App je Chat.
 - **claude, Einstellungen des Arbeitsordners**: der Adapter setzt `settingSources: ['user']`. Geladen wird nur `~/.claude`
   (Einstellungen, Hooks und Regeln des Nutzers bleiben). `<Arbeitsordner>/.claude/settings.json`, `settings.local.json`,
@@ -233,6 +258,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     stehen im Programm von 0.172.0 (`strings`), ihre genaue Form nicht. Kosten meldet `codex exec` nicht. Unbekannte Ereignis-
     und Elementtypen ignoriert der Adapter und schreibt sie einmal je Zug ins Server-Log (`[codex] unbekanntes Ereignis …`).
   - Kein System-Prompt-Anhang: die Laufzeit stellt Assistenten-Text (erster Zug) und Dauer-Anweisungen (jeder Zug) dem Prompt voran.
+  - **Stoppen:** SIGTERM, nach 3 s SIGKILL (`killTree`).
   - **Einstellungen des Arbeitsordners**: der Adapter übergibt weder `--trust` noch `--dangerously-bypass-hook-trust`. Laut den
     Texten im Programm 0.172.0 gilt `<Arbeitsordner>/.codex/config.toml` (Sandbox, MCP, Hooks, Modell) nur für ein Repository,
     dem der Nutzer selbst vertraut hat, und auch dann nur mit den dafür zugelassenen Schlüsseln; eine `.env` liest Codex nur
@@ -262,12 +288,14 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     (`.gemini/commands`), Skills (`.gemini/skills`, `.agents/skills`) und Agenten (`.gemini/agents`). Hooks und MCP-Server aus
     `<Arbeitsordner>/.gemini/settings.json` startet 0.71.1 laut Quelltext in einem so vertrauten Ordner nicht. Das gilt in
     jeder Rechte-Stufe, auch in `readonly`. Der Adapter tut deshalb zweierlei (`gemini.ts`):
-    (1) **Freigabe vor dem Start**: bringt der Arbeitsordner oder ein Ordner darüber (bis zur Wurzel; der Benutzerordner selbst zählt nicht)
+    (1) **Freigabe vor dem Start**: bringt der Arbeitsordner oder ein Ordner darüber (bis zur Wurzel; weder der Benutzerordner noch der Elternordner von `GEMINI_CLI_HOME/.gemini` zählt)
     `.env`, `.gemini/.env`, `.gemini/settings.json`, `.gemini/commands`, `.gemini/skills`, `.gemini/agents`, `.gemini/extensions`
     oder `.agents/skills` mit, startet der Zug erst nach einer Rückfrage („Gemini in einem Ordner mit eigener
     Gemini-Konfiguration starten“, mit der Liste der Dateien). Ablehnen beendet den Zug mit „Gemini wurde nicht gestartet: …“.
     „Immer erlauben“ gilt für diesen Chat, solange sich der Inhalt der genannten Dateien und Ordner nicht ändert (Hash über
-    alle Dateien darin), und nur bis zum Neustart der App (der Adapter hat keinen eigenen Speicher). Unmittelbar vor dem Start
+    alle Dateien darin), und nur bis zum Neustart der App (der Adapter hat keinen eigenen Speicher). Die Freigabe hängt am Chat-**Pfad**
+    (`turn.chatPath`), nicht an der Kennung wie die Claude-Regeln: ein neuer Chat unter demselben Pfad erbt sie bis zum Neustart.
+    Ab 10 000 Einträgen oder 64 MB gibt es keinen Hash; dann wirkt „Immer erlauben“ nie, und jede Runde fragt erneut. Unmittelbar vor dem Start
     wird der Inhalt erneut gelesen; hat er sich während der Rückfrage geändert, fragt der Adapter noch einmal. Ein Flow wartet an dieser Stelle auf den Nutzer.
     (2) **Vorbelegte Variablen**: was über Ziel, Schlüssel und gestartete Programme entscheidet (`GEMINI_API_KEY`,
     `GOOGLE_API_KEY`, `GOOGLE_GENAI_USE_*`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT|LOCATION`,
@@ -299,7 +327,7 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     (`status`, `output`, `error`), `error` (`severity`, `message`) und `result` (`status`, `error`, `stats` mit `input`,
     `cached`, `output_tokens`, `models`). `error`-Ereignisse sind Hinweise des CLIs (Schleife erkannt, Aufruf blockiert) und
     machen keinen Zug zum Fehler; endgültig ist `result` mit `status: "error"` oder ein Exit-Code ≠ 0. Denkschritte gibt das CLI
-    in diesem Format nicht aus, Kosten meldet es nicht (nur Tokens). Stoppen: SIGTERM, das CLI endet laut Quelltext mit 143.
+    in diesem Format nicht aus, Kosten meldet es nicht (nur Tokens). Stoppen: SIGTERM (das CLI endet laut Quelltext mit 143), nach 3 s SIGKILL hinterher.
   - **Projektregeln**: `GEMINI.md` im Arbeitsordner und darüber sowie `~/.gemini/GEMINI.md`; `AGENTS.md` nur, wenn der Nutzer
     es in `context.fileName` seiner Einstellungen nennt. Die App legt nichts an. Kein System-Prompt-Anhang: die Laufzeit stellt
     Assistenten-Text und Dauer-Anweisungen dem Prompt voran. Beginnt der Prompt mit „/“, liest das CLI das erste Wort als
@@ -355,12 +383,17 @@ Fragen des Agenten (`AskUserQuestion`) gehen in jedem Modus über `canUseTool` u
     Etiketten richten sich nach `kind` (read, edit, delete, execute, search, fetch, think); die Feldnamen in `rawInput`
     (`path`, `command`, `pattern`, `query`, `url`) sind bis auf das Beispiel der Anleitung geraten. Verbrauch aus `end`:
     `input_tokens` ohne Cache, Kosten nur, wenn der Dienst einen vollständigen Preis nennt (mit API-Schlüssel; bei
-    Konto-Anmeldung oft nicht). Ein `error`, dem ein `end` mit `end_turn` folgt, macht keinen Zug zum Fehler; ein `end` mit
+    Konto-Anmeldung oft nicht). Ohne Log verworfen werden `usage` (je Antwort), `available_commands`, `max_turns_reached` und alles mit Präfix `auto_compact`; ein vorzeitiges
+    Ende meldet schon das `end` mit `stopReason` ≠ `end_turn` („Zug endete vorzeitig“). Ob das CLI je `max_turns_reached` ohne ein solches
+    `end` sendet, ist ohne Anmeldung nicht belegt. Jeden anderen unbekannten Typ schreibt der Adapter einmal je Zug ins Server-Log.
+    Ein `error`, dem ein `end` mit `end_turn` folgt, macht keinen Zug zum Fehler; ein `end` mit
     anderem `stopReason` (`max_tokens`, `refusal`, `hook_stopped` …) schon. Stoppen: SIGTERM, nach 3 s SIGKILL (die Anleitung
     nennt bis zu 10 s für ein sauberes Ende; die Sitzung ist laut Anleitung bis zum letzten fertigen Werkzeugaufruf gesichert).
   - **Projektregeln**: `AGENTS.md` (auch `CLAUDE.md`, `.grok/rules/*.md`) von der Repository-Wurzel bis zum Arbeitsordner —
     nur in Ordnern, denen der Nutzer vertraut hat (siehe oben); `~/.grok/AGENTS.md` gilt immer. Die App legt nichts an.
     Kein System-Prompt-Anhang (`--rules` gäbe es): die Laufzeit stellt Assistenten-Text und Dauer-Anweisungen dem Prompt voran.
+- **Nutzungsgrenze:** Codex, Gemini und Grok übersetzen 429, „rate limit“/„usage limit“, `RESOURCE_EXHAUSTED` und Quota-Meldungen in
+  „<KI>: Nutzungsgrenze erreicht – später noch einmal versuchen.“ (neben den Hinweisen zu Anmeldung und verlorener Sitzung).
 - **Sitzungswechsel**: Die Sitzung eines CLIs ist nicht auf ein anderes übertragbar. Ohne `sessionId`, aber mit
   früheren Nachrichten (Provider gewechselt, Zweig), bekommt der nächste Zug die neuesten 24 Nachrichten als verborgenen Kontext.
 - **demo**: Tempo über `AETHER_DEMO_SPEED` (Faktor). Stichwörter: frage, fehler, datei, befehl, karte, lang.

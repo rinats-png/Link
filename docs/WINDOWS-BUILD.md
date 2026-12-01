@@ -36,7 +36,10 @@ Ein Lauf dauert hier rund 4 Minuten (davon gut 2 für die 7z-Kompression).
    (siehe [Stückliste und Audit](#stückliste-und-audit)).
 2. Caches außerhalb von `dist/`: `.build-cache/electron` (`ELECTRON_CACHE`), `.build-cache/electron-builder`
    (`ELECTRON_BUILDER_CACHE`: NSIS, winCodeSign/rcedit, 7-Zip), `.build-cache/wine-build` (eigener `WINEPREFIX`).
-   Folgeläufe laden nichts mehr nach.
+   `setup-build-environment.sh` füllt davon nur den Electron-Cache (das Windows-Zip von Electron) und legt den
+   electron-builder-Cache leer an; NSIS und winCodeSign lädt erst der erste Lauf von `build-windows.sh`. Danach laden
+   Folgeläufe keine Werkzeuge mehr nach, aber `npm audit` (Schritt 5) fragt in jedem Lauf die npm-Registry; ohne Antwort
+   bricht der Lauf ab. Ein Offline-Build geht nur mit `AETHER_BUILD_ALLOW_VULNERABILITIES=1` (siehe unten).
 3. Oberfläche (`build-windows-report.mjs web`: derselbe Vite-Build wie `npm run build`, dazu die Paketliste
    `dist/meta/web.json`) → `npm run build:server` (esbuild-Bündel, Paketliste `dist/meta/server.json`) →
    `npm run build:desktop` (Icons, Hülle).
@@ -103,7 +106,9 @@ darin, und react-dom und dompurify stecken in genau dieser Version im Web-Bünde
   Electron-ABI, also ohne Kompilieren unter Linux. `@lydell/node-pty` ist deshalb nicht nötig. Fällt node-pty trotzdem aus,
   nutzt das Terminal den eingebauten Ersatz ohne PTY.
 - Nicht drin: Tests, Docs, Quelltexte, Source-Maps, `.tools`, `.claude`, `.env*`, Build-Werkzeuge, die Claude-Binärdateien
-  des Agent-SDK (je ≈ 380 MB; Aether startet das `claude` des Nutzers). `verify-windows-build.sh` prüft das.
+  des Agent-SDK (je ≈ 380 MB; Aether startet das `claude` des Nutzers). `verify-windows-build.sh` prüft das in der ganzen
+  Auslieferung, auch unter `dist/server/` (dort entsteht beim Bündeln eine Source-Map, die nur die Whitelist in
+  `electron-builder.yml` aus dem Paket hält).
 - Installer: Assistent (kein One-Click), pro Benutzer ohne Administratorrechte als Standard, „für alle Benutzer“ als
   Option, Ordner wählbar, Desktop-Verknüpfung abwählbar, Startmenü-Eintrag, Eintrag unter „Installierte Apps“ mit Version
   und Herausgeber, Deinstaller. Updates: gleiche App-Kennung (`app.aether.desktop`) → Aktualisierung an Ort und Stelle.
@@ -121,7 +126,8 @@ export WIN_CSC_KEY_PASSWORD='…'                  # nie ins Repo
 scripts/build-windows.sh
 ```
 
-`BUILD-REPORT.json` vermerkt `"signed": true`. Signieren lässt sich nur mit einem echten Code-Signing-Zertifikat
+`BUILD-REPORT.json` vermerkt `"signed": true`, sobald `CSC_LINK` oder `WIN_CSC_LINK` gesetzt ist. Das Feld heißt also „Signatur
+angefordert“; ob wirklich signiert wurde, prüft der Lauf nicht (das ginge nur unter Windows oder mit `osslsigncode`). Signieren lässt sich nur mit einem echten Code-Signing-Zertifikat
 (OV/EV); ein selbst erzeugtes beseitigt die SmartScreen-Warnung nicht.
 
 ## Fallbacks
@@ -130,7 +136,8 @@ scripts/build-windows.sh
   `npx electron-builder --config desktop/electron-builder.yml --win --x64 --dir -c.win.signAndEditExecutable=false`.
   Dann trägt `Aether.exe` Electrons Icon und Versionsinfo, und für NSIS fehlt der Deinstaller-Schritt (der läuft unter Wine).
 - **Unter Windows nativ:** `powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 [-Version x.y.z]`
-  (gleicher Ablauf einschließlich Lockfile-Prüfung, Stückliste und Audit; Node 22+ nötig, kein Wine). **Ungetestet** —
+  (gleicher Ablauf einschließlich Lockfile-Prüfung, Stückliste und Audit; Node 22+ nötig, kein Wine; fehlen die npm-Abhängigkeiten,
+  bricht es wie `build-windows.sh` ab, statt `npm ci` selbst auszuführen). **Ungetestet** —
   gebaut und geprüft wurde bisher nur unter Linux.
 - **arm64** (nicht Teil des Standardlaufs): node-pty hat Prebuilds für `win32-arm64`;
   `npx electron-builder --config desktop/electron-builder.yml --win nsis --arm64 -c.nsis.artifactName='Aether-Setup-arm64.${ext}'`.
@@ -140,13 +147,13 @@ scripts/build-windows.sh
 
 | Meldung | Ursache und Abhilfe |
 |---|---|
-| `free(): invalid pointer` beim Start von Wine/`wineboot` | Wine 9.0 stürzt ab, wenn `/run/user/<uid>` fehlt (häufig in Containern). Das Skript legt ihn an; sonst als root: `mkdir -p /run/user/$(id -u) && chmod 700 …` |
+| `free(): invalid pointer` beim Start von Wine/`wineboot` | Wine 9.0 stürzt ab, wenn `/run/user/<uid>` fehlt (häufig in Containern). Das Skript legt ihn an; sonst als root: `mkdir -p /run/user/$(id -u) && chown $(id -u) /run/user/$(id -u) && chmod 700 /run/user/$(id -u)` (ohne `chown` gehört der Ordner root, und Wine kann ihn als normaler Nutzer nicht nutzen) |
 | `Aether is running` beim Installieren unter Wine, stilles Setup endet ohne Dateien | Wines eingebautes `powershell.exe` ist ein Stub, der für jede Abfrage 0 liefert; electron-builders Prüfung „läuft die App noch?“ glaubt deshalb, Aether laufe. Nur unter Wine: `WINEDLLOVERRIDES="powershell.exe=d"` setzen. Unter Windows ist die Prüfung korrekt. |
 | `makensis process failed` mit `Error in macro _isUpdated` | Makros von electron-builder dürfen in `desktop/installer.nsh` nur innerhalb der `custom…`-Makros benutzt werden (sie sind beim Einlesen der Datei noch nicht definiert). |
 | Paket plötzlich hunderte MB groß, `.claude`, `tests` u. Ä. darin | `files` in einem Plattform-Abschnitt (`win:`, `mac:`, `linux:`) ersetzt die Whitelist durch `**/*`. Nur die oberste `files`-Liste verwenden; Plattformspezifisches in `desktop/after-pack.cjs`. |
 | `node_modules entspricht nicht package-lock.json` | Installiert ist etwas anderes, als das Lockfile festlegt (die Liste darüber nennt die Pakete). `npm ci` stellt den Stand des Lockfiles her. |
 | `Audit nicht bestanden` | Ein ausgeliefertes Paket hat eine Meldung der Stufe hoch/kritisch, oder `npm audit` kam nicht zur Registry. Siehe [Stückliste und Audit](#stückliste-und-audit). |
-| `ERR_ELECTRON_BUILDER_CANNOT_EXECUTE` beim Download | Proxy/Netz: die Caches in `.build-cache/` lassen sich auf einem Rechner mit Netz füllen (`setup-build-environment.sh`) und mitnehmen. |
+| `ERR_ELECTRON_BUILDER_CANNOT_EXECUTE` beim Download | Proxy/Netz: die Caches in `.build-cache/` lassen sich auf einem Rechner mit Netz füllen und mitnehmen: `setup-build-environment.sh` für den Electron-Cache, ein erster Lauf von `build-windows.sh` für NSIS und winCodeSign. |
 | Server startet nicht (Dialog „Aether konnte nicht starten“) | Grund steht im Dialog, Details in `%APPDATA%\Aether\logs\server.log`. |
 
 ## Was unter Wine geprüft ist und was nicht

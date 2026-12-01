@@ -2,8 +2,11 @@
 
 Eine Karte ist eine einzelne `.html`-Datei im Vault (CSS und JS inline). Sie läuft in einem `<iframe>` mit
 `sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"`, **ohne** `allow-same-origin`:
-eigener, undurchsichtiger Origin. Sie erreicht weder die App noch Vault-Dateien noch `localStorage`/Cookies.
-Reden kann sie nur über `postMessage` mit `window.parent`. Die Brücke antwortet nur dem ersten Dokument im Rahmen: lädt der
+eigener, undurchsichtiger Origin. Sie erreicht weder die App noch fremde Vault-Dateien noch `localStorage`/Cookies. Der Server
+leitet ihre Adresse auf eine Ticket-Adresse (`/vault-raw/~<Ticket>/…`) um; das Ticket gilt für die **Dateien ihres Ordners**:
+Bilder, Skripte und Stile daneben kann die Karte laden (relativ, `default-src 'self'`). Liegt die Karte direkt in der
+Vault-Wurzel, gilt das Ticket nur für sie selbst, nie für die ganze Vault. Ins Netz kommt sie nicht (siehe Regeln). Popups sind gewollt (Links aus Karten öffnen im Browser); über eine Adresse im Popup können Daten hinausgelangen, das ist eine bekannte, akzeptierte Grenze (`docs/reviews/sicherheit.md`, M1). Reden mit
+der App kann sie nur über `postMessage` mit `window.parent`. Die Brücke antwortet nur dem ersten Dokument im Rahmen: lädt der
 Rahmen ein anderes (Link, Neuladen durch die Karte), baut die App die Karte neu auf; in der Desktop-App öffnen Links aus
 Karten im Standard-Browser. Der Vertrag steht in `shared/types.ts` (`CardRequest`, `CardResponse`).
 
@@ -13,13 +16,18 @@ Karten im Standard-Browser. Der Vertrag steht in `shared/types.ts` (`CardRequest
 |---|---|
 | `{ type: 'aether.data.get', requestId }` | `{ type: 'aether.data.result', requestId, ok, data }` |
 | `{ type: 'aether.data.set', requestId, data }` | `{ type: 'aether.data.result', requestId, ok }` (`ok: false` + `error` bei Fehler) |
-| `{ type: 'aether.send', text }` | legt `text` ins Eingabefeld des Assistenten und zeigt „<Karte> hat eine Nachricht vorbereitet“ mit **Senden**. Gesendet wird nie automatisch, erst nach dem Klick des Nutzers (auch im Flow). Höchstens eine pro 1,5 s. |
-| `{ type: 'aether.fill', text }` | wie `aether.send` (gleiches Verhalten, bleibt für ältere Karten). |
+| `{ type: 'aether.send', text }` | Hat die Karte **ausgehende Pfeile in einem Flow**, geht der Text entlang dieser Pfeile weiter wie die Antwort eines Chats: Die App zeigt „<Karte> will an den Flow <Name> senden“ mit **Senden**; erst der Klick ruft `api.flows.emit` je Route. Sonst wie `fill`. Gesendet wird nie automatisch. |
+| `{ type: 'aether.fill', text }` | legt `text` ins Eingabefeld des Assistenten und zeigt „<Karte> hat eine Nachricht vorbereitet“ mit **Senden**; gesendet wird erst nach dem Klick des Nutzers. Auch im Flow landet `fill` nur im Eingabefeld (anders als `send`). Bleibt für ältere Karten. |
 | `{ type: 'aether.ready' }` | Erweiterung: App schickt `aether.theme` sofort noch einmal. |
 
+**Der Assistent** ist der Chat `Assistent.chat` in der Vault-Wurzel, sonst der erste Chat mit `assistant: true`. Gibt es keinen,
+zeigt die App „Kein Assistent-Chat gefunden“ und antwortet mit `ok: false`; ebenso, wenn der Chat nicht erreichbar ist.
+**Drossel und Grenzen:** `send` und `fill` teilen sich eine Grenze von einer Nachricht je 1,5 s (sonst `ok: false, error: 'Zu viele Anfragen'`);
+der Text wird auf 20 000 Zeichen gekürzt; gespeicherte Daten sind auf 1 MB begrenzt (sonst HTTP 413, `ok: false`).
+
 `send` und `fill` beantworten sich nur, wenn sie eine `requestId` mitschicken (`data.result` mit `ok`).
-Die App schickt von sich aus `{ type: 'aether.theme', theme: 'dark' | 'light', accent, tokens }` nach dem Laden
-und bei jeder Änderung von Thema, Farbwelt oder Akzent (`accent` ist der wirksame Akzent). `tokens` (Erweiterung) enthält fertige CSS-Werte:
+Die App schickt von sich aus `{ type: 'aether.theme', theme: 'dark' | 'light', accent, tokens }` nach dem Laden (zweimal: sofort und
+300 ms später), bei jeder Änderung von Thema, Farbwelt oder Akzent und beim Wechsel des System-Farbschemas (`accent` ist der wirksame Akzent). `tokens` (Erweiterung) enthält fertige CSS-Werte:
 `bg surface surface2 line text text2 accent accent2 ok warn danger font fontMono radius`.
 
 ## Kopierbarer Helfer
@@ -66,6 +74,10 @@ Die Textfarben kommen dann aus `tokens` (`text`, `text2`).
   (CSP `connect-src 'none'; form-action 'none'; frame-src 'none'`, sonst nur die eigene Adresse, `data:` und `blob:`).
   Frische Daten kommen über die gespeicherten Daten der Karte (`aether.data.set` durch einen Chat oder Flow).
   Auf die App hat die Karte ohnehin keinen Zugriff.
-- Die Karte lädt neu, sobald die Datei sich ändert, und schläft nach 30 s außerhalb des Bildausschnitts (frischer Start beim Wiedersehen):
-  Zustand gehört in die gespeicherten Daten.
-- `<title>` ist der Name in der Kopfzeile des Tabs.
+- Die Karte lädt neu, sobald die Datei sich ändert, und schläft nach 30 s außerhalb des Bildausschnitts **oder bei verborgenem Fenster
+  oder Tab** (frischer Start beim Wiedersehen): Zustand gehört in die gespeicherten Daten. Auf der Canvas bekommt sie keine
+  Zeigerereignisse, solange ihr Element nicht aktiv ist.
+- `<title>` ist der Name in der Leiste der Kartenansicht (Tab, geteilte Ansicht). Der Tab selbst zeigt den Dateinamen, und auf der
+  Canvas gibt es keine Leiste, also auch keinen `<title>`.
+- Aktionen der Karte (Menü des Eintrags und Leiste): „Neu laden“, „Quelltext zeigen“, „In neuem Tab öffnen“ und „Daten zurücksetzen“
+  (mit „Rückgängig“).
