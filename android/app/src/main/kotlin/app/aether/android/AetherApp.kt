@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -29,17 +30,26 @@ import app.aether.android.pair.PairingService
 import app.aether.android.service.Notifier
 import app.aether.android.ui.components.AetherBackground
 import app.aether.android.ui.components.Tab
+import app.aether.android.ui.screens.CanvasActions
+import app.aether.android.ui.screens.CanvasScreen
 import app.aether.android.ui.screens.ChatActions
 import app.aether.android.ui.screens.ChatScreen
 import app.aether.android.ui.screens.HomeScreen
 import app.aether.android.ui.screens.NoteScreen
 import app.aether.android.ui.screens.PairScreen
 import app.aether.android.ui.screens.ScanScreen
+import app.aether.android.ui.screens.NoteActions
+import app.aether.android.ui.screens.SettingsActions
 import app.aether.android.ui.screens.SettingsScreen
+import app.aether.android.ui.screens.VaultActions
 import app.aether.android.ui.screens.VaultScreen
+import app.aether.android.ui.vm.CanvasViewModel
 import app.aether.android.ui.vm.ChatViewModel
 import app.aether.android.ui.vm.HomeViewModel
+import app.aether.android.ui.vm.NoteViewModel
 import app.aether.android.ui.vm.PairViewModel
+import app.aether.android.ui.vm.SettingsViewModel
+import app.aether.android.ui.vm.VaultViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -47,8 +57,11 @@ object Routes {
     const val Pair = "pair"
     const val Scan = "scan"
     const val Chat = "chat/{path}"
-    const val Note = "note"
+    const val Note = "note/{path}"
+    const val Canvas = "canvas/{path}"
     fun chat(path: String) = "chat/" + Uri.encode(path)
+    fun note(path: String) = "note/" + Uri.encode(path)
+    fun canvas(path: String) = "canvas/" + Uri.encode(path)
 }
 
 private const val Scanned = "scanned"
@@ -69,8 +82,8 @@ private fun NavHostController.restartAt(route: String) {
 }
 
 /**
- * Navigation graph. Without a paired laptop everything leads to pairing; the vault, note and settings screens are
- * still placeholders (a later step), their repository calls are ready in [AetherRepository].
+ * Navigation graph. Without a paired laptop everything leads to pairing. Chats, notes and canvases open from the
+ * start page, the vault, a canvas and search hits; what the phone cannot open says so ([VaultViewModel.open]).
  */
 @Composable
 fun AetherApp(
@@ -83,9 +96,21 @@ fun AetherApp(
     openChat: String? = null,
     onChatOpened: () -> Unit = {},
     nav: NavHostController = rememberNavController(),
+    version: String = appVersion(),
 ) {
     val paired by produceState<Boolean?>(null) { repo.laptop.map { it != null }.distinctUntilChanged().collect { value = it } }
     val isPaired = paired ?: return AetherBackground {}
+
+    /** Opens a vault file by its kind; the callers have checked that the phone can open it. */
+    val openFile: (String, String) -> Unit = { path, kind ->
+        nav.navigate(
+            when (kind) {
+                "chat" -> Routes.chat(path)
+                "canvas" -> Routes.canvas(path)
+                else -> Routes.note(path)
+            },
+        )
+    }
 
     NavHost(nav, startDestination = if (isPaired) Tab.Home.route else Routes.Pair) {
         composable(Routes.Pair) { entry ->
@@ -117,13 +142,34 @@ fun AetherApp(
             HomeScreen(
                 state, nav::goTab,
                 onNewChat = { vm.newChat { path -> nav.navigate(Routes.chat(path)) } },
-                onNewNote = { nav.navigate(Routes.Note) },
+                onNewNote = { vm.newNote { path -> nav.navigate(Routes.note(path)) } },
                 onOpenChat = { nav.navigate(Routes.chat(it)) },
                 onRetry = vm::retry,
+                onOpenCanvas = { nav.navigate(Routes.canvas(it)) },
             )
         }
-        composable(Tab.Vault.route) { VaultScreen(nav::goTab) }
-        composable(Tab.Settings.route) { SettingsScreen(paletteId, onPalette, nav::goTab) }
+        composable(Tab.Vault.route) {
+            val vm = viewModel { VaultViewModel(repo) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            VaultScreen(
+                state,
+                VaultActions(
+                    onTab = nav::goTab,
+                    onToggle = vm::toggle,
+                    onOpen = { path, kind -> vm.open(path, kind, openFile) },
+                    onQuery = vm::onQuery,
+                    onCreate = { kind, name -> vm.create(kind, name) { openFile(it.path, it.kind) } },
+                    onRename = vm::rename,
+                    onDelete = vm::delete,
+                    onRetry = vm::refresh,
+                ),
+            )
+        }
+        composable(Tab.Settings.route) {
+            val vm = viewModel { SettingsViewModel(repo) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            SettingsScreen(state, paletteId, version, SettingsActions(nav::goTab, onPalette, vm::setKeepAlive, vm::unpair))
+        }
         composable(Routes.Chat, arguments = listOf(navArgument("path") { type = NavType.StringType })) { entry ->
             val path = entry.arguments?.getString("path").orEmpty()
             val vm = viewModel { ChatViewModel(repo, path) }
@@ -143,7 +189,31 @@ fun AetherApp(
                 ),
             )
         }
-        composable(Routes.Note) { NoteScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.Note, arguments = listOf(navArgument("path") { type = NavType.StringType })) { entry ->
+            val path = entry.arguments?.getString("path").orEmpty()
+            val vm = viewModel { NoteViewModel(repo, path) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            NoteScreen(
+                state,
+                NoteActions(
+                    onBack = { vm.requestLeave { nav.popBackStack() } },
+                    onEdit = vm::edit,
+                    onMode = vm::setEditing,
+                    onSave = { vm.save() },
+                    onReload = vm::reload,
+                    onOverwrite = { vm.overwrite() },
+                    onSaveAndLeave = { vm.saveAndLeave() },
+                    onDiscard = vm::discardAndLeave,
+                    onStay = vm::stay,
+                ),
+            )
+        }
+        composable(Routes.Canvas, arguments = listOf(navArgument("path") { type = NavType.StringType })) { entry ->
+            val path = entry.arguments?.getString("path").orEmpty()
+            val vm = viewModel { CanvasViewModel(repo, path) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            CanvasScreen(state, CanvasActions(onBack = { nav.popBackStack() }, onOpen = { vm.open(it, openFile) }, onRetry = vm::load))
+        }
     }
 
     LaunchedEffect(isPaired) {
@@ -154,6 +224,14 @@ fun AetherApp(
             nav.navigate(Routes.chat(openChat)) { launchSingleTop = true }
             onChatOpened()
         }
+    }
+}
+
+@Composable
+private fun appVersion(): String {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.1.0"
     }
 }
 

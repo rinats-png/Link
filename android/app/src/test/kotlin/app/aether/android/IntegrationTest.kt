@@ -4,6 +4,7 @@ import app.aether.android.data.AgentAnswer
 import app.aether.android.data.AgentRequest
 import app.aether.android.data.RemoteRepository
 import app.aether.android.data.ServerEvent
+import app.aether.android.net.ApiException
 import app.aether.android.net.Connection
 import app.aether.android.net.ConnectionState
 import app.aether.android.net.EventSocket
@@ -103,12 +104,59 @@ class IntegrationTest {
                 assertTrue(final.text, final.text.contains("Schlicht"))
                 assertEquals(final.text, streamed)
 
-                // What the vault and note screens will use: tree, read, write with the (fractional) mtime.
+                // The vault and note screens: tree, folders, notes with the (fractional) mtime, the conflict, rename, delete, search.
                 val note = repo.create("", "note", "Vom Handy")
                 val before = repo.readFile(note.path)
-                repo.writeFile(note.path, "# Vom Handy\n", before.mtime)
-                assertEquals("# Vom Handy\n", repo.readFile(note.path).content)
+                delay(30) // the file system's clock must tick between the writes
+                val saved = repo.writeFile(note.path, "# Vom Handy\nErste Fassung\n", before.mtime)
+                assertEquals("# Vom Handy\nErste Fassung\n", repo.readFile(note.path).content)
                 assertTrue(repo.tree().children!!.any { it.path == note.path })
+
+                // Somebody else saved first: the save with the mtime the phone knew is refused with the file's own mtime.
+                delay(30)
+                val stale = try {
+                    repo.writeFile(note.path, "# Vom Handy\nZweite Fassung\n", before.mtime)
+                    null
+                } catch (e: ApiException) {
+                    e
+                }
+                assertEquals(409, stale?.status)
+                assertEquals(saved, stale!!.mtime!!, 0.0)
+                assertEquals("Erste Fassung", repo.readFile(note.path).content.lines()[1])
+                // "Trotzdem speichern": against the mtime from the 409.
+                repo.writeFile(note.path, "# Vom Handy\nZweite Fassung\n", stale.mtime)
+                assertEquals("Zweite Fassung", repo.readFile(note.path).content.lines()[1])
+
+                val folder = repo.create("", "folder", "Unterwegs")
+                val inFolder = repo.create(folder.path, "note", "Reisenotiz")
+                assertEquals("Unterwegs/Reisenotiz.md", inFolder.path)
+                val nested = repo.tree().children!!.first { it.path == folder.path }
+                assertEquals(listOf(inFolder.path), nested.children!!.map { it.path })
+
+                val renamed = repo.move(inFolder.path, "Unterwegs/Bahnfahrt.md")
+                assertEquals("Unterwegs/Bahnfahrt.md", renamed)
+                assertEquals(listOf(renamed), repo.tree().children!!.first { it.path == folder.path }.children!!.map { it.path })
+                // A chat may not become a plain file (device lock); the server's German text reaches the screen as it is.
+                val refused = try {
+                    repo.move(chat.path, "Chat-ohne-Endung")
+                    null
+                } catch (e: ApiException) {
+                    e
+                }
+                assertEquals(403, refused?.status)
+                assertTrue(refused!!.message, refused.message!!.isNotBlank())
+
+                withTimeout(15_000) { while (repo.search("Zweite Fassung").none { it.path == note.path }) delay(100) }
+
+                repo.delete(renamed)
+                assertTrue(repo.tree().children!!.first { it.path == folder.path }.children.isNullOrEmpty())
+                val gone = try {
+                    repo.readFile(renamed)
+                    null
+                } catch (e: ApiException) {
+                    e
+                }
+                assertEquals(404, gone?.status)
                 socket.release()
             }
         } finally {

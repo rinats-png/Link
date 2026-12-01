@@ -80,6 +80,12 @@ describe.skipIf(!lan)('Android contract examples', () => {
     written.push(name);
   }
 
+  /** For values the test fixes itself (a set mtime with a fraction): written as they are, not normalized. */
+  async function saveExact(name: string, data: unknown): Promise<void> {
+    await fs.writeFile(path.join(OUT, `${name}.json`), JSON.stringify(data, null, 2) + '\n');
+    written.push(name);
+  }
+
   const call = async (base: string, method: string, url: string, body?: unknown, opts: { bearer?: boolean } = { bearer: true }) => {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
@@ -179,6 +185,26 @@ describe.skipIf(!lan)('Android contract examples', () => {
     await save('chats-stop', await ok('POST', '/api/chats/stop', { path: chat.path }));
     await save('flows-waiting-all', await ok('GET', '/api/flows/waiting/all'));
     await save('search', await ok('GET', '/api/search?q=Willkommen&limit=3'));
+
+    // A real mtime has a fraction of a millisecond (the file system's mtimeMs); the app sends it back unchanged as
+    // `ifMtime`. The times are set here so the examples do not change from run to run.
+    const fracFile = path.join(root, 'Bruch.md');
+    const setTime = (seconds: number) => fs.utimes(fracFile, seconds, seconds);
+    await fs.writeFile(fracFile, 'Fassung 1\n');
+    await setTime(1764547200.123456);
+    const frac = await ok('GET', '/api/vault/file?path=Bruch.md');
+    expect(Number.isInteger(frac.mtime), `mtime ${frac.mtime} has no fraction`).toBe(false);
+    expect(Math.abs(frac.mtime - 1764547200123.456)).toBeLessThan(0.01);
+    await saveExact('vault-file-fraction', frac);
+    const put = await ok('PUT', '/api/vault/file', { path: 'Bruch.md', content: 'Fassung 2\n', ifMtime: frac.mtime });
+    expect(put.mtime).toBeGreaterThan(frac.mtime);
+    // Somebody else writes on the laptop meanwhile; the app's save with the mtime it knew is refused with the file's.
+    await setTime(1764547260.654321);
+    const stale = await call(secure, 'PUT', '/api/vault/file', { path: 'Bruch.md', content: 'Fassung 3\n', ifMtime: put.mtime });
+    expect(stale.status).toBe(409);
+    expect(Number.isInteger(stale.body.mtime)).toBe(false);
+    expect((await ok('GET', '/api/vault/file?path=Bruch.md')).content).toBe('Fassung 2\n'); // nothing was overwritten
+    await saveExact('error-conflict', stale.body);
 
     // What the app is refused, and how.
     const raise = await call(secure, 'PATCH', '/api/chats/meta', { path: chat.path, permission: 'full' });

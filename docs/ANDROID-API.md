@@ -4,7 +4,7 @@ Was die Android-App vom Aether-Server braucht, so wie der Code es liefert (Stand
 `docs/ANDROID.md`; Regeln für gekoppelte Geräte: `docs/REMOTE.md`; Typen: `shared/types.ts` (einzige Quelle der Wahrheit).
 Beispiel-JSON jeder hier genannten Antwort und jedes Ereignisses erzeugt `tests/android-contract.test.ts` gegen einen echten
 Server (HTTPS, Bearer) nach `android/app/src/test/resources/contract/<name>.json`. Zufällige Werte sind dort ersetzt:
-Kennungen durch `id-1`, `messageId-1` …, Zeitpunkte durch `1764547200000`, der Schlüssel durch `0123…`, Adresse
+Kennungen durch `id-1`, `messageId-1` …, Zeitpunkte durch `1764547200000` (außer `vault-file-fraction.json` und `error-conflict.json`: dort setzt der Test die Zeit selbst, mit Bruchteil), der Schlüssel durch `0123…`, Adresse
 `192.168.1.20`, Ports 4517/4518, Fingerabdruck `5f5f…`.
 
 ## Verbindung
@@ -71,8 +71,8 @@ Alle mit `Authorization: Bearer`. Beispiel-Dateien in Klammern.
 |---|---|---|
 | `GET /api/remote` | `RemoteInfo` (`remote-info.json`): `enabled`, `urls` (http), `addresses` (`{ ip, tailscale }`), `https` (`{ port, urls, fingerprint }`). Kein `code`, keine `devices`, kein `appPairUrl` (nur am Rechner). | – |
 | `GET /api/vault/tree` | `VaultEntry` der Wurzel mit `children` (`vault-tree.json`) | – |
-| `GET /api/vault/file?path=` | `{ path, content, mtime }` (`vault-file.json`, Canvas: `vault-file-canvas.json`, `content` ist dann JSON Canvas als Text) | 400 Pfad fehlt/ungültig oder Ordner · 404 · 413 zu groß |
-| `PUT /api/vault/file` | `{ path, content, ifMtime? }` → `{ mtime }` (`vault-file-put.json`) | 400 · 403 `.chat` · 409 `{ error, mtime }`, wenn `ifMtime` nicht mehr stimmt |
+| `GET /api/vault/file?path=` | `{ path, content, mtime }` (`vault-file.json`, Canvas: `vault-file-canvas.json`, `content` ist dann JSON Canvas als Text). `mtime` ist die `mtimeMs` der Datei **mit Bruchteil einer Millisekunde** (`vault-file-fraction.json`); die App schickt sie unverändert als `ifMtime` zurück (der Server vergleicht mit 1 ms Toleranz) | 400 Pfad fehlt/ungültig oder Ordner · 404 · 413 zu groß |
+| `PUT /api/vault/file` | `{ path, content, ifMtime? }` → `{ mtime }` (`vault-file-put.json`) | 400 · 403 `.chat` · 409 `{ error, mtime }`, wenn `ifMtime` nicht mehr stimmt (`error-conflict.json`; `mtime` ist der aktuelle der Datei) |
 | `POST /api/vault/create` | `{ folder, kind, name? }` → `VaultEntry` (`vault-create.json`); `kind: "chat"` legt einen Chat mit den Vorgaben des Rechners an | 400 unbekannte Art / Zielordner fehlt |
 | `POST /api/vault/move` | `{ from, to }` → `{ path }` (`vault-move.json`) | 400 · 403 (Datei → `.chat`, Chat → kein `.chat`) · 409 Ziel existiert |
 | `DELETE /api/vault/file?path=` | `{ trashId }` (in den Papierkorb) | 400 Wurzel · 404 |

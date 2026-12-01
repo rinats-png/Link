@@ -194,7 +194,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         options.forEachIndexed { i, label ->
             val on = i == selected
             Box(
-                Modifier.weight(1f).defaultMinSize(minHeight = 40.dp).clip(RoundedCornerShapeInner)
+                Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShapeInner)
                     .background(if (on) p.accent.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(i) },
                 contentAlignment = Alignment.Center,

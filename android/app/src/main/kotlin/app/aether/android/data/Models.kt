@@ -377,3 +377,37 @@ fun parseEvent(text: String, json: Json = AetherJson): ServerEvent? = runCatchin
 
 /** Display name of a vault path: last segment without extension. */
 fun displayName(path: String): String = path.substringAfterLast('/').substringBeforeLast('.')
+
+// ───────────── Kinds on the phone ─────────────
+
+private val kindByExt = mapOf(
+    "chat" to "chat", "md" to "note", "canvas" to "canvas", "html" to "card", "focus" to "focus", "url" to "web",
+    "png" to "image", "jpg" to "image", "jpeg" to "image", "gif" to "image", "webp" to "image", "svg" to "image",
+)
+
+/** `EntryKind` of a vault path by its extension (mirror of KIND_BY_EXT in shared/types.ts). */
+fun kindOfPath(path: String): String {
+    val name = path.substringAfterLast('/')
+    val dot = name.lastIndexOf('.')
+    if (dot <= 0) return "other"
+    return kindByExt[name.substring(dot + 1).lowercase()] ?: "other"
+}
+
+/** What the phone opens itself; everything else is for the laptop. */
+val KindsOnPhone = setOf("chat", "note", "canvas")
+
+fun kindLabel(kind: String): String = when (kind) {
+    "folder" -> "Ordner"
+    "chat" -> "Chat"
+    "note" -> "Notiz"
+    "canvas" -> "Canvas"
+    "card" -> "Karte"
+    "focus" -> "Fokus"
+    "web" -> "Web-Seite"
+    "image" -> "Bild"
+    "text" -> "Text"
+    "link" -> "Link"
+    else -> "Datei"
+}
+
+fun desktopOnlyNotice(name: String, kind: String) = "„$name“ (${kindLabel(kind)}) lässt sich nur am Rechner öffnen."

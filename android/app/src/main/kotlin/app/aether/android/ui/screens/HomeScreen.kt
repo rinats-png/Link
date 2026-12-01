@@ -51,6 +51,7 @@ fun HomeScreen(
     onOpenChat: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCanvas: (String) -> Unit = {},
 ) {
     ScreenFrame(
         header = { ScreenHeader("Start", subtitle = { ConnectionStatus(state.connection) }) },
@@ -59,13 +60,13 @@ fun HomeScreen(
         ConnectionCard(state.connection, state.laptopName, onRetry)
         Row(horizontalArrangement = Arrangement.spacedBy(AetherSpace.gap)) {
             StartTile(if (state.creating) "Lege an …" else "Neuer Chat", AetherIcons.Chat, onNewChat, Modifier.weight(1f))
-            StartTile("Neue Notiz", AetherIcons.Note, onNewNote, Modifier.weight(1f))
+            StartTile(if (state.creating) "Lege an …" else "Neue Notiz", AetherIcons.Note, onNewNote, Modifier.weight(1f))
         }
         if (state.error != null) Message(state.error)
         SectionTitle("Braucht dich", count = state.needs.size)
         GlassCard(Modifier.fillMaxWidth(), GlassLevel.Content, AetherShapes.md) {
             if (state.needs.isEmpty()) EmptyState(AetherIcons.Check, "Nichts offen", "Rückfragen und wartende Flows erscheinen hier.")
-            else Column(Modifier.padding(AetherSpace.s2)) { for (n in state.needs) NeedRow(n, onOpenChat) }
+            else Column(Modifier.padding(AetherSpace.s2)) { for (n in state.needs) NeedRow(n, onOpenChat, onOpenCanvas) }
         }
         SectionTitle("Zuletzt aktiv")
         GlassCard(Modifier.fillMaxWidth(), GlassLevel.Content, AetherShapes.md) {
@@ -130,12 +131,12 @@ private fun ListRow(icon: ImageVector, iconTint: Color, title: String, detail: S
 }
 
 @Composable
-private fun NeedRow(n: NeedItem, onOpenChat: (String) -> Unit) {
+private fun NeedRow(n: NeedItem, onOpenChat: (String) -> Unit, onOpenCanvas: (String) -> Unit) {
     val p = Aether.palette
     ListRow(
         if (n.flow) AetherIcons.Flow else AetherIcons.Question, p.accent, n.title,
         if (n.flow) "Flow: ${n.detail}" else n.detail,
-        n.chatPath?.let { path -> { onOpenChat(path) } },
+        n.chatPath?.let { path -> { onOpenChat(path) } } ?: n.canvasPath?.let { path -> { onOpenCanvas(path) } },
     )
 }
 

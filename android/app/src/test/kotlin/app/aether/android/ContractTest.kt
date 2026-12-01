@@ -16,11 +16,18 @@ import app.aether.android.data.SendResult
 import app.aether.android.data.ServerEvent
 import app.aether.android.data.Settings
 import app.aether.android.data.VaultEntry
+import app.aether.android.data.AetherJson
 import app.aether.android.data.WaitingFlow
+import app.aether.android.data.WriteRequest
 import app.aether.android.data.parseEvent
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +47,7 @@ class ContractTest {
         "chats-send" to SendResult.serializer(),
         "chats-stop" to EmptyResult.serializer(),
         "error-bearer-over-http" to ApiError.serializer(),
+        "error-conflict" to ApiError.serializer(),
         "error-forbidden" to ApiError.serializer(),
         "error-unpaired" to ApiError.serializer(),
         "flows-waiting-all" to ListSerializer(WaitingFlow.serializer()),
@@ -52,6 +60,7 @@ class ContractTest {
         "vault-create" to VaultEntry.serializer(),
         "vault-file" to FileContent.serializer(),
         "vault-file-canvas" to FileContent.serializer(),
+        "vault-file-fraction" to FileContent.serializer(),
         "vault-file-put" to MtimeResult.serializer(),
         "vault-move" to PathResult.serializer(),
         "vault-tree" to VaultEntry.serializer(),
@@ -89,6 +98,23 @@ class ContractTest {
         assertEquals(true, unpaired.pair)
         val pair = StrictJson.decodeFromString(RemotePairResult.serializer(), contractText("remote-pair"))
         assertEquals(64, pair.key!!.length)
+    }
+
+    /** The server's mtimeMs has a fraction of a millisecond; the app must send it back unchanged and read the 409's mtime. */
+    @Test
+    fun aFractionalMtimeSurvivesTheRoundTrip() {
+        val file = StrictJson.decodeFromString(FileContent.serializer(), contractText("vault-file-fraction"))
+        assertNotEquals("the example needs a real fraction", Math.floor(file.mtime), file.mtime, 0.0)
+        val sent = AetherJson.encodeToString(WriteRequest.serializer(), WriteRequest(file.path, "neu", file.mtime))
+        val back = Json.parseToJsonElement(sent).jsonObject["ifMtime"]!!.jsonPrimitive
+        assertEquals(file.mtime, back.double, 0.0)
+        // What the server would parse (JSON.parse of a Kotlin Double): the same digits, in exponent form or not.
+        assertEquals(file.mtime, java.math.BigDecimal(back.content).toDouble(), 0.0)
+
+        val conflict = StrictJson.decodeFromString(ApiError.serializer(), contractText("error-conflict"))
+        assertEquals("Datei wurde inzwischen geändert", conflict.error)
+        assertTrue(conflict.mtime!! > file.mtime)
+        assertNotEquals(Math.floor(conflict.mtime!!), conflict.mtime!!, 0.0)
     }
 
     @Test

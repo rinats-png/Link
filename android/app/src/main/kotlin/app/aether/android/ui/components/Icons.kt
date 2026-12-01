@@ -45,4 +45,33 @@ object AetherIcons {
     val Globe = icon("globe", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M3 12h18", "M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18")
     val Flow = icon("flow", "M3 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M17 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M7 5h6a4 4 0 0 1 4 4v8")
     val Camera = icon("camera", "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z", "M9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0")
+    val ChevronRight = icon("chevron-right", "M9 18l6-6-6-6")
+    val ChevronDown = icon("chevron-down", "M6 9l6 6 6-6")
+    val More = icon("more", "M12 12h.01", "M19 12h.01", "M5 12h.01")
+    val Edit = icon("edit", "M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z", "M15 5l4 4")
+    val Trash = icon("trash", "M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", "M10 11v6", "M14 11v6")
+    val Canvas = icon("canvas", "M3 3h7v9H3z", "M14 3h7v5h-7z", "M14 12h7v9h-7z", "M3 16h7v5H3z")
+    val Image = icon("image", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 8.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0", "M21 15l-5-5L5 21")
+    val Card = icon("card", "M16 18l6-6-6-6", "M8 6l-6 6 6 6")
+    val Focus = icon("focus", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M12 3v18")
+    val File = icon("file", "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6")
+    val Save = icon("save", "M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8")
+    val Alert = icon("alert", "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z", "M12 9v4", "M12 17h.01")
+    val Text = icon("text", "M4 7V4h16v3", "M9 20h6", "M12 4v16")
+    val Arrow = icon("arrow", "M5 12h14", "M12 5l7 7-7 7")
+    val Battery = icon("battery", "M3 7h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", "M22 11v2")
+}
+
+/** Icon and spoken name of an entry kind (`EntryKind` or `text` / `link` on a canvas). */
+fun kindIcon(kind: String): ImageVector = when (kind) {
+    "folder" -> AetherIcons.Folder
+    "chat" -> AetherIcons.Chat
+    "note" -> AetherIcons.Note
+    "canvas" -> AetherIcons.Canvas
+    "card" -> AetherIcons.Card
+    "focus" -> AetherIcons.Focus
+    "web", "link" -> AetherIcons.Globe
+    "image" -> AetherIcons.Image
+    "text" -> AetherIcons.Text
+    else -> AetherIcons.File
 }

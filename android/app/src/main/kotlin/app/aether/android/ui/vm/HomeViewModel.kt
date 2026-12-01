@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** One entry of "Braucht dich": a chat that asks, or a flow that waits. [chatPath] is set when it can be opened here. */
-data class NeedItem(val key: String, val title: String, val detail: String, val flow: Boolean, val chatPath: String?)
+/** One entry of "Braucht dich": a chat that asks, or a flow that waits. [chatPath] / [canvasPath] is what a tap opens. */
+data class NeedItem(val key: String, val title: String, val detail: String, val flow: Boolean, val chatPath: String?, val canvasPath: String? = null)
 
 data class HomeState(
     val connection: ConnectionState = ConnectionState.Connecting,
@@ -38,7 +38,7 @@ fun needsOf(activity: List<ActivityItem>, flows: List<WaitingFlow>): List<NeedIt
     activity.filter { it.status == "waiting" }.map {
         NeedItem("chat:${it.path}", it.name, it.request?.summaryLine() ?: "Wartet auf dich", flow = false, chatPath = it.path)
     } + flows.flatMap { f ->
-        f.items.map { NeedItem("flow:${f.canvas}#${f.groupId}#${it.id}", f.name, it.text, flow = true, chatPath = null) }
+        f.items.map { NeedItem("flow:${f.canvas}#${f.groupId}#${it.id}", f.name, it.text, flow = true, chatPath = null, canvasPath = f.canvas) }
     }
 
 class HomeViewModel(private val repo: AetherRepository) : ViewModel() {
@@ -95,12 +95,16 @@ class HomeViewModel(private val repo: AetherRepository) : ViewModel() {
     }
 
     /** Creates a chat at the vault root with the laptop's defaults and hands its path on. */
-    fun newChat(open: (String) -> Unit) {
+    fun newChat(open: (String) -> Unit) = createAtRoot("chat", open)
+
+    fun newNote(open: (String) -> Unit) = createAtRoot("note", open)
+
+    private fun createAtRoot(kind: String, open: (String) -> Unit) {
         if (_state.value.creating) return
         _state.update { it.copy(creating = true, error = null) }
         viewModelScope.launch {
             try {
-                open(repo.create("", "chat").path)
+                open(repo.create("", kind).path)
             } catch (e: ApiException) {
                 _state.update { it.copy(error = e.message) }
             } finally {

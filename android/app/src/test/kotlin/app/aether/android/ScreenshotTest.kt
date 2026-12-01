@@ -18,13 +18,25 @@ import app.aether.android.net.ConnectionState
 import app.aether.android.net.Route
 import app.aether.android.pair.MsgFingerprint
 import app.aether.android.pair.PairingService
+import app.aether.android.data.VaultEntry
+import app.aether.android.data.canvasOverview
+import app.aether.android.data.parseCanvas
+import app.aether.android.ui.screens.CanvasActions
+import app.aether.android.ui.screens.CanvasScreen
 import app.aether.android.ui.screens.ChatActions
 import app.aether.android.ui.screens.ChatScreen
 import app.aether.android.ui.screens.HomeScreen
+import app.aether.android.ui.screens.NoteActions
 import app.aether.android.ui.screens.NoteScreen
 import app.aether.android.ui.screens.PairScreen
+import app.aether.android.ui.screens.SettingsActions
 import app.aether.android.ui.screens.SettingsScreen
+import app.aether.android.ui.screens.VaultActions
 import app.aether.android.ui.screens.VaultScreen
+import app.aether.android.ui.vm.CanvasState
+import app.aether.android.ui.vm.NoteState
+import app.aether.android.ui.vm.SettingsState
+import app.aether.android.ui.vm.VaultState
 import app.aether.android.ui.theme.AetherPalette
 import app.aether.android.ui.theme.AetherTheme
 import app.aether.android.ui.theme.Morgen
@@ -94,14 +106,67 @@ class ScreenshotTest {
     @Test fun chat_question_nordlicht() = shot("chat_question", Nordlicht) { ChatScreen(ChatState("Vom Handy.chat", questionChat, home.connection, loading = false), ChatActions()) }
     @Test fun chat_question_morgen() = shot("chat_question", Morgen) { ChatScreen(ChatState("Vom Handy.chat", questionChat, home.connection, loading = false), ChatActions()) }
 
-    @Test fun vault_nordlicht() = shot("vault", Nordlicht) { VaultScreen({}) }
-    @Test fun vault_morgen() = shot("vault", Morgen) { VaultScreen({}) }
+    private val tree = StrictJson.decodeFromString(VaultEntry.serializer(), contractText("vault-tree"))
+    private val vault = VaultState(tree = tree, expanded = setOf("Beispiel"), current = "Beispiel", loading = false)
 
-    @Test fun note_nordlicht() = shot("note", Nordlicht) { NoteScreen({}) }
-    @Test fun note_morgen() = shot("note", Morgen) { NoteScreen({}) }
+    @Test fun vault_nordlicht() = shot("vault", Nordlicht) { VaultScreen(vault, VaultActions()) }
+    @Test fun vault_morgen() = shot("vault", Morgen) { VaultScreen(vault, VaultActions()) }
 
-    @Test fun settings_nordlicht() = shot("settings", Nordlicht) { SettingsScreen("nordlicht", {}, {}) }
-    @Test fun settings_morgen() = shot("settings", Morgen) { SettingsScreen("morgen", {}, {}) }
+    private val markdown = """
+        # Wochenplan
+
+        Das Wichtigste zuerst: **Review am Donnerstag**, danach der Release.
+
+        ## Aufgaben
+        - [x] Entwurf schreiben
+        - [ ] Rückmeldungen einarbeiten
+        - Tests mit `npm test` laufen lassen
+
+        > Nicht vergessen: Backup vor dem Release.
+
+        1. Vorbereiten
+        2. Prüfen
+    """.trimIndent()
+    private val note = NoteState("Beispiel/Wochenplan.md", saved = markdown, draft = markdown, loading = false)
+    private val conflict = note.copy(draft = markdown + "\n- Neuer Punkt vom Handy", editing = true, conflict = true)
+
+    @Test fun note_nordlicht() = shot("note", Nordlicht) { NoteScreen(note, NoteActions()) }
+    @Test fun note_morgen() = shot("note", Morgen) { NoteScreen(note, NoteActions()) }
+    @Test fun note_conflict_nordlicht() = shot("note_conflict", Nordlicht) { NoteScreen(conflict, NoteActions()) }
+    @Test fun note_conflict_morgen() = shot("note_conflict", Morgen) { NoteScreen(conflict, NoteActions()) }
+
+    private val canvas = CanvasState(
+        "Beispiel/Review.canvas",
+        canvasOverview(
+            parseCanvas(
+                """{"nodes":[
+                  {"id":"g","type":"group","label":"Review-Runde","x":0,"y":0,"width":900,"height":500,"flow":{}},
+                  {"id":"a","type":"file","file":"Beispiel/Autor.chat","x":40,"y":60,"width":380,"height":400},
+                  {"id":"b","type":"file","file":"Beispiel/Prüfer.chat","x":460,"y":60,"width":380,"height":400},
+                  {"id":"n","type":"file","file":"Beispiel/Ideen.md","x":1000,"y":0,"width":380,"height":300},
+                  {"id":"k","type":"file","file":"Beispiel/Gewohnheiten.html","x":1000,"y":400,"width":380,"height":300},
+                  {"id":"l","type":"link","url":"https://example.org/seite","x":1000,"y":800,"width":300,"height":200}
+                ],"edges":[
+                  {"id":"e1","fromNode":"a","toNode":"b","mode":"ask-first"},
+                  {"id":"e2","fromNode":"b","toNode":"a","label":"Nachbessern","when":"FAIL"}
+                ]}""",
+            ),
+        ),
+        waiting = mapOf("g" to listOf("Antwort an „Prüfer“ weitergeben?")),
+        loading = false,
+    )
+
+    @Test fun canvas_nordlicht() = shot("canvas", Nordlicht) { CanvasScreen(canvas, CanvasActions()) }
+    @Test fun canvas_morgen() = shot("canvas", Morgen) { CanvasScreen(canvas, CanvasActions()) }
+
+    private val settings = SettingsState(
+        laptop = Laptop("Studio", listOf("192.168.1.20", "100.101.102.103"), 4518, "5f".repeat(32)),
+        connection = ConnectionState.Online("192.168.1.20", Route.Wlan),
+        keepAlive = true,
+    )
+
+    @Test fun settings_nordlicht() = shot("settings", Nordlicht) { SettingsScreen(settings, "nordlicht", "0.1.0", SettingsActions()) }
+    @Test fun settings_morgen() = shot("settings", Morgen) { SettingsScreen(settings, "morgen", "0.1.0", SettingsActions()) }
 
     @Test
     fun pairingLeadsToStartAndTabsSwitch() {
@@ -117,7 +182,7 @@ class ScreenshotTest {
         rule.waitUntil(5_000) { rule.onAllNodes(androidx.compose.ui.test.hasText("Braucht dich")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Welche Variante soll ich nehmen?").assertExists()
         rule.onNodeWithText("Vault").performClick()
-        rule.onNodeWithText("Vault noch nicht geladen").assertExists()
+        rule.onNodeWithText("Der Vault ist leer").assertExists()
         rule.onNodeWithText("Einstellungen").performClick()
         rule.onNodeWithText("Farbwelt").assertExists()
     }

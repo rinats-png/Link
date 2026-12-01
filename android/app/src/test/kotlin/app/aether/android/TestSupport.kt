@@ -79,20 +79,62 @@ open class FakeRepository : AetherRepository {
     var failWith: ApiException? = null
     var created = 0
 
+    /** The vault as the laptop has it. [files] hold content and mtime; a write with a stale `ifMtime` answers 409 like the server. */
+    var root = VaultEntry("", "Vault", "folder", 0.0, 0, emptyList())
+    val files = HashMap<String, FileContent>()
+    var hits = emptyList<SearchHit>()
+    val writes = mutableListOf<Triple<String, String, Double?>>()
+    val createdEntries = mutableListOf<Triple<String, String, String?>>()
+    val moves = mutableListOf<Pair<String, String>>()
+    val deleted = mutableListOf<String>()
+    var failWrite: ApiException? = null
+
     private fun check() = failWith?.let { throw it }
 
     override suspend fun reconnect() = Unit
-    override suspend fun tree(): VaultEntry = VaultEntry("", "Vault", "folder", 0.0, 0, emptyList())
-    override suspend fun readFile(path: String) = FileContent(path, "", 0.0)
-    override suspend fun writeFile(path: String, content: String, ifMtime: Double?) = 1.0
+    override suspend fun tree(): VaultEntry { check(); return root }
+    override suspend fun readFile(path: String): FileContent { check(); return files[path] ?: throw ApiException(404, "Nicht gefunden") }
+    override suspend fun writeFile(path: String, content: String, ifMtime: Double?): Double {
+        check()
+        failWrite?.let { throw it }
+        val current = files[path]
+        if (ifMtime != null && current != null && ifMtime != current.mtime) throw ApiException(409, "Datei wurde inzwischen geändert", mtime = current.mtime)
+        writes += Triple(path, content, ifMtime)
+        val mtime = (current?.mtime ?: 0.0) + 1.5
+        files[path] = FileContent(path, content, mtime)
+        return mtime
+    }
     override suspend fun create(folder: String, kind: String, name: String?): VaultEntry {
         check()
         created++
-        return VaultEntry("Neuer Chat.chat", "Neuer Chat", kind, 0.0, 0)
+        createdEntries += Triple(folder, kind, name)
+        val ext = mapOf("chat" to ".chat", "note" to ".md", "folder" to "")[kind] ?: ""
+        val base = name ?: when (kind) { "chat" -> "Neuer Chat"; "note" -> "Neue Notiz"; else -> "Neuer Ordner" }
+        val entry = VaultEntry((if (folder.isEmpty()) "" else "$folder/") + base + ext, base, kind, 0.0, 0, if (kind == "folder") emptyList() else null)
+        fun walk(e: VaultEntry): VaultEntry = if (e.path == folder) e.copy(children = e.children.orEmpty() + entry) else e.copy(children = e.children?.map(::walk))
+        root = walk(root)
+        return entry
     }
-    override suspend fun move(from: String, to: String) = to
-    override suspend fun delete(path: String) = "t"
-    override suspend fun search(query: String, limit: Int) = emptyList<SearchHit>()
+    override suspend fun move(from: String, to: String): String {
+        check()
+        moves += from to to
+        fun remap(p: String) = if (p == from || p.startsWith("$from/")) to + p.removePrefix(from) else p
+        fun walk(e: VaultEntry): VaultEntry {
+            val path = remap(e.path)
+            val name = if (path == e.path) e.name else if (e.kind == "folder") path.substringAfterLast('/') else path.substringAfterLast('/').substringBeforeLast('.')
+            return e.copy(path = path, name = name, children = e.children?.map(::walk))
+        }
+        root = walk(root)
+        return to
+    }
+    override suspend fun delete(path: String): String {
+        check()
+        deleted += path
+        fun walk(e: VaultEntry): VaultEntry = e.copy(children = e.children?.filter { it.path != path }?.map(::walk))
+        root = walk(root)
+        return "t"
+    }
+    override suspend fun search(query: String, limit: Int): List<SearchHit> { check(); return hits }
     override suspend fun chat(path: String): ChatFile { check(); return chats[path] ?: throw ApiException(404, "Nicht gefunden") }
     override suspend fun send(path: String, text: String, model: String?): SendResult { check(); sent += path to text; return sendResult }
     override suspend fun stop(path: String) { stopped += path }
