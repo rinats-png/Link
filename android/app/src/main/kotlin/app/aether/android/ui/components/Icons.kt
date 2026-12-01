@@ -39,4 +39,10 @@ object AetherIcons {
     val Shield = icon("shield", "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z")
     val Check = icon("check", "M20 6L9 17l-5-5")
     val Stop = icon("stop", "M6 6h12v12H6z")
+    val Close = icon("close", "M18 6L6 18", "M6 6l12 12")
+    val Question = icon("question", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3", "M12 17h.01")
+    val Wifi = icon("wifi", "M5 13a10 10 0 0 1 14 0", "M8.5 16.5a5 5 0 0 1 7 0", "M2 8.8a15 15 0 0 1 20 0", "M12 20h.01")
+    val Globe = icon("globe", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M3 12h18", "M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18")
+    val Flow = icon("flow", "M3 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M17 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M7 5h6a4 4 0 0 1 4 4v8")
+    val Camera = icon("camera", "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z", "M9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0")
 }

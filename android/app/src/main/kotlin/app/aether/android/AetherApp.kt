@@ -1,23 +1,57 @@
 package app.aether.android
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.aether.android.data.AetherRepository
+import app.aether.android.pair.PairingService
+import app.aether.android.service.Notifier
+import app.aether.android.ui.components.AetherBackground
 import app.aether.android.ui.components.Tab
+import app.aether.android.ui.screens.ChatActions
 import app.aether.android.ui.screens.ChatScreen
 import app.aether.android.ui.screens.HomeScreen
 import app.aether.android.ui.screens.NoteScreen
 import app.aether.android.ui.screens.PairScreen
+import app.aether.android.ui.screens.ScanScreen
 import app.aether.android.ui.screens.SettingsScreen
 import app.aether.android.ui.screens.VaultScreen
+import app.aether.android.ui.vm.ChatViewModel
+import app.aether.android.ui.vm.HomeViewModel
+import app.aether.android.ui.vm.PairViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 object Routes {
     const val Pair = "pair"
-    const val Chat = "chat"
+    const val Scan = "scan"
+    const val Chat = "chat/{path}"
     const val Note = "note"
+    fun chat(path: String) = "chat/" + Uri.encode(path)
 }
+
+private const val Scanned = "scanned"
 
 private fun NavHostController.goTab(tab: Tab) {
     navigate(tab.route) {
@@ -27,19 +61,114 @@ private fun NavHostController.goTab(tab: Tab) {
     }
 }
 
-/** Navigation graph. Placeholder: no network logic yet, pairing simply continues to the start screen. */
+private fun NavHostController.restartAt(route: String) {
+    navigate(route) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+/**
+ * Navigation graph. Without a paired laptop everything leads to pairing; the vault, note and settings screens are
+ * still placeholders (a later step), their repository calls are ready in [AetherRepository].
+ */
 @Composable
-fun AetherApp(paletteId: String, onPalette: (String) -> Unit, nav: NavHostController = rememberNavController()) {
-    NavHost(nav, startDestination = Routes.Pair) {
-        composable(Routes.Pair) {
-            PairScreen(onContinue = { nav.navigate(Tab.Home.route) { popUpTo(Routes.Pair) { inclusive = true } } })
+fun AetherApp(
+    paletteId: String,
+    onPalette: (String) -> Unit,
+    repo: AetherRepository,
+    pairer: PairingService,
+    notifier: Notifier? = null,
+    takeNotice: () -> String? = { null },
+    openChat: String? = null,
+    onChatOpened: () -> Unit = {},
+    nav: NavHostController = rememberNavController(),
+) {
+    val paired by produceState<Boolean?>(null) { repo.laptop.map { it != null }.distinctUntilChanged().collect { value = it } }
+    val isPaired = paired ?: return AetherBackground {}
+
+    NavHost(nav, startDestination = if (isPaired) Tab.Home.route else Routes.Pair) {
+        composable(Routes.Pair) { entry ->
+            val vm = viewModel { PairViewModel(pairer, takeNotice()) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            val scanned by entry.savedStateHandle.getStateFlow<String?>(Scanned, null).collectAsStateWithLifecycle()
+            LaunchedEffect(scanned) {
+                scanned?.let {
+                    entry.savedStateHandle[Scanned] = null
+                    vm.pair(it)
+                }
+            }
+            LaunchedEffect(state.done) { if (state.done) nav.restartAt(Tab.Home.route) }
+            PairScreen(state, vm::onAddress, vm::submit, onScan = { nav.navigate(Routes.Scan) })
+        }
+        composable(Routes.Scan) {
+            ScanScreen(
+                onResult = { text ->
+                    nav.previousBackStackEntry?.savedStateHandle?.set(Scanned, text)
+                    nav.popBackStack()
+                },
+                onBack = { nav.popBackStack() },
+            )
         }
         composable(Tab.Home.route) {
-            HomeScreen(nav::goTab, onNewChat = { nav.navigate(Routes.Chat) }, onNewNote = { nav.navigate(Routes.Note) })
+            AskForNotifications()
+            val vm = viewModel { HomeViewModel(repo) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            HomeScreen(
+                state, nav::goTab,
+                onNewChat = { vm.newChat { path -> nav.navigate(Routes.chat(path)) } },
+                onNewNote = { nav.navigate(Routes.Note) },
+                onOpenChat = { nav.navigate(Routes.chat(it)) },
+                onRetry = vm::retry,
+            )
         }
         composable(Tab.Vault.route) { VaultScreen(nav::goTab) }
         composable(Tab.Settings.route) { SettingsScreen(paletteId, onPalette, nav::goTab) }
-        composable(Routes.Chat) { ChatScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.Chat, arguments = listOf(navArgument("path") { type = NavType.StringType })) { entry ->
+            val path = entry.arguments?.getString("path").orEmpty()
+            val vm = viewModel { ChatViewModel(repo, path) }
+            val state by vm.state.collectAsStateWithLifecycle()
+            DisposableEffect(path) {
+                notifier?.visibleChat = path
+                onDispose { if (notifier?.visibleChat == path) notifier.visibleChat = null }
+            }
+            ChatScreen(
+                state,
+                ChatActions(
+                    onBack = { nav.popBackStack() },
+                    onSend = { text, sent -> vm.send(text, sent) },
+                    onStop = vm::stop,
+                    onPermission = vm::answerPermission,
+                    onQuestion = vm::answerQuestion,
+                ),
+            )
+        }
         composable(Routes.Note) { NoteScreen(onBack = { nav.popBackStack() }) }
+    }
+
+    LaunchedEffect(isPaired) {
+        if (!isPaired && nav.currentDestination?.route !in setOf(Routes.Pair, Routes.Scan)) nav.restartAt(Routes.Pair)
+    }
+    LaunchedEffect(openChat, isPaired) {
+        if (isPaired && openChat != null) {
+            nav.navigate(Routes.chat(openChat)) { launchSingleTop = true }
+            onChatOpened()
+        }
+    }
+}
+
+/** Android 13+: asks once per run for notifications (requests and finished answers). */
+@Composable
+private fun AskForNotifications() {
+    if (Build.VERSION.SDK_INT < 33) return
+    val context = LocalContext.current
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!granted && !asked) {
+            asked = true
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }

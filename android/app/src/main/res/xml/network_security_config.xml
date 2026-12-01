@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No cleartext, no user-installed CAs. The paired laptop is trusted by certificate pinning in code (phase 3). -->
+<!-- No cleartext, no user-installed CAs. The paired laptop is trusted only by its pinned fingerprint (net/Pinning.kt). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>

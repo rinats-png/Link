@@ -77,7 +77,8 @@ Alles im Verzeichnis `android/`. JDK 17 oder 21 vorausgesetzt.
 ```
 android/scripts/setup-sdk.sh              Android SDK nach /opt/android-sdk (idempotent), schreibt android/local.properties
 ./gradlew assembleDebug                   Debug-APK: app/build/outputs/apk/debug/
-./gradlew test                            Unit-Tests (Kontrast der Farbwelten, Navigation, Screenshots laufen mit)
+./gradlew test                            Unit-Tests (Vertrag, Pinning, Kopplung, ViewModels, Screenshots) und der
+                                          Integrationstest gegen einen echten Server (tests/android-server.ts, braucht node_modules)
 ./gradlew recordRoborazziDebug            Referenzbilder neu aufnehmen: app/src/test/screenshots/
 ./gradlew verifyRoborazziDebug            Bildschirme gegen die Referenzbilder prüfen
 ./gradlew assembleRelease                 signiert, wenn die vier Variablen gesetzt sind

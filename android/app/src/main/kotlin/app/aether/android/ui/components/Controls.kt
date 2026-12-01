@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -61,6 +62,7 @@ fun AetherButton(
     Row(
         modifier
             .defaultMinSize(minHeight = 48.dp)
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(AetherShapes.sm)
             .background(fill)
             .then(if (kind == ButtonKind.Primary) Modifier else Modifier.border(BorderStroke(1.dp, stroke), AetherShapes.sm))
