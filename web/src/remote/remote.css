@@ -101,3 +101,30 @@
     width: 176px;
   }
 }
+
+/* Browser / Android-App switch above the pairing box. */
+.remote-target {
+  margin-bottom: var(--s3);
+}
+.remote-url .chip {
+  margin-left: auto;
+}
+.remote-fp {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  text-align: left;
+}
+.remote-fp .mono {
+  display: grid;
+  font-size: var(--fs-sm);
+}
+@media (hover: hover) {
+  .remote-fp:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+}

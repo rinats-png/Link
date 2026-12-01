@@ -1,0 +1,13 @@
+{
+  "type": "chat.step.update",
+  "path": "Vom Handy.chat",
+  "messageId": "messageId-1",
+  "step": {
+    "id": "id-2",
+    "kind": "think",
+    "label": "denkt nach",
+    "at": 1764547200000,
+    "ok": true,
+    "endedAt": 1764547200000
+  }
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "path": "Vom Handy.chat",
+    "name": "Vom Handy",
+    "provider": "demo",
+    "status": "done",
+    "since": 1764547200000,
+    "line": "Hallo, ich bin der Demo-Agent. Du hast „Schlicht“ gewählt – so mache ich es. Alles in Ordnung."
+  },
+  {
+    "path": "Beispiel/Erster Chat.chat",
+    "name": "Erster Chat",
+    "provider": "demo",
+    "status": "done",
+    "since": 1764547200000,
+    "line": "Mit dem Gewohnheits-Tracker. Er ist klein, und die Karte liegt schon auf demselben Board, als Gewohnheiten.html."
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "urls": [
+    "http://192.168.1.20:4517"
+  ],
+  "addresses": [
+    {
+      "ip": "192.168.1.20",
+      "tailscale": false
+    }
+  ],
+  "https": {
+    "port": 4518,
+    "urls": [
+      "https://192.168.1.20:4518"
+    ],
+    "fingerprint": "5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f"
+  }
+}

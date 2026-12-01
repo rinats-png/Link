@@ -10,7 +10,7 @@ import {
   type RemoteInfoPlus,
 } from "./remoteApi";
 import "./remote.css";
-import { PRODUCT_NAME } from '../lib/product';
+import { PRODUCT_NAME } from "../lib/product";
 
 const POLL_MS = 4000;
 
@@ -19,10 +19,16 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-async function copy(text: string): Promise<void> {
+/** "ab12cd…" → lines of eight "AB:12:CD:…" pairs, easier to compare by eye. */
+const fingerprintLines = (hex: string) =>
+  (hex.toUpperCase().match(/.{1,16}/g) ?? []).map((l) =>
+    l.match(/.{2}/g)!.join(":"),
+  );
+
+async function copy(text: string, what = "Adresse"): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Adresse kopiert");
+    toast(`${what} kopiert`);
   } catch {
     toast("Kopieren hat nicht geklappt. Markiere die Adresse von Hand.");
   }
@@ -33,6 +39,7 @@ export function RemoteSettings() {
   const [info, setInfo] = useState<RemoteInfoPlus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState<"browser" | "app">("browser");
   const now = useNow(1000);
 
   const refresh = useCallback(async () => {
@@ -82,7 +89,28 @@ export function RemoteSettings() {
   const onPhone = !!info && info.devices === undefined;
   const on = info?.enabled === true;
   const first = info?.urls[0];
+  const tailscale = new Set(
+    info?.addresses?.filter((a) => a.tailscale).map((a) => a.ip),
+  );
+  const viaTailscale = (url: string) => tailscale.has(new URL(url).hostname);
   const left = info?.codeExpiresAt ? info.codeExpiresAt - now : 0;
+
+  const codeBox = info && (
+    <div className="remote-code" aria-live="polite">
+      <span className="section-title">Kopplungs-Code</span>
+      <strong
+        className="remote-code-digits"
+        aria-label={info.code ? info.code.split("").join(" ") : "wird erzeugt"}
+      >
+        {info.code ? `${info.code.slice(0, 3)} ${info.code.slice(3)}` : "… …"}
+      </strong>
+      <span className="hint">
+        {info.code
+          ? `gilt noch ${clock(left)} oder bis ein Gerät gekoppelt ist`
+          : "wird erzeugt"}
+      </span>
+    </div>
+  );
 
   return (
     <>
@@ -105,8 +133,9 @@ export function RemoteSettings() {
           <div>
             <strong id="remote-label">Fernzugriff einschalten</strong>
             <p>
-              Nur im eigenen Netz und unverschlüsselt (http). Das Terminal
-              bleibt am Rechner.
+              Nur im eigenen Netz oder über Tailscale. Der Browser verbindet
+              sich unverschlüsselt (http), die Android-App verschlüsselt. Das
+              Terminal bleibt am Rechner.
             </p>
           </div>
           <button
@@ -131,51 +160,124 @@ export function RemoteSettings() {
               Kabel; {PRODUCT_NAME} sucht von selbst weiter.
             </p>
           ) : (
-            <section className="remote-pair" aria-label="Handy koppeln">
-              <div className="remote-qr">
-                <QrCode text={first!} label={`QR-Code für ${first}`} />
+            <>
+              <div
+                className="segmented remote-target"
+                role="group"
+                aria-label="Koppeln mit"
+              >
+                <button
+                  aria-pressed={target === "browser"}
+                  onClick={() => setTarget("browser")}
+                >
+                  Browser
+                </button>
+                <button
+                  aria-pressed={target === "app"}
+                  onClick={() => setTarget("app")}
+                >
+                  Android-App
+                </button>
               </div>
-              <div className="remote-how">
-                <ol className="remote-steps">
-                  <li>Handy und Rechner im selben WLAN.</li>
-                  <li>
-                    QR-Code mit der Kamera scannen oder die Adresse eintippen.
-                  </li>
-                  <li>Den Code unten auf dem Handy eingeben.</li>
-                </ol>
-                <div className="remote-urls">
-                  {info.urls.map((u) => (
-                    <button
-                      key={u}
-                      className="remote-url"
-                      onClick={() => void copy(u)}
-                      title="Adresse kopieren"
-                    >
-                      <span className="mono">{u}</span>
-                      <Copy size={14} aria-hidden />
-                    </button>
-                  ))}
-                </div>
-                <div className="remote-code" aria-live="polite">
-                  <span className="section-title">Kopplungs-Code</span>
-                  <strong
-                    className="remote-code-digits"
-                    aria-label={
-                      info.code ? info.code.split("").join(" ") : "wird erzeugt"
-                    }
+              {target === "app" ? (
+                info.appPairUrl && info.https ? (
+                  <section
+                    className="remote-pair"
+                    aria-label="Android-App koppeln"
                   >
-                    {info.code
-                      ? `${info.code.slice(0, 3)} ${info.code.slice(3)}`
-                      : "… …"}
-                  </strong>
-                  <span className="hint">
-                    {info.code
-                      ? `gilt noch ${clock(left)} oder bis ein Gerät gekoppelt ist`
-                      : "wird erzeugt"}
-                  </span>
-                </div>
-              </div>
-            </section>
+                    <div className="remote-qr">
+                      <QrCode
+                        text={info.appPairUrl}
+                        label="QR-Code zum Koppeln der Android-App"
+                      />
+                    </div>
+                    <div className="remote-how">
+                      <ol className="remote-steps">
+                        <li>In der {PRODUCT_NAME}-App „Koppeln“ wählen.</li>
+                        <li>
+                          QR-Code scannen. Code und Adressen stecken darin.
+                        </li>
+                        <li>
+                          Die App vertraut nur diesem Rechner: Sie prüft den
+                          Fingerabdruck unten.
+                        </li>
+                      </ol>
+                      <div className="remote-urls">
+                        {info.https.urls.map((u) => (
+                          <button
+                            key={u}
+                            className="remote-url"
+                            onClick={() => void copy(u)}
+                            title="Adresse kopieren"
+                          >
+                            <span className="mono">{u}</span>
+                            {viaTailscale(u) && (
+                              <span className="chip">Tailscale</span>
+                            )}
+                            <Copy size={14} aria-hidden />
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        className="remote-fp"
+                        onClick={() =>
+                          void copy(info.appPairUrl!, "Kopplungsadresse")
+                        }
+                        title="Kopplungsadresse kopieren (zum Eintippen in der App)"
+                      >
+                        <span className="section-title">
+                          Fingerabdruck (SHA-256)
+                        </span>
+                        <span className="mono">
+                          {fingerprintLines(info.https.fingerprint).map((l) => (
+                            <span key={l}>{l}</span>
+                          ))}
+                        </span>
+                      </button>
+                      {codeBox}
+                    </div>
+                  </section>
+                ) : (
+                  <p className="hint warn">
+                    Der verschlüsselte Zugang für die App ist noch nicht bereit.
+                    Die Gründe stehen unten.
+                  </p>
+                )
+              ) : (
+                <section className="remote-pair" aria-label="Handy koppeln">
+                  <div className="remote-qr">
+                    <QrCode text={first!} label={`QR-Code für ${first}`} />
+                  </div>
+                  <div className="remote-how">
+                    <ol className="remote-steps">
+                      <li>Handy und Rechner im selben WLAN.</li>
+                      <li>
+                        QR-Code mit der Kamera scannen oder die Adresse
+                        eintippen.
+                      </li>
+                      <li>Den Code unten auf dem Handy eingeben.</li>
+                    </ol>
+                    <div className="remote-urls">
+                      {info.urls.map((u) => (
+                        <button
+                          key={u}
+                          className="remote-url"
+                          onClick={() => void copy(u)}
+                          title="Adresse kopieren"
+                        >
+                          <span className="mono">{u}</span>
+                          {viaTailscale(u) && (
+                            <span className="chip">Tailscale</span>
+                          )}
+                          <Copy size={14} aria-hidden />
+                        </button>
+                      ))}
+                    </div>
+                    {codeBox}
+                  </div>
+                </section>
+              )}
+            </>
           )}
           {info.problems?.map((p) => (
             <p key={p} className="hint warn">
@@ -221,10 +323,12 @@ export function RemoteSettings() {
       )}
 
       <p className="hint warn">
-        Die Verbindung ist nicht verschlüsselt: Wer im selben Netz mitliest,
-        sieht alles, auch das Kopplungs-Cookie. Nutze Fernzugriff nur in Netzen,
-        denen du traust. Für fremde Netze und von unterwegs brauchst du ein VPN
-        wie Tailscale und öffnest dann dessen Adresse des Rechners.
+        Im Browser ist die Verbindung nicht verschlüsselt: Wer im selben Netz
+        mitliest, sieht alles, auch das Kopplungs-Cookie. Die Android-App
+        verbindet sich verschlüsselt und nur mit diesem Rechner. Nutze
+        Fernzugriff nur in Netzen, denen du traust. Für fremde Netze und von
+        unterwegs brauchst du ein VPN wie Tailscale und öffnest dann dessen
+        Adresse des Rechners.
       </p>
       <p className="hint">
         Ein gekoppeltes Gerät kann alles auslösen, was deine Chats ohnehin

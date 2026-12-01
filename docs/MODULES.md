@@ -35,7 +35,7 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 | `project/` | Arbeitsordner lesen, einzelne Textdateien bearbeiten, Git-Stand, „Gerade in Arbeit“ | `/api/project/*` |
 | `search/` · `usage/` · `skills/` | Volltextsuche · Verbrauch · Skills | `/api/search` · `/api/usage` · `/api/skills` |
 | `term/` | Terminal über WebSocket | `/ws/term` |
-| `remote/` | Fernzugriff im lokalen Netz, Kopplung | `/api/remote*`, `/pair` |
+| `remote/` | Fernzugriff im lokalen Netz und über Tailscale, Kopplung (Browser und Android-App), HTTPS-Zugang | `/api/remote*`, `/pair` |
 | `health.ts` | Hinweise ohne eigenes Ereignis (gesicherte kaputte Dateien, ausgefallener Watcher) | `/api/health` |
 | `security.ts` · `secrets.ts` | Herkunftsprüfung für `/api` und Upgrades · gemeinsame Liste der Geheimnis-Dateien | — |
 | `hub.ts` · `bus.ts` | WebSocket `/ws` (`hello` beim Verbinden) · interner Ereignisbus (`BusEvents`) | `/ws` |
@@ -43,7 +43,7 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 
 Weitere Dateien: `vault/refs.ts` (Verweis-Nachzug in Canvases und Fokus-Dateien beim Verschieben), `vault/defaults.ts` (Endung je Art),
 `vault/chat-register.ts` (Register der Chat-Rechte, siehe unten), `project/touched.ts` (welcher Chat zuletzt welche Datei änderte, nur im Speicher),
-`skills/seed.ts` (mitgelieferte Skills), `remote/listeners.ts` (Listener je LAN-Adresse, `lanAddresses()`), `remote/pairPage.ts` (Kopplungsseite).
+`skills/seed.ts` (mitgelieferte Skills), `remote/listeners.ts` (HTTP- und HTTPS-Listener je LAN-Adresse, `lanAddresses()`, `isTailscale()`), `remote/tls.ts` (Zertifikat des HTTPS-Zugangs), `remote/pairPage.ts` (Kopplungsseite).
 
 Kaputte JSON-Dateien der App liest `readJson` (`vault/fsutil.ts`): Sicherung als `<name>.corrupt-<ts>`, Hinweis über
 `ctx.health`. Chat-Dateien mit unlesbaren Einträgen sichert die Laufzeit genauso, bevor sie wieder schreibt.
@@ -104,6 +104,7 @@ ineinander liegen (der Start bricht sonst ab); ein Arbeitsordner, der die App-Da
 | `checkpoints/`, `flows/`, `chat-queue.json`, `activity.json` | Schattenkopien (Git-Ordner, mit denen der Server Git aufruft), Flow-Läufe (`flows/<key>.json`), eingereihte Nachrichten samt Text und Optionen, „Weiter“-Liste | Laufzeit |
 | `claude-session-costs.json` | Kosten je Claude-Sitzung (für die Verbrauchsanzeige) | Claude-Adapter |
 | `window-host` | der Host-Name des Fensters (`aether-<Zufall>.localhost`) | `security.ts` |
+| `remote-key.pem`, `remote-cert.pem` | Schlüssel und selbst signiertes Zertifikat des HTTPS-Zugangs (0600) | erstes Einschalten des Fernzugriffs (`remote/tls.ts`) |
 | `migrated.json` | Marke der einmaligen Übernahme alter Daten | `vault/appdata.ts` |
 | `vault.json` | `{ root }`: zu welcher Vault dieser Ordner gehört; nur zum Nachsehen, die Zuordnung läuft über den Hash | `prepareVault` |
 
@@ -156,7 +157,9 @@ Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
 - **Karte**: ihre Sandbox sendet kein Cookie; `/vault-raw/x.html` leitet auf `/vault-raw/~<Ticket>/x.html` um, das Ticket
   gilt für die Dateien ihres Ordners (im Vault-Wurzelordner nur für die Karte selbst). `?ticket=1` gibt für jede andere
   Datei ein Ticket nur für diese Datei. Entkoppeln eines Geräts und Ausschalten des Fernzugriffs machen alle Tickets ungültig.
-- **Gekoppeltes Gerät**: eigenes Cookie, nie von Loopback (`docs/REMOTE.md`).
+- **Gekoppeltes Gerät**: eigenes Cookie, nie von Loopback (`docs/REMOTE.md`). Die Android-App zeigt denselben Geräte-Schlüssel
+  als `Authorization: Bearer`; das gilt nur auf dem HTTPS-Zugang des Fernzugriffs (TLS-Socket, selbst signiertes Zertifikat
+  aus `<appDir>/remote-cert.pem`, die App pinnt den Fingerabdruck), über http nie (`docs/ANDROID-API.md`).
 Routen fragen `callerOf(req)` (`window` | `device` | `agent` | `ticket`). Der Hauptserver bindet nur an `127.0.0.1`.
 
 Dazu wie bisher: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite an (Host, Origin,

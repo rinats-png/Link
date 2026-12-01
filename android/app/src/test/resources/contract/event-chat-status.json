@@ -1,0 +1,6 @@
+{
+  "type": "chat.status",
+  "path": "Vom Handy.chat",
+  "status": "working",
+  "messageId": "messageId-1"
+}

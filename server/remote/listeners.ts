@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import type { Socket } from 'node:net';
 import type { Express } from 'express';
@@ -16,14 +17,23 @@ export function lanAddresses(): string[] {
   return [...new Set(out)].sort((a, b) => rank(a) - rank(b));
 }
 
+/** Tailscale hands out addresses from the shared range 100.64.0.0/10. */
+export const isTailscale = (ip: string): boolean => {
+  const m = /^100\.(\d+)\./.exec(ip);
+  return !!m && Number(m[1]) >= 64 && Number(m[1]) <= 127;
+};
+
 interface Listener {
   server: http.Server;
   sockets: Set<Socket>;
 }
 
 /**
- * Extra HTTP listeners on the computer's LAN addresses, serving the same Express app as the main server. WebSocket
+ * Extra listeners on the computer's LAN addresses, serving the same Express app as the main server. WebSocket
  * handshakes go to the main server's `upgrade` listeners (so `guardUpgrades` and the device check apply).
+ *
+ * With `tls` they speak HTTPS (the Android app's access). Its port is kept (`onPort`): when `port()` is still 0, the
+ * first address takes the main port + 1, or any free one if that is taken, and the others follow.
  */
 export class LanListeners {
   private listeners = new Map<string, Listener>();
@@ -34,10 +44,17 @@ export class LanListeners {
     private main: () => http.Server,
     private port: () => number,
     private addresses: () => string[] = lanAddresses,
+    private tls?: { material: () => { key: string; cert: string }; onPort: (port: number) => void },
   ) {}
 
+  /** Addresses with an open listener, in the order of `addresses()` (home network first). */
+  ips(): string[] {
+    const open = new Set(this.listeners.keys());
+    return this.addresses().filter((ip) => open.has(ip));
+  }
+
   urls(): string[] {
-    return [...this.listeners.keys()].map((ip) => `http://${ip}:${this.port()}`);
+    return this.ips().map((ip) => `${this.tls ? 'https' : 'http'}://${ip}:${this.port()}`);
   }
 
   /** Opens listeners for new addresses and closes those whose address is gone. One failing address does not stop the others. */
@@ -45,23 +62,37 @@ export class LanListeners {
     const wanted = new Set(this.addresses());
     for (const ip of [...this.listeners.keys()]) if (!wanted.has(ip)) await this.close(ip);
     const problems: string[] = [];
-    await Promise.all(
-      [...wanted]
-        .filter((ip) => !this.listeners.has(ip))
-        .map(async (ip) => {
-          try {
-            await this.open(ip);
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException).code;
-            problems.push(code === 'EADDRINUSE' ? `Port ${this.port()} ist auf ${ip} schon belegt.` : `${ip}: ${(err as Error).message}`);
-          }
-        }),
-    );
+    const tryOpen = async (ip: string) => {
+      try {
+        await this.open(ip);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        problems.push(code === 'EADDRINUSE' ? `Port ${this.port()} ist auf ${ip} schon belegt.` : `${ip}: ${(err as Error).message}`);
+      }
+    };
+    const fresh = [...wanted].filter((ip) => !this.listeners.has(ip));
+    // An HTTPS port is chosen once, by the first address, and kept; the others then open on it.
+    if (this.port() === 0 && fresh.length) await tryOpen(fresh.shift()!);
+    await Promise.all(fresh.map(tryOpen));
     this.problems = problems;
   }
 
-  private open(ip: string): Promise<void> {
-    const server = http.createServer(this.app);
+  private async open(ip: string): Promise<void> {
+    if (this.port() !== 0 || !this.tls) return this.listen(ip, this.port());
+    const main = this.main().address();
+    const preferred = typeof main === 'object' && main ? main.port + 1 : 0;
+    try {
+      await this.listen(ip, preferred);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE' || preferred === 0) throw err;
+      await this.listen(ip, 0);
+    }
+  }
+
+  private listen(ip: string, port: number): Promise<void> {
+    const server = this.tls
+      ? https.createServer({ ...this.tls.material(), minVersion: 'TLSv1.2', handshakeTimeout: 10_000 }, this.app)
+      : http.createServer(this.app);
     // Open to the whole network: a few phones need few connections, and none may keep one half open for long.
     server.maxConnections = 64;
     server.headersTimeout = 10_000;
@@ -82,8 +113,10 @@ export class LanListeners {
     });
     return new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(this.port(), ip, () => {
+      server.listen(port, ip, () => {
         server.off('error', reject);
+        const got = (server.address() as { port: number }).port;
+        if (this.tls && got !== this.port()) this.tls.onPort(got);
         server.on('error', (err) => console.error(`[remote] listener ${ip}:`, err));
         this.listeners.set(ip, { server, sockets });
         resolve();

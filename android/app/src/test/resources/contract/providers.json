@@ -1,0 +1,125 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "available": true,
+    "models": [
+      {
+        "id": "default",
+        "label": "Standard"
+      },
+      {
+        "id": "auto",
+        "label": "Auto (je Nachricht)"
+      },
+      {
+        "id": "fable",
+        "label": "Fable"
+      },
+      {
+        "id": "opus",
+        "label": "Opus"
+      },
+      {
+        "id": "sonnet",
+        "label": "Sonnet"
+      },
+      {
+        "id": "haiku",
+        "label": "Haiku"
+      }
+    ],
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ]
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "models": [
+      {
+        "id": "default",
+        "label": "Standard"
+      },
+      {
+        "id": "gpt-5-codex",
+        "label": "GPT-5 Codex"
+      },
+      {
+        "id": "gpt-5",
+        "label": "GPT-5"
+      }
+    ],
+    "efforts": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "available": false,
+    "hint": "Codex ist nicht angemeldet: im Terminal `codex login` ausführen (ChatGPT-Konto oder API-Schlüssel)."
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini",
+    "models": [
+      {
+        "id": "default",
+        "label": "Standard"
+      }
+    ],
+    "available": false,
+    "hint": "CLI `gemini` nicht gefunden – installieren mit `npm i -g @google/gemini-cli`"
+  },
+  {
+    "id": "grok",
+    "name": "Grok",
+    "models": [
+      {
+        "id": "default",
+        "label": "Standard"
+      },
+      {
+        "id": "grok-4.6",
+        "label": "grok-4.6"
+      },
+      {
+        "id": "grok-4.5",
+        "label": "grok-4.5"
+      }
+    ],
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "available": false,
+    "hint": "Grok ist nicht angemeldet: im Terminal `grok login` ausführen, oder die Variable `XAI_API_KEY` setzen."
+  },
+  {
+    "id": "demo",
+    "name": "Demo",
+    "available": true,
+    "hint": "Simulierter Agent ohne Konto – zum Ausprobieren",
+    "models": [
+      {
+        "id": "auto",
+        "label": "Auto (je Nachricht)"
+      },
+      {
+        "id": "demo-schnell",
+        "label": "Schnell"
+      },
+      {
+        "id": "demo-gruendlich",
+        "label": "Gründlich"
+      }
+    ],
+    "defaultModel": "demo-schnell"
+  }
+]

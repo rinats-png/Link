@@ -1,0 +1,14 @@
+{
+  "theme": "dark",
+  "accent": "#e0956a",
+  "defaultProvider": "demo",
+  "defaultPermission": "ask",
+  "maxConcurrentAgents": 0,
+  "routing": {
+    "planner": "fable",
+    "heavy": "opus",
+    "medium": "sonnet",
+    "light": "haiku"
+  },
+  "notifications": false
+}

@@ -1,0 +1,6 @@
+{
+  "type": "chat.delta",
+  "path": "Vom Handy.chat",
+  "messageId": "messageId-1",
+  "text": "Hallo, "
+}

@@ -75,6 +75,17 @@ await scenario(
   await pc.getByRole('button', { name: 'Fernzugriff' }).waitFor();
   console.log('✓ settings: switch, QR, address, code');
 
+  // the Android app's tab: its own QR code (aether://pair…), the HTTPS addresses and the certificate's fingerprint
+  await pc.getByRole('button', { name: 'Android-App' }).click();
+  await pc.getByRole('img', { name: 'QR-Code zum Koppeln der Android-App' }).waitFor();
+  const info = (await api('GET', '/api/remote')).body;
+  assert.match(info.appPairUrl, /^aether:\/\/pair\?v=2&/);
+  assert.ok((await pc.locator('.remote-url').first().innerText()).trim().startsWith(`https://${lan}:${info.https.port}`));
+  assert.ok((await pc.locator('.remote-fp .mono').innerText()).replace(/[:\s]/g, '').toLowerCase() === info.https.fingerprint);
+  await pc.screenshot({ path: path.join(SHOTS, 'remote-settings-app-dark.png') });
+  await pc.getByRole('button', { name: 'Browser', exact: true }).click();
+  console.log('✓ settings: Android-App tab with QR, HTTPS address and fingerprint');
+
   step('the phone');
   // ── the phone ──
   const phone = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });

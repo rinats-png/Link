@@ -1,0 +1,28 @@
+{
+  "type": "chat.updated",
+  "path": "Vom Handy.chat",
+  "chat": {
+    "version": 1,
+    "id": "id-1",
+    "provider": "demo",
+    "permission": "ask",
+    "messages": [
+      {
+        "id": "id-2",
+        "role": "user",
+        "text": "Eine frage bitte"
+      },
+      {
+        "id": "id-3",
+        "role": "assistant",
+        "text": "",
+        "steps": [],
+        "status": "working",
+        "startedAt": 1764547200000
+      }
+    ],
+    "createdAt": 1764547200000,
+    "updatedAt": 1764547200000,
+    "pending": []
+  }
+}

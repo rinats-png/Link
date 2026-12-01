@@ -550,7 +550,7 @@ export type CardResponse =
 // Fernzugriff
 //   GET    /api/remote                     → RemoteInfo
 //   PUT    /api/remote                     { enabled: boolean } → RemoteInfo       (bindet zusätzlich ans lokale Netz; Zugriff nur mit Kopplungs-Code)
-//   POST   /api/remote/pair                { code } → { ok: true }                 (setzt ein Geräte-Cookie)
+//   POST   /api/remote/pair                { code, client? } → RemotePairResult    (setzt ein Geräte-Cookie; client "android": nur über https, Schlüssel im JSON)
 //   DELETE /api/remote/device?id=          → RemoteInfo                            (Gerät entkoppeln; nur am Rechner)
 // Skills
 //   GET    /api/skills                     → Skill[]
@@ -750,6 +750,18 @@ export interface RemoteInfo {
   devices?: RemoteDevice[];
   /** Gründe, warum eine Adresse nicht erreichbar ist (z. B. „Port belegt“); nur an Anfragen vom eigenen Rechner. */
   problems?: string[];
+  /** Eigene Adressen mit offenem Zugang, Heimnetz zuerst; `tailscale`: aus 100.64.0.0/10. Nur wenn eingeschaltet. */
+  addresses?: { ip: string; tailscale: boolean }[];
+  /** Verschlüsselter Zugang der Android-App. Nur wenn eingeschaltet und das Zertifikat bereit ist. */
+  https?: { port: number; urls: string[]; /** SHA-256 des Zertifikats (DER), 64 Hex-Zeichen klein. */ fingerprint: string };
+  /** Kopplungsadresse für die App (`aether://pair?v=2&…`, enthält den Code); nur an Anfragen vom eigenen Rechner. */
+  appPairUrl?: string;
+}
+
+/** Antwort von `POST /api/remote/pair`. `key` (64 Hex-Zeichen) nur mit `client: "android"`: der Geräte-Schlüssel für `Authorization: Bearer`. */
+export interface RemotePairResult {
+  ok: true;
+  key?: string;
 }
 
 export interface RemoteDevice {

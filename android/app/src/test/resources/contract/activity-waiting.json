@@ -1,0 +1,39 @@
+[
+  {
+    "path": "Vom Handy.chat",
+    "name": "Vom Handy",
+    "provider": "demo",
+    "status": "waiting",
+    "since": 1764547200000,
+    "line": "sucht nach `TODO`",
+    "request": {
+      "kind": "question",
+      "questions": [
+        {
+          "question": "Welche Variante soll ich nehmen?",
+          "header": "Variante",
+          "options": [
+            {
+              "label": "Schlicht",
+              "description": "Wenig Farbe, viel Ruhe"
+            },
+            {
+              "label": "Verspielt",
+              "description": "Mehr Farbe und Bewegung"
+            }
+          ]
+        }
+      ],
+      "id": "id-1",
+      "at": 1764547200000
+    }
+  },
+  {
+    "path": "Beispiel/Erster Chat.chat",
+    "name": "Erster Chat",
+    "provider": "demo",
+    "status": "done",
+    "since": 1764547200000,
+    "line": "Mit dem Gewohnheits-Tracker. Er ist klein, und die Karte liegt schon auf demselben Board, als Gewohnheiten.html."
+  }
+]

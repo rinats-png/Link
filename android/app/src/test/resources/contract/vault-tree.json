@@ -1,0 +1,90 @@
+{
+  "path": "",
+  "name": "Vault",
+  "kind": "folder",
+  "mtime": 1764547200000,
+  "size": 0,
+  "children": [
+    {
+      "path": "Beispiel",
+      "name": "Beispiel",
+      "kind": "folder",
+      "mtime": 1764547200000,
+      "size": 0,
+      "children": [
+        {
+          "path": "Beispiel/Board.canvas",
+          "name": "Board",
+          "kind": "canvas",
+          "mtime": 1764547200000,
+          "size": 1275
+        },
+        {
+          "path": "Beispiel/Erster Chat.chat",
+          "name": "Erster Chat",
+          "kind": "chat",
+          "mtime": 1764547200000,
+          "size": 1433
+        },
+        {
+          "path": "Beispiel/Gewohnheiten.html",
+          "name": "Gewohnheiten",
+          "kind": "card",
+          "mtime": 1764547200000,
+          "size": 9247
+        },
+        {
+          "path": "Beispiel/Ideen.md",
+          "name": "Ideen",
+          "kind": "note",
+          "mtime": 1764547200000,
+          "size": 878
+        },
+        {
+          "path": "Beispiel/Zwei nebeneinander.focus",
+          "name": "Zwei nebeneinander",
+          "kind": "focus",
+          "mtime": 1764547200000,
+          "size": 192
+        },
+        {
+          "path": "Beispiel/Zweiter Chat.chat",
+          "name": "Zweiter Chat",
+          "kind": "chat",
+          "mtime": 1764547200000,
+          "size": 176
+        }
+      ]
+    },
+    {
+      "path": "Vorlagen",
+      "name": "Vorlagen",
+      "kind": "folder",
+      "mtime": 1764547200000,
+      "size": 0,
+      "children": [
+        {
+          "path": "Vorlagen/Rollen.md",
+          "name": "Rollen",
+          "kind": "note",
+          "mtime": 1764547200000,
+          "size": 789
+        }
+      ]
+    },
+    {
+      "path": "Assistent.chat",
+      "name": "Assistent",
+      "kind": "chat",
+      "mtime": 1764547200000,
+      "size": 193
+    },
+    {
+      "path": "Willkommen.md",
+      "name": "Willkommen",
+      "kind": "note",
+      "mtime": 1764547200000,
+      "size": 1122
+    }
+  ]
+}

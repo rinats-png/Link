@@ -140,11 +140,15 @@ export class PairingCode {
 interface RemoteFile {
   enabled: boolean;
   devices: DeviceRecord[];
+  /** Port of the HTTPS access, chosen once and kept so the app's pairing data stays valid. */
+  httpsPort?: number;
 }
 
 /** `<appDir>/remote.json`: switched on or off, and the paired devices (hashes only). */
 export class DeviceStore {
   enabled = false;
+  /** 0 until the HTTPS access opened for the first time. */
+  httpsPort = 0;
   private devices: DeviceRecord[] = [];
   private saving: Promise<void> = Promise.resolve();
   private lastTouched = new Map<string, number>();
@@ -159,6 +163,7 @@ export class DeviceStore {
   async load(): Promise<void> {
     const data = await readJson<Partial<RemoteFile>>(this.file, {});
     this.enabled = data.enabled === true;
+    this.httpsPort = Number.isInteger(data.httpsPort) && data.httpsPort! > 0 && data.httpsPort! < 65536 ? data.httpsPort! : 0;
     this.devices = (Array.isArray(data.devices) ? data.devices : []).filter(
       (d): d is DeviceRecord => !!d && typeof d.id === 'string' && typeof d.hash === 'string' && typeof d.lastSeen === 'number',
     );
@@ -166,7 +171,7 @@ export class DeviceStore {
   }
 
   save(): Promise<void> {
-    const snapshot: RemoteFile = { enabled: this.enabled, devices: this.devices };
+    const snapshot: RemoteFile = { enabled: this.enabled, devices: this.devices, ...(this.httpsPort ? { httpsPort: this.httpsPort } : {}) };
     this.saving = this.saving.then(() => writeJson(this.file, snapshot)).catch((err) => console.error('[remote] could not save remote.json:', err));
     return this.saving;
   }
@@ -311,12 +316,19 @@ export interface AuthRequest {
   method?: string;
   url?: string;
   headers: IncomingHttpHeaders;
-  socket: { remoteAddress?: string };
+  /** `encrypted`: the request came through the HTTPS access (a TLS socket; the main server never has one). */
+  socket: { remoteAddress?: string; encrypted?: boolean };
+}
+
+/** The device key of `Authorization: Bearer <key>` (the Android app), or null. */
+export function bearerOf(headers: IncomingHttpHeaders): string | null {
+  const m = /^Bearer\s+([0-9a-f]{64})$/i.exec(String(headers.authorization ?? '').trim());
+  return m ? m[1]!.toLowerCase() : null;
 }
 
 /**
  * Decides for any request (HTTP or WebSocket handshake): this computer (which has to show the secret of this server
- * start, see `Auth`), a paired device, or nobody. Without `auth` (pure tests of the device rules) loopback passes.
+ * start, see `Auth`), a paired device (cookie, or the app's Bearer key over HTTPS), or nobody. Without `auth` (pure tests of the device rules) loopback passes.
  */
 export function authorize(req: AuthRequest, store: DeviceStore, auth?: Auth): Verdict {
   if (clientIsLoopback(req)) {
@@ -331,7 +343,11 @@ export function authorize(req: AuthRequest, store: DeviceStore, auth?: Auth): Ve
 
   const method = (req.method ?? 'GET').toUpperCase();
   const url = req.url ?? '/';
-  const device = store.find(readCookie(req.headers, COOKIE));
+  // The app's key counts like the cookie, but only through the HTTPS access: over plain http anyone in the network reads it.
+  const bearer = bearerOf(req.headers);
+  if (bearer && !req.socket.encrypted)
+    return { ok: false, status: 401, error: 'Den Geräte-Schlüssel nimmt Aether nur über den verschlüsselten Zugang (https) an.', kind: 'forbidden' };
+  const device = store.find(readCookie(req.headers, COOKIE) ?? bearer);
   if (!device) {
     if (isPublic(method, pathOf(url))) return { ok: true };
     // A card's own files: its sandbox sends no cookie, the address carries a ticket instead.

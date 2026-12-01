@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "id": "id-1",
+  "provider": "demo",
+  "permission": "ask",
+  "messages": [
+    {
+      "id": "id-2",
+      "role": "user",
+      "text": "Eine frage bitte"
+    },
+    {
+      "id": "id-3",
+      "role": "assistant",
+      "text": "",
+      "steps": [
+        {
+          "id": "id-4",
+          "kind": "think",
+          "label": "denkt nach",
+          "at": 1764547200000,
+          "ok": true,
+          "endedAt": 1764547200000
+        },
+        {
+          "id": "id-5",
+          "kind": "read",
+          "label": "liest Notiz vom Handy.md",
+          "detail": "Notiz vom Handy.md",
+          "at": 1764547200000,
+          "output": "# Vom Handy\n",
+          "ok": true,
+          "endedAt": 1764547200000
+        },
+        {
+          "id": "id-6",
+          "kind": "search",
+          "label": "sucht nach `TODO`",
+          "detail": "TODO",
+          "at": 1764547200000,
+          "output": "6 Dateien durchsucht, nichts gefunden",
+          "ok": true,
+          "endedAt": 1764547200000
+        }
+      ],
+      "status": "waiting",
+      "startedAt": 1764547200000
+    }
+  ],
+  "createdAt": 1764547200000,
+  "updatedAt": 1764547200000,
+  "pending": [
+    {
+      "kind": "question",
+      "questions": [
+        {
+          "question": "Welche Variante soll ich nehmen?",
+          "header": "Variante",
+          "options": [
+            {
+              "label": "Schlicht",
+              "description": "Wenig Farbe, viel Ruhe"
+            },
+            {
+              "label": "Verspielt",
+              "description": "Mehr Farbe und Bewegung"
+            }
+          ]
+        }
+      ],
+      "id": "id-7",
+      "at": 1764547200000
+    }
+  ],
+  "sessionId": "sessionId-8"
+}

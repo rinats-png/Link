@@ -2,7 +2,7 @@
 
 Vom Sofa aus sehen, was die Agenten tun, Rückfragen beantworten, die nächste Aufgabe schicken. Das Handy spricht direkt mit
 dem Aether-Server auf dem Rechner, im eigenen Netz. Code: `server/remote/**`, `web/src/remote/**`; Tests:
-`tests/remote.test.ts`, `tests/e2e/remote.e2e.mjs`.
+`tests/remote.test.ts`, `tests/remote-https.test.ts`, `tests/android-contract.test.ts`, `tests/e2e/remote.e2e.mjs`.
 
 ## Einschalten
 Einstellungen → **Fernzugriff** (oder Befehl „Fernzugriff …“): Schalter an, QR-Code scannen oder die Adresse eintippen,
@@ -13,7 +13,7 @@ nach, und ein „Abbrechen“ dort sperrt das Handy aus. Schlägt das Einschalte
 `PUT /api/remote` mit 500 und schaltet zurück; das Fenster zeigt die Gründe in `problems`.
 
 ## Ehrlich vorweg
-- **Unverschlüsselt (http).** Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
+- **Im Browser unverschlüsselt (http).** Die Android-App nutzt einen eigenen, verschlüsselten Zugang (unten, „Android-App“). Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
   in Netzen, denen du traust. Nicht in Hotel-, Café- oder Büro-WLAN einschalten.
 - **Ein gekoppeltes Gerät kann alles auslösen, was deine Chats ohnehin dürfen.** Ein Chat mit „Alles erlaubt“ führt auch vom
   Handy aus Befehle aus, und eine Rückfrage „Darf ich das ausführen?“ lässt sich vom Handy aus bejahen. Das Handy kann die
@@ -98,11 +98,30 @@ kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
   unkomprimiert, egal mit welcher Methode, Pfad-Schreibweise oder wie der Körper ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64) und Wartezeiten.
   Ausschalten schließt die Listener und trennt alle Geräte; die gekoppelten Geräte bleiben gespeichert.
 
+**Android-App** (`docs/ANDROID.md`, Schnittstelle `docs/ANDROID-API.md`):
+- **Zertifikat:** Beim ersten Einschalten erzeugt der Server ein Schlüsselpaar (ECDSA P-256) und ein selbst signiertes
+  Zertifikat (`server/remote/tls.ts`, mit `pkijs`), abgelegt in den App-Daten als `remote-key.pem` und `remote-cert.pem`
+  (Dateirechte 0600, nie in der Vault) und danach wiederverwendet. Passen die Dateien nicht zusammen, entsteht ein neues
+  Paar (die App muss neu koppeln). Das Zertifikat trägt keine Adressen; die App erkennt den Rechner am SHA-256-Fingerabdruck
+  (DER), den der QR-Code mitbringt, und vertraut keiner Zertifizierungsstelle.
+- **HTTPS-Zugang:** auf denselben Adressen wie der LAN-Zugang ein zweiter Listener mit eigenem Port (beim ersten Mal Port + 1,
+  sonst ein freier; gemerkt in `remote.json`, damit der QR-Code gültig bleibt). Dieselbe Express-App, dasselbe Tor, WebSocket nur
+  `/ws`. Neue Adressen (Tailscale startet nach Aether, WLAN-Wechsel) zieht derselbe 10-Sekunden-Takt nach wie beim HTTP-Zugang.
+  `GET /api/remote` nennt `addresses` (Tailscale-Adressen aus 100.64.0.0/10 mit `tailscale: true`) und `https`
+  (`port`, `urls`, `fingerprint`); `appPairUrl` (`aether://pair?v=2&…`, mit Code) nur dem Rechner. Schlägt der Zugang fehl,
+  steht der Grund in `problems`; der Browser-Zugang läuft weiter.
+- **Kopplung:** `POST /api/remote/pair` mit `client: "android"` gibt den Geräte-Schlüssel zusätzlich im JSON zurück (`key`),
+  nur über den HTTPS-Zugang (über http: 400, bevor der Code verbraucht wird). Gerätename `Android-App`.
+- **Anmeldung:** `Authorization: Bearer <Schlüssel>` gilt wie das Cookie, aber **nur** auf dem HTTPS-Zugang (erkannt am
+  TLS-Socket, den nur dieser Listener hat). Über http wird ein Schlüssel abgewiesen (401). Alle Grenzen für Geräte, Drosselung,
+  Höchstzahl, Verfallen, Entkoppeln gelten unverändert; Entkoppeln trennt auch WebSockets, die mit dem Schlüssel geöffnet
+  wurden, und macht Ticket-Adressen ungültig.
+
 **Technik:** Beim Einschalten öffnet der Server je nicht-interner IPv4-Adresse (Link-Local `169.254.*` ausgenommen; 192.168.*,
 10.* und 172.16–31.* stehen vorn, `lanAddresses()`) einen zusätzlichen HTTP-Listener auf demselben Port, der dieselbe Express-App bedient; Upgrades gehen an den Hauptserver, damit `guardUpgrades` und die Geräteprüfung
 (`addUpgradeCheck` in `server/security.ts`) greifen. Die Sperre sitzt als erste Schicht im Express-Stapel, vor `express.static`.
-Ändert sich das Netz (WLAN-Wechsel, VPN), zieht die Liste der Listener binnen 10 Sekunden nach. Zustand:
-`<App-Daten>/remote.json` (an/aus, Geräte-Hashes; außerhalb der Vault, damit kein Agent ein Gerät eintragen kann),
+Ändert sich das Netz (WLAN-Wechsel, VPN, Tailscale), zieht die Liste der Listener (HTTP und HTTPS) binnen 10 Sekunden nach. Zustand:
+`<App-Daten>/remote.json` (an/aus, Geräte-Hashes, HTTPS-Port; außerhalb der Vault, damit kein Agent ein Gerät eintragen kann),
 überlebt den Neustart. Karten laden ihre eigenen Dateien über eine Adresse mit Ticket (`/vault-raw/~…`), weil ihre Sandbox
 kein Cookie sendet.
 

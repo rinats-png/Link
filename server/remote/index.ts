@@ -1,9 +1,10 @@
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import type { RemoteInfo } from '@shared/types';
+import type { RemoteInfo, RemotePairResult } from '@shared/types';
 import type { ServerContext } from '../context';
 import { HttpError } from '../errors';
 import { addUpgradeCheck, callerOf, setCaller, setRemoteAccess } from '../security';
@@ -23,7 +24,8 @@ import {
   type DeviceRecord,
   type RemoteDevice,
 } from './access';
-import { LanListeners } from './listeners';
+import { LanListeners, isTailscale } from './listeners';
+import { loadOrCreateTls, type TlsMaterial } from './tls';
 import { PAIR_CSP, PAIR_PAGE } from './pairPage';
 
 export { COOKIE };
@@ -38,6 +40,11 @@ export interface RemoteInfoPlus extends RemoteInfo {
 
 const SYNC_EVERY_MS = 10_000;
 
+/** What the app's QR code carries (docs/ANDROID-API.md): computer name, addresses in order, HTTPS port, fingerprint, code. */
+export function appPairUrl(p: { name: string; hosts: string[]; port: number; fingerprint: string; code: string }): string {
+  return `aether://pair?v=2&n=${encodeURIComponent(p.name)}&h=${p.hosts.join(',')}&p=${p.port}&fp=${p.fingerprint}&c=${p.code}`;
+}
+
 /**
  * Remote access for phones in the same network. Off until the user switches it on at this computer.
  * Rules and limits: docs/REMOTE.md. The decision itself lives in ./access.ts.
@@ -50,6 +57,9 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
   const deviceSockets = new Map<string, Set<Socket>>();
   let main: Server | null = null;
   let listeners: LanListeners | null = null;
+  let secure: LanListeners | null = null;
+  let tls: TlsMaterial | null = null;
+  let tlsProblem: string | null = null;
   let timer: NodeJS.Timeout | undefined;
 
   const dropDeviceSockets = (id?: string) => {
@@ -148,14 +158,22 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
 
   const info = (req: Request): RemoteInfoPlus => {
     const out: RemoteInfoPlus = { enabled: store.enabled, urls: store.enabled ? (listeners?.urls() ?? []) : [] };
+    const hosts = secure?.ips() ?? [];
+    if (store.enabled) {
+      const ips = [...new Set([...(listeners?.ips() ?? []), ...hosts])];
+      out.addresses = ips.map((ip) => ({ ip, tailscale: isTailscale(ip) }));
+      if (tls && hosts.length) out.https = { port: store.httpsPort, urls: secure!.urls(), fingerprint: tls.fingerprint };
+    }
     if (isWindow(req)) {
       if (store.enabled) {
         const c = codes.current();
         out.code = c.code;
         out.codeExpiresAt = c.expiresAt;
+        if (out.https) out.appPairUrl = appPairUrl({ name: os.hostname(), hosts, port: out.https.port, fingerprint: out.https.fingerprint, code: c.code });
       }
       out.devices = store.list().map(publicDevice);
-      if (listeners?.problems.length) out.problems = listeners.problems;
+      const problems = [...(listeners?.problems ?? []), ...(secure?.problems.map((p) => `HTTPS: ${p}`) ?? []), ...(tlsProblem ? [tlsProblem] : [])];
+      if (problems.length) out.problems = problems;
     }
     return out;
   };
@@ -165,11 +183,28 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     listeners ??= new LanListeners(app, () => main!, () => ctx.config.port);
     setRemoteAccess(true);
     await listeners.sync();
+    // The app's encrypted access; without it the browser access still works, the problem shows in the window.
+    try {
+      tls ??= await loadOrCreateTls(ctx.config.appDir);
+      tlsProblem = null;
+      secure ??= new LanListeners(app, () => main!, () => store.httpsPort, undefined, {
+        material: () => tls!,
+        onPort: (port) => {
+          store.httpsPort = port;
+          void store.save();
+        },
+      });
+      await secure.sync();
+    } catch (err) {
+      tlsProblem = `Der verschlüsselte Zugang für die App ließ sich nicht einrichten: ${(err as Error).message}`;
+      console.error('[remote] https:', err);
+    }
     clearInterval(timer);
-    // Notice a changed network (Wi-Fi switch, VPN up) without switching remote access off and on.
+    // Notice a changed network (Wi-Fi switch, VPN or Tailscale up later) without switching remote access off and on.
     timer = setInterval(() => {
       store.expire();
       void listeners?.sync().catch(() => undefined);
+      void secure?.sync().catch(() => undefined);
     }, SYNC_EVERY_MS);
     timer.unref();
   };
@@ -178,7 +213,7 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     clearInterval(timer);
     setRemoteAccess(false);
     ctx.auth.rotateTickets();
-    await listeners?.closeAll();
+    await Promise.all([listeners?.closeAll(), secure?.closeAll()]);
     dropDeviceSockets();
   };
 
@@ -229,15 +264,20 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
 
   app.post('/api/remote/pair', (req, res) => {
     if (!store.enabled) throw new HttpError(403, 'Fernzugriff ist ausgeschaltet.');
-    const code = (req.body as { code?: unknown } | undefined)?.code;
+    const body = req.body as { code?: unknown; client?: unknown } | undefined;
+    const code = body?.code;
+    // The app gets its key in the answer; that answer must not cross the network unencrypted (checked before the code is spent).
+    const app_ = body?.client === 'android';
+    if (app_ && !(req.socket as { encrypted?: boolean }).encrypted) throw new HttpError(400, 'Die App koppelt nur über den verschlüsselten Zugang (https).');
     const result = codes.attempt(typeof code === 'string' ? code.trim() : '', clientAddress(req));
     if (result === 'throttled') throw new HttpError(429, 'Zu viele Versuche. Warte eine Minute und versuch es noch einmal.');
     if (result === 'locked') throw new HttpError(429, 'Zu viele Fehlversuche in der letzten Stunde. Schalte den Fernzugriff am Rechner aus und wieder ein.');
     if (result === 'bad') throw new HttpError(401, 'Der Code stimmt nicht oder ist abgelaufen.');
     const token = randomBytes(32).toString('hex');
-    store.add(token, deviceName(req.headers['user-agent']));
+    store.add(token, app_ ? 'Android-App' : deviceName(req.headers['user-agent']));
     res.setHeader('Set-Cookie', cookieHeader(token));
-    res.json({ ok: true });
+    const out: RemotePairResult = app_ ? { ok: true, key: token } : { ok: true };
+    res.json(out);
   });
 
   app.delete('/api/remote/device', (req, res) => {
