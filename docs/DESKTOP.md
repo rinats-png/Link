@@ -63,7 +63,9 @@ steht in keiner Umgebungsvariable und in keiner Datei.
   übergibt diese.
 - Fuses: `runAsNode` bleibt **bewusst an** (Server-Kindprozess und `aether-ctl` brauchen es; wer die exe mit
   `ELECTRON_RUN_AS_NODE=1` startet, bekommt also ein Node — das kann er als angemeldeter Nutzer ohnehin);
-  aus: `NODE_OPTIONS`, `--inspect`-Argumente; an: `onlyLoadAppFromAsar`, Cookie-Verschlüsselung.
+  aus: `NODE_OPTIONS`, `--inspect`-Argumente (beides wirkt für die App selbst; im Node-Modus von `runAsNode` öffnet
+  `--inspect` trotzdem einen Debugger — nur für den, der die exe selbst so startet, also nichts, was er nicht ohnehin
+  könnte; den Server-Kindprozess startet die Hülle mit festen Argumenten); an: `onlyLoadAppFromAsar`, Cookie-Verschlüsselung.
   Aus bleibt die eingebettete asar-Integritätsprüfung: sie deckt nur `app.asar` ab, und fast alles liegt absichtlich daneben.
 - Die App selbst verbindet sich nur mit `127.0.0.1` — kein Update-Server (`publish: null`), keine Telemetrie.
 

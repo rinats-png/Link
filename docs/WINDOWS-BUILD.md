@@ -159,10 +159,10 @@ ohne den Schalter malt Chromium unter Wine unzuverlässig, auch das nackte Testp
 
 | Stufe | Ergebnis |
 |---|---|
-| kompiliert / paketiert | ja: `Aether.exe` PE32+ x86-64 mit Aether-Icon und -Versionsinfo, Installer und portable exe, `verify-windows-build.sh` 40/40 |
-| installiert | ja (Wine 9 und 11): still (`/S`, `/S /D=C:\Aether`) und über den Assistenten (Installationsart „nur für mich“ vorgewählt, Ordner, Verknüpfungsseite — abgewählt → keine Desktop-Verknüpfung); Registry-Eintrag unter HKCU mit Name, Version, Herausgeber, Deinstaller; Startmenü-Eintrag |
-| aktualisiert | ja (Wine 9): 0.1.0 → 0.1.1 → 0.1.2 still über die alte Installation, gleicher Ordner, neue Version in Registry und Paket; Vault-Datei und App-Daten unverändert; gelöschte Desktop-Verknüpfung bleibt gelöscht |
-| deinstalliert | ja (Wine 9): Programmordner, Registry-Eintrag, Verknüpfungen weg; `Dokumente\Aether Vault` und `%APPDATA%\Aether` bleiben |
+| kompiliert / paketiert | ja: `Aether.exe` PE32+ x86-64 mit Aether-Icon und -Versionsinfo, Installer und portable exe, `verify-windows-build.sh` 51/51 (Stand 0.1.0 nach Sicherheitslauf 2) |
+| installiert | ja (Wine 9 und 11; Endstand 0.1.0 still mit `/S` unter Wine 11 erneut geprüft): still (`/S`, `/S /D=C:\Aether`) und über den Assistenten (Installationsart „nur für mich“ vorgewählt, Ordner, Verknüpfungsseite — abgewählt → keine Desktop-Verknüpfung); Registry-Eintrag unter HKCU mit Name, Version, Herausgeber, Deinstaller; Startmenü-Eintrag |
+| aktualisiert | ja (Wine 9; Endstand unter Wine 11: 0.1.0 → 0.1.1): 0.1.0 → 0.1.1 → 0.1.2 still über die alte Installation, gleicher Ordner, neue Version in Registry und Paket; Vault-Datei und App-Daten unverändert; gelöschte Desktop-Verknüpfung bleibt gelöscht |
+| deinstalliert | ja (Wine 9 und 11): Programmordner, Registry-Eintrag, Verknüpfungen weg; `Dokumente\Aether Vault` und `%APPDATA%\Aether` bleiben; ebenso die Installer-Kopie in `%LOCALAPPDATA%\aether-updater` (Standard von electron-builder) |
 | gestartet | ja (Wine 11): Server-Kindprozess antwortet (`/api/vault`, `/api/vault/tree`, `/vault-raw`, Provider-Liste mit „nicht installiert“-Hinweisen, Git-Hinweis), Seed in `Dokumente\Aether Vault`, das Fenster zeigt die Oberfläche, WebSocket-Aktualisierung live |
 | funktional | ja (Wine 11): Demo-Agent per `aether-ctl.cmd` (Wrapper über `ELECTRON_RUN_AS_NODE`, Ausgabe über Pipes), Schließen mit wartendem Agenten → nativer Dialog „1 Agent arbeitet noch.“, „Im Hintergrund weiterlaufen lassen“ (Fenster zu, Server läuft), zweiter Start holt das Fenster zurück, „Beenden“ beendet Server und alle Prozesse und löscht die Statusdatei |
 | nicht prüfbar unter Wine | Terminal (ConPTY liefert unter Wine keine Daten), Tray-Symbol (kein Infobereich unter Xvfb), GPU-Darstellung, SmartScreen, Installation „für alle Benutzer“ mit UAC, echte Agenten (Claude Code/Codex), Windows-Pfade mit Leerzeichen im Benutzernamen |

@@ -44,6 +44,9 @@ ein Hinweis unten in der Seitenleiste.
 | App-Einstellungen, Fenstergröße, Protokolle | `%APPDATA%\Aether` (Protokoll des Servers: `%APPDATA%\Aether\logs\server.log`) |
 | Programm | `%LOCALAPPDATA%\Programs\Aether` (für dich installiert) bzw. `C:\Program Files\Aether` (für alle) |
 
+Die portable Fassung legt Vault und App-Daten an denselben Orten ab wie die installierte, nicht neben der exe. Beide
+Fassungen teilen sich also dieselben Daten.
+
 ## Aktualisieren
 
 Die neue `Aether-Setup-x64.exe` einfach starten, während Aether geschlossen ist. Sie ersetzt das Programm an Ort und
@@ -53,7 +56,8 @@ Stelle. Vault und App-Daten bleiben unverändert. Eine gelöschte Desktop-Verkn�
 
 Windows-Einstellungen → **Apps** → **Installierte Apps** → **Aether** → Deinstallieren (oder „Aether deinstallieren“
 im Startmenü-Ordner). Entfernt werden Programm und Verknüpfungen. **Deine Vault und die App-Daten bleiben erhalten**;
-wer sie nicht mehr braucht, löscht `Dokumente\Aether Vault` und `%APPDATA%\Aether` von Hand.
+wer sie nicht mehr braucht, löscht `Dokumente\Aether Vault` und `%APPDATA%\Aether` von Hand. Ebenfalls liegen bleibt
+eine Kopie des Installers unter `%LOCALAPPDATA%\aether-updater` (gut 100 MB); auch diesen Ordner darfst du löschen.
 
 ## Wenn etwas nicht klappt
 
