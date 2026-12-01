@@ -69,3 +69,20 @@ Betrieb ohne Laptop.
 signiert; Kopplung gegen einen echten Server im Test (JVM-Client gegen gestarteten Aether mit HTTPS) gelingt;
 Prüfungen: Elephant-Goldfish-Model (Review dieser Spezifikation + Drift), Cloudflare security-audit (neue Fläche:
 HTTPS-Zugang, Bearer-Anmeldung, App), unlazy-Gates.
+
+## Bauen
+
+Alles im Verzeichnis `android/`. JDK 17 oder 21 vorausgesetzt.
+
+```
+android/scripts/setup-sdk.sh              Android SDK nach /opt/android-sdk (idempotent), schreibt android/local.properties
+./gradlew assembleDebug                   Debug-APK: app/build/outputs/apk/debug/
+./gradlew test                            Unit-Tests (Kontrast der Farbwelten, Navigation, Screenshots laufen mit)
+./gradlew recordRoborazziDebug            Referenzbilder neu aufnehmen: app/src/test/screenshots/
+./gradlew verifyRoborazziDebug            Bildschirme gegen die Referenzbilder prüfen
+./gradlew assembleRelease                 signiert, wenn die vier Variablen gesetzt sind
+```
+
+Release-Signatur nur über die Umgebung, nie im Repository: `AETHER_KEYSTORE` (Pfad), `AETHER_KEYSTORE_PASSWORD`,
+`AETHER_KEY_ALIAS`, `AETHER_KEY_PASSWORD`. Ohne `AETHER_KEYSTORE` bleibt die Release-APK unsigniert.
+Stand: AGP 9.5.3, Gradle 9.9.3, Kotlin 2.4.21, Compose BOM 2026.11.01, compileSdk 37.2, targetSdk 37, minSdk 26.
