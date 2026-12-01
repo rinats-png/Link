@@ -58,7 +58,11 @@ export async function loadOrCreateTls(appDir: string): Promise<TlsMaterial> {
   const [key, cert] = await Promise.all([fs.readFile(keyPath, 'utf8').catch(() => ''), fs.readFile(certPath, 'utf8').catch(() => '')]);
   if (key && cert) {
     try {
-      if (new X509Certificate(cert).checkPrivateKey(createPrivateKey(key))) return { key, cert, fingerprint: fingerprintOf(cert) };
+      if (new X509Certificate(cert).checkPrivateKey(createPrivateKey(key))) {
+        // A kept key may have been copied in or restored with wider rights.
+        await fs.chmod(keyPath, 0o600).catch((err) => console.error('[remote] could not restrict the HTTPS key file:', err));
+        return { key, cert, fingerprint: fingerprintOf(cert) };
+      }
     } catch {
       /* unreadable: made anew below */
     }

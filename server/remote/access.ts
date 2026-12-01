@@ -24,6 +24,8 @@ export interface DeviceRecord {
   name: string;
   created: number;
   lastSeen: number;
+  /** `app`: paired by the Android app; its token counts only as a Bearer key over TLS. Missing on browser devices. */
+  kind?: 'app';
 }
 
 export interface RemoteDevice {
@@ -72,8 +74,9 @@ export function clientAddress(req: { headers: IncomingHttpHeaders; socket: { rem
   return (Array.isArray(xff) ? xff.join(',') : (xff ?? '')).split(',').pop()?.trim() || socket;
 }
 
-export const cookieHeader = (token: string) =>
-  `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}`;
+/** `secure`: set through the HTTPS access, so the browser never sends it over plain http. */
+export const cookieHeader = (token: string, secure = false) =>
+  `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE_S}${secure ? '; Secure' : ''}`;
 
 // ───────────── Pairing code and throttle ─────────────
 
@@ -213,9 +216,9 @@ export class DeviceStore {
   }
 
   /** Stores a new device; the one unused the longest makes room when 8 are paired. */
-  add(token: string, name: string): DeviceRecord {
+  add(token: string, name: string, kind?: 'app'): DeviceRecord {
     const t = this.now();
-    const rec: DeviceRecord = { id: randomBytes(6).toString('hex'), hash: createHash('sha256').update(token).digest('hex'), name, created: t, lastSeen: t };
+    const rec: DeviceRecord = { id: randomBytes(6).toString('hex'), hash: createHash('sha256').update(token).digest('hex'), name, created: t, lastSeen: t, ...(kind ? { kind } : {}) };
     this.devices.push(rec);
     while (this.devices.length > MAX_DEVICES) {
       const oldest = this.devices.reduce((a, b) => (b.lastSeen < a.lastSeen ? b : a));
@@ -347,7 +350,11 @@ export function authorize(req: AuthRequest, store: DeviceStore, auth?: Auth): Ve
   const bearer = bearerOf(req.headers);
   if (bearer && !req.socket.encrypted)
     return { ok: false, status: 401, error: 'Den Geräte-Schlüssel nimmt Aether nur über den verschlüsselten Zugang (https) an.', kind: 'forbidden' };
-  const device = store.find(readCookie(req.headers, COOKIE) ?? bearer);
+  const cookie = readCookie(req.headers, COOKIE);
+  const device = store.find(cookie ?? bearer);
+  // An app device's key travels only as the Bearer header over TLS, never as a cookie (that one a browser may send over http).
+  if (device?.kind === 'app' && cookie !== null)
+    return { ok: false, status: 401, error: 'Den Schlüssel der App nimmt Aether nur im Authorization-Header über https an.', kind: 'forbidden' };
   if (!device) {
     if (isPublic(method, pathOf(url))) return { ok: true };
     // A card's own files: its sandbox sends no cookie, the address carries a ticket instead.

@@ -10,7 +10,7 @@ import { WebSocket } from 'ws';
 import express from 'express';
 import { createAether, type Aether } from '../server/index';
 import { setRemoteAccess } from '../server/security';
-import { LanListeners, isTailscale, lanAddresses } from '../server/remote/listeners';
+import { LanListeners, PER_ADDRESS, isTailscale, lanAddresses } from '../server/remote/listeners';
 import { DeviceStore, authorize, bearerOf } from '../server/remote/access';
 import { CERT_FILE, KEY_FILE, loadOrCreateTls } from '../server/remote/tls';
 import { appPairUrl } from '../server/remote/index';
@@ -30,6 +30,15 @@ describe('HTTPS certificate', () => {
     expect(a.fingerprint).toBe(createHash('sha256').update(x.raw).digest('hex'));
     const b = await loadOrCreateTls(dir);
     expect(b).toEqual(a);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('narrows a kept key with wider rights back to 0600 when it is used again', async () => {
+    const dir = await tmpDir();
+    const a = await loadOrCreateTls(dir);
+    await fs.chmod(path.join(dir, KEY_FILE), 0o644);
+    expect(await loadOrCreateTls(dir)).toEqual(a);
+    expect((await fs.stat(path.join(dir, KEY_FILE))).mode & 0o777).toBe(0o600);
     await fs.rm(dir, { recursive: true, force: true });
   });
 
@@ -67,7 +76,7 @@ describe('Bearer key: rules without a network', () => {
     setRemoteAccess(true);
     store = new DeviceStore(path.join(dir, 'remote.json'));
     store.enabled = true;
-    store.add(KEY, 'Android-App');
+    store.add(KEY, 'Android-App', 'app');
   });
   afterAll(async () => {
     setRemoteAccess(false);
@@ -93,6 +102,23 @@ describe('Bearer key: rules without a network', () => {
     expect(authorize(req('/api/vault/tree', false), store)).toMatchObject({ ok: false, status: 401 });
     // even where no pairing is needed, a key sent over http is not taken
     expect(authorize(req('/api/vault/tree', true, 'GET', `Bearer ${'cd'.repeat(32)}`), store)).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("takes an app device's key only as Bearer over TLS, never as a cookie; older devices keep their cookie", () => {
+    const withCookie = (token: string, encrypted: boolean) => ({
+      method: 'GET',
+      url: '/api/vault/tree',
+      headers: { host: '127.0.0.1:4518', cookie: `aether_device=${token}` },
+      socket: { remoteAddress: '192.168.1.50', encrypted },
+    });
+    expect(authorize(withCookie(KEY, false), store)).toMatchObject({ ok: false, status: 401 });
+    expect(authorize(withCookie(KEY, true), store)).toMatchObject({ ok: false, status: 401 });
+    expect(authorize(req('/api/vault/tree', true), store)).toMatchObject({ ok: true });
+    // a record from before the marking (browser or older app pairing) is unchanged
+    const old = 'ef'.repeat(32);
+    store.add(old, 'iPhone');
+    expect(authorize(withCookie(old, false), store)).toMatchObject({ ok: true });
+    expect(authorize(req('/api/vault/tree', true, 'GET', `Bearer ${old}`), store)).toMatchObject({ ok: true });
   });
 
   it('keeps every device limit', () => {
@@ -153,6 +179,61 @@ describe('HTTPS listeners follow the addresses', () => {
   });
 });
 
+describe('HTTPS listener places', () => {
+  it('64 idle TLS connections from one address do not lock out a paired app at another, and idle ones end within seconds', { timeout: 30_000 }, async () => {
+    const dir = await tmpDir();
+    setRemoteAccess(true);
+    const store = new DeviceStore(path.join(dir, 'remote.json'));
+    store.enabled = true;
+    store.add(KEY, 'Android-App', 'app');
+    const app = express();
+    app.use((req, res) => {
+      const v = authorize(req, store);
+      res.status(v.ok ? 200 : v.status).json(v.ok ? { ok: true } : { error: v.error });
+    });
+    const material = await loadOrCreateTls(dir);
+    const main = http.createServer();
+    let port = 0;
+    const l = new LanListeners(app, () => main, () => port, () => ['127.0.0.1'], { material: () => material, onPort: (p) => (port = p) });
+    await l.sync();
+
+    const idle = await Promise.all(
+      Array.from(
+        { length: 64 },
+        () =>
+          new Promise<{ s: tls.TLSSocket; open: boolean }>((resolve) => {
+            const s = tls.connect({ host: '127.0.0.1', port, rejectUnauthorized: false });
+            s.once('secureConnect', () => resolve({ s, open: true }));
+            s.once('error', () => resolve({ s, open: false }));
+            s.once('close', () => resolve({ s, open: false }));
+          }),
+      ),
+    );
+    const held = idle.filter((x) => x.open);
+    expect(held.length).toBeLessThanOrEqual(PER_ADDRESS);
+
+    const status = await new Promise<number>((resolve, reject) => {
+      const r = https.request(
+        { host: '127.0.0.1', port, path: '/api/vault/tree', localAddress: '127.0.0.2', headers: { authorization: `Bearer ${KEY}` }, rejectUnauthorized: false, agent: false },
+        (res) => (res.resume(), resolve(res.statusCode!)),
+      );
+      r.on('error', reject);
+      r.end();
+    });
+    expect(status).toBe(200);
+
+    // A connection that never sends a request is closed by the server after the headers timeout (10 s), not 30 s later.
+    const t0 = Date.now();
+    await Promise.all(held.map((x) => (x.s.destroyed ? null : new Promise((r) => x.s.once('close', r)))));
+    expect(Date.now() - t0).toBeLessThan(13_000);
+
+    await l.closeAll();
+    setRemoteAccess(false);
+    await store.save();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+});
+
 // ───────────── The real thing over the computer's LAN address ─────────────
 
 const lan = lanAddresses()[0];
@@ -167,10 +248,11 @@ describe.skipIf(!lan)('HTTPS access over a real LAN address', () => {
   let fingerprint: string;
   let httpsPort: number;
 
-  const call = async (base: string, method: string, url: string, opts: { body?: unknown; bearer?: string } = {}) => {
+  const call = async (base: string, method: string, url: string, opts: { body?: unknown; bearer?: string; cookie?: string } = {}) => {
     const headers: Record<string, string> = {};
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     if (base === local) headers.cookie = t.ctx.auth.windowCookie();
+    else if (opts.cookie) headers.cookie = opts.cookie;
     if (opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
     const data = opts.body === undefined ? undefined : JSON.stringify(opts.body);
     const target = new URL(base + url);
@@ -194,10 +276,11 @@ describe.skipIf(!lan)('HTTPS access over a real LAN address', () => {
     } catch {}
     return { status: res.statusCode!, body, headers: res.headers };
   };
-  const wss = (url: string, bearer?: string) => new WebSocket(url, { rejectUnauthorized: false, headers: bearer ? { authorization: `Bearer ${bearer}` } : {} });
-  const wsStatus = (url: string, bearer?: string) =>
+  const wss = (url: string, bearer?: string, cookie?: string) =>
+    new WebSocket(url, { rejectUnauthorized: false, headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(cookie ? { cookie } : {}) } });
+  const wsStatus = (url: string, bearer?: string, cookie?: string) =>
     new Promise<number | 'open'>((resolve) => {
-      const ws = wss(url, bearer);
+      const ws = wss(url, bearer, cookie);
       ws.on('open', () => (ws.close(), resolve('open')));
       ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
       ws.on('error', () => resolve(0));
@@ -276,17 +359,27 @@ describe.skipIf(!lan)('HTTPS access over a real LAN address', () => {
     expect(u.searchParams.get('c')).toBe(info.code);
   });
 
-  it('pairing with client "android" answers with the key, over HTTPS only', async () => {
+  it('pairing with client "android" over http is refused and spends the code (it crossed the network in clear)', async () => {
     await freshStart();
     const info = await call(local, 'GET', '/api/remote');
-    // over plain http the app's request is refused before the code is spent
+    const before = info.body.devices.length;
     const overHttp = await call(plain, 'POST', '/api/remote/pair', { body: { code: info.body.code, client: 'android' } });
     expect(overHttp.status).toBe(400);
-    expect((await call(local, 'GET', '/api/remote')).body.code).toBe(info.body.code);
+    expect(overHttp.headers['set-cookie']).toBeUndefined();
+    expect((await call(local, 'GET', '/api/remote')).body.code).not.toBe(info.body.code);
+    // nobody who read it pairs with it, neither a browser over http nor the app over https
+    expect((await call(plain, 'POST', '/api/remote/pair', { body: { code: info.body.code } })).status).toBe(401);
+    expect((await call(secure, 'POST', '/api/remote/pair', { body: { code: info.body.code, client: 'android' } })).status).toBe(401);
+    expect((await call(local, 'GET', '/api/remote')).body.devices).toHaveLength(before);
+  });
+
+  it('pairing with client "android" answers with the key over HTTPS, without a cookie', async () => {
+    await freshStart();
+    const info = await call(local, 'GET', '/api/remote');
     const r = await call(secure, 'POST', '/api/remote/pair', { body: { code: info.body.code, client: 'android' } });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ ok: true, key: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(String(r.headers['set-cookie'])).toContain(`aether_device=${r.body.key}`);
+    expect(r.headers['set-cookie']).toBeUndefined();
     const devices = (await call(local, 'GET', '/api/remote')).body.devices;
     expect(devices[0].name).toBe('Android-App');
     expect(JSON.stringify(devices)).not.toContain(r.body.key);
@@ -294,6 +387,54 @@ describe.skipIf(!lan)('HTTPS access over a real LAN address', () => {
     const next = await call(local, 'GET', '/api/remote');
     const browser = await call(secure, 'POST', '/api/remote/pair', { body: { code: next.body.code } });
     expect(browser.body).toEqual({ ok: true });
+    // a browser cookie set through the HTTPS access is Secure: the browser never sends it over http
+    expect(String(browser.headers['set-cookie'])).toMatch(/^aether_device=[0-9a-f]{64};.*; Secure$/);
+    const overHttp = await call(plain, 'POST', '/api/remote/pair', { body: { code: (await call(local, 'GET', '/api/remote')).body.code } });
+    expect(String(overHttp.headers['set-cookie'])).not.toContain('Secure');
+  });
+
+  it("the app's key is refused as a cookie, over http and over HTTPS", async () => {
+    await freshStart();
+    const key = await pairApp();
+    for (const base of [plain, secure]) {
+      const r = await call(base, 'GET', '/api/vault/tree', { cookie: `aether_device=${key}` });
+      expect(r.status, base).toBe(401);
+      expect(r.body.pair, base).toBeUndefined();
+    }
+    expect(await wsStatus(`ws://${lan}:${port}/ws`, undefined, `aether_device=${key}`)).toBe(401);
+    expect((await call(secure, 'GET', '/api/vault/tree', { bearer: key })).status).toBe(200);
+  });
+
+  it('the pairing page mentions the missing encryption only over http', async () => {
+    const note = 'nicht verschlüsselt';
+    expect((await call(plain, 'GET', '/pair')).body).toContain(note);
+    const overTls = await call(secure, 'GET', '/pair');
+    expect(overTls.status).toBe(200);
+    expect(overTls.body).toContain('Dieses Gerät koppeln');
+    expect(overTls.body).not.toContain(note);
+  });
+
+  it('a paired device unpairs itself: record, WebSocket and ticket addresses go', async () => {
+    await freshStart();
+    const key = await pairApp();
+    const ws = wss(`wss://${lan}:${httpsPort}/ws`, key);
+    await new Promise((r) => ws.once('open', r));
+    const closed = new Promise((r) => ws.once('close', r));
+    const ticket = `/vault-raw/~${t.ctx.auth.rawTicket({ file: 'y.png' })}/y.png`;
+    const ids = () => call(local, 'GET', '/api/remote').then((r) => (r.body.devices as { id: string }[]).map((d) => d.id));
+    const before = await ids();
+    const r = await call(secure, 'DELETE', '/api/remote/device/self', { bearer: key });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true });
+    await closed;
+    const after = await ids();
+    expect(after).toHaveLength(before.length - 1);
+    expect(before.filter((id) => !after.includes(id))).toHaveLength(1);
+    expect(t.ctx.auth.ticketPath(ticket)).toBeNull();
+    expect((await call(secure, 'GET', '/api/vault/tree', { bearer: key })).status).toBe(401);
+    expect((await call(secure, 'DELETE', '/api/remote/device/self', { bearer: key })).status).toBe(401);
+    // the window is no paired device; it unpairs by id
+    expect((await call(local, 'DELETE', '/api/remote/device/self')).status).toBe(404);
   });
 
   it('the Bearer key works over HTTPS and is refused over http', async () => {

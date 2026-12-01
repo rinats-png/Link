@@ -4,7 +4,8 @@
  */
 export const PAIR_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-export const PAIR_PAGE = `<!doctype html>
+/** `plain`: served over http, so the page says that the connection is not encrypted. */
+export const pairPage = (plain: boolean): string => `<!doctype html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -52,8 +53,7 @@ button:disabled{opacity:.5}
     <input id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" autofocus>
     <p class="err" id="err" role="alert"></p>
     <button id="go" type="submit" disabled>Koppeln</button>
-  </form>
-  <p class="note">Die Verbindung ist nicht verschlüsselt und nur für dein eigenes Netz gedacht.</p>
+  </form>${plain ? '\n  <p class="note">Die Verbindung ist nicht verschlüsselt und nur für dein eigenes Netz gedacht.</p>' : ''}
 </main>
 <script>
 (function(){

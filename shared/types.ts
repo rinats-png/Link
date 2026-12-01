@@ -550,8 +550,9 @@ export type CardResponse =
 // Fernzugriff
 //   GET    /api/remote                     → RemoteInfo
 //   PUT    /api/remote                     { enabled: boolean } → RemoteInfo       (bindet zusätzlich ans lokale Netz; Zugriff nur mit Kopplungs-Code)
-//   POST   /api/remote/pair                { code, client? } → RemotePairResult    (setzt ein Geräte-Cookie; client "android": nur über https, Schlüssel im JSON)
+//   POST   /api/remote/pair                { code, client? } → RemotePairResult    (setzt ein Geräte-Cookie; client "android": nur über https, Schlüssel im JSON, kein Cookie)
 //   DELETE /api/remote/device?id=          → RemoteInfo                            (Gerät entkoppeln; nur am Rechner)
+//   DELETE /api/remote/device/self         → { ok: true }                          (gekoppeltes Gerät meldet sich selbst ab)
 // Skills
 //   GET    /api/skills                     → Skill[]
 //   PUT    /api/skills                     Skill → Skill

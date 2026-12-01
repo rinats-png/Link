@@ -26,7 +26,7 @@ import {
 } from './access';
 import { LanListeners, isTailscale } from './listeners';
 import { loadOrCreateTls, type TlsMaterial } from './tls';
-import { PAIR_CSP, PAIR_PAGE } from './pairPage';
+import { PAIR_CSP, pairPage } from './pairPage';
 
 export { COOKIE };
 
@@ -226,7 +226,7 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     res.setHeader('Content-Security-Policy', PAIR_CSP);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.type('html').send(PAIR_PAGE);
+    res.type('html').send(pairPage(!(req.socket as { encrypted?: boolean }).encrypted));
   });
 
   app.get('/api/remote', (req, res) => {
@@ -266,16 +266,18 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     if (!store.enabled) throw new HttpError(403, 'Fernzugriff ist ausgeschaltet.');
     const body = req.body as { code?: unknown; client?: unknown } | undefined;
     const code = body?.code;
-    // The app gets its key in the answer; that answer must not cross the network unencrypted (checked before the code is spent).
+    // The app gets its key in the answer; that answer must not cross the network unencrypted.
     const app_ = body?.client === 'android';
-    if (app_ && !(req.socket as { encrypted?: boolean }).encrypted) throw new HttpError(400, 'Die App koppelt nur über den verschlüsselten Zugang (https).');
+    const encrypted = (req.socket as { encrypted?: boolean }).encrypted === true;
     const result = codes.attempt(typeof code === 'string' ? code.trim() : '', clientAddress(req));
+    // Over http the code went over the network in clear: a right one is spent by the attempt, and nobody pairs with it.
+    if (app_ && !encrypted) throw new HttpError(400, 'Die App koppelt nur über den verschlüsselten Zugang (https). Der Code ist damit verbraucht; am Rechner steht ein neuer.');
     if (result === 'throttled') throw new HttpError(429, 'Zu viele Versuche. Warte eine Minute und versuch es noch einmal.');
     if (result === 'locked') throw new HttpError(429, 'Zu viele Fehlversuche in der letzten Stunde. Schalte den Fernzugriff am Rechner aus und wieder ein.');
     if (result === 'bad') throw new HttpError(401, 'Der Code stimmt nicht oder ist abgelaufen.');
     const token = randomBytes(32).toString('hex');
-    store.add(token, app_ ? 'Android-App' : deviceName(req.headers['user-agent']));
-    res.setHeader('Set-Cookie', cookieHeader(token));
+    store.add(token, app_ ? 'Android-App' : deviceName(req.headers['user-agent']), app_ ? 'app' : undefined);
+    if (!app_) res.setHeader('Set-Cookie', cookieHeader(token, encrypted));
     const out: RemotePairResult = app_ ? { ok: true, key: token } : { ok: true };
     res.json(out);
   });
@@ -285,6 +287,14 @@ export function registerRemote(app: Express, ctx: ServerContext, getServer?: () 
     const id = typeof req.query.id === 'string' ? req.query.id : '';
     if (!store.remove(id)) throw new HttpError(404, 'Gerät nicht gefunden');
     res.json(info(req));
+  });
+
+  // A paired device (the app with its key, too) forgets itself: record, sockets and ticket addresses go (store.onDrop).
+  app.delete('/api/remote/device/self', (req, res) => {
+    const d = devices.get(req);
+    if (!d) throw new HttpError(404, 'Nur ein gekoppeltes Gerät kann sich selbst abmelden.');
+    store.remove(d.id);
+    res.json({ ok: true });
   });
 
   // ───── WebSocket handshakes (also those forwarded from the LAN listeners) ─────

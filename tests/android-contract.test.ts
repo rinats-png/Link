@@ -86,11 +86,12 @@ describe.skipIf(!lan)('Android contract examples', () => {
     written.push(name);
   }
 
-  const call = async (base: string, method: string, url: string, body?: unknown, opts: { bearer?: boolean } = { bearer: true }) => {
+  const call = async (base: string, method: string, url: string, body?: unknown, opts: { bearer?: boolean; cookie?: string } = { bearer: true }) => {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (base === local) headers.cookie = t.ctx.auth.windowCookie();
     else if (opts.bearer) headers.authorization = `Bearer ${key}`;
+    if (base !== local && opts.cookie) headers.cookie = opts.cookie;
     const target = new URL(base + url);
     const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
       const r = (target.protocol === 'https:' ? https : http).request(target, { method, headers, rejectUnauthorized: false, agent: false }, resolve);
@@ -213,6 +214,10 @@ describe.skipIf(!lan)('Android contract examples', () => {
     const overHttp = await call(`http://${lan}:${port}`, 'GET', '/api/vault/tree');
     expect(overHttp.status).toBe(401);
     await save('error-bearer-over-http', overHttp.body);
+    // The app's key as a cookie (a browser would send that over http too) is refused like the key over http.
+    const asCookie = await call(`http://${lan}:${port}`, 'GET', '/api/vault/tree', undefined, { cookie: `aether_device=${key}` });
+    expect(asCookie.status).toBe(401);
+    await save('error-app-key-as-cookie', asCookie.body);
 
     // One example of each event the app listens to.
     await save('event-activity', firstEvent('activity', waitingActivity));
@@ -222,6 +227,11 @@ describe.skipIf(!lan)('Android contract examples', () => {
       await save(`event-${type.replace(/\./g, '-')}`, e);
     }
     await save('event-chat-status-waiting', firstEvent('chat.status', (e) => e.path === chat.path && e.status === 'waiting'));
+
+    // Last: the app forgets itself; its key is dead afterwards.
+    ws.close();
+    await save('remote-device-self', await ok('DELETE', '/api/remote/device/self'));
+    expect((await call(secure, 'GET', '/api/vault/tree')).status).toBe(401);
 
     // Nothing of the real key, address or temp folder leaks into the files.
     for (const name of written) {

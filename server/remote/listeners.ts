@@ -23,6 +23,14 @@ export const isTailscale = (ip: string): boolean => {
   return !!m && Number(m[1]) >= 64 && Number(m[1]) <= 127;
 };
 
+/**
+ * Open connections one sender address may hold on one listener: a browser opens six per host plus one WebSocket per
+ * tab, so a phone with a few tabs fits; a single machine still cannot fill the 64 places.
+ */
+export const PER_ADDRESS = 16;
+/** How long a connection may stay open before its first request (after the TLS handshake, which has its own limit). */
+const FIRST_REQUEST_MS = 10_000;
+
 interface Listener {
   server: http.Server;
   sockets: Set<Socket>;
@@ -90,20 +98,51 @@ export class LanListeners {
   }
 
   private listen(ip: string, port: number): Promise<void> {
+    // Node enforces headersTimeout and requestTimeout only on this interval (30 s by default).
+    const opts = { connectionsCheckingInterval: 1_000 };
     const server = this.tls
-      ? https.createServer({ ...this.tls.material(), minVersion: 'TLSv1.2', handshakeTimeout: 10_000 }, this.app)
-      : http.createServer(this.app);
+      ? https.createServer({ ...this.tls.material(), ...opts, minVersion: 'TLSv1.2', handshakeTimeout: 10_000 }, this.app)
+      : http.createServer(opts, this.app);
     // Open to the whole network: a few phones need few connections, and none may keep one half open for long.
     server.maxConnections = 64;
     server.headersTimeout = 10_000;
     server.requestTimeout = 120_000;
     server.keepAliveTimeout = 5_000;
     const sockets = new Set<Socket>();
-    server.on('connection', (s) => {
+    // Per sender address, so one machine cannot take all 64 places before any request reaches the gate.
+    const perAddress = new Map<string, number>();
+    server.on('connection', (s: Socket) => {
+      const from = s.remoteAddress ?? '';
+      const n = (perAddress.get(from) ?? 0) + 1;
+      if (n > PER_ADDRESS) {
+        s.destroy();
+        return;
+      }
+      perAddress.set(from, n);
       sockets.add(s);
-      s.once('close', () => sockets.delete(s));
+      s.once('close', () => {
+        sockets.delete(s);
+        const left = (perAddress.get(from) ?? 1) - 1;
+        if (left > 0) perAddress.set(from, left);
+        else perAddress.delete(from);
+      });
     });
+    // headersTimeout only covers a request that has begun: a connection that never sends one ends here.
+    const firstRequest = new Map<Socket, NodeJS.Timeout>();
+    const awaitRequest = (s: Socket) => {
+      firstRequest.set(s, setTimeout(() => s.destroy(), FIRST_REQUEST_MS).unref());
+      s.once('close', () => requested(s));
+    };
+    const requested = (s: Socket) => {
+      clearTimeout(firstRequest.get(s));
+      firstRequest.delete(s);
+    };
+    server.on(this.tls ? 'secureConnection' : 'connection', (s: Socket) => {
+      if (!s.destroyed) awaitRequest(s);
+    });
+    server.on('request', (req: http.IncomingMessage) => requested(req.socket));
     server.on('upgrade', (req, socket, head) => {
+      requested(socket as Socket);
       if (!wsAllowedForDevice(req.url ?? '/')) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();

@@ -13,7 +13,7 @@ Kennungen durch `id-1`, `messageId-1` …, Zeitpunkte durch `1764547200000` (au�
 |---|---|
 | Zugang | `https://<Adresse>:<HTTPS-Port>`; Adressen und Port aus dem QR-Code |
 | Zertifikat | selbst signiert (ECDSA P-256, CN `Aether`, ohne Adressen). Die App vertraut **nur** dem Zertifikat, dessen SHA-256 über die DER-Bytes gleich `fp` ist; keine System-CAs. Weil das Zertifikat keine Adressen trägt, prüft die App den Host-Namen nicht (der Fingerabdruck ersetzt die Prüfung). |
-| Anmeldung | `Authorization: Bearer <Geräte-Schlüssel>` (64 Hex-Zeichen) auf jeder Anfrage und beim WebSocket-Handshake. Über den unverschlüsselten Zugang (`http://…:4517`) wird der Schlüssel abgewiesen (401). |
+| Anmeldung | `Authorization: Bearer <Geräte-Schlüssel>` (64 Hex-Zeichen) auf jeder Anfrage und beim WebSocket-Handshake. Über den unverschlüsselten Zugang (`http://…:4517`) wird der Schlüssel abgewiesen (401), als Cookie `aether_device` ebenso (401, auch über https). |
 | Host-Header | muss eine eigene Adresse des Rechners sein (IP, kein Name; MagicDNS-Namen gehen nicht) |
 | `Origin` | nicht senden (oder die eigene Adresse); eine fremde Herkunft wird abgewiesen |
 | Körper | JSON, `content-type: application/json`, nicht komprimiert (`Content-Encoding` → 415) |
@@ -42,14 +42,17 @@ aether://pair?v=2&n=<Name>&h=<IP>,<IP>&p=<HTTPS-Port>&fp=<sha256-hex>&c=<Code>
 
 `POST /api/remote/pair` (ohne Anmeldung erreichbar, Körper höchstens 1 KiB)
 - Anfrage: `{ "code": "123456", "client": "android" }`
-- 200 `remote-pair.json`: `{ "ok": true, "key": "<64 hex>" }`, dazu wie immer `Set-Cookie: aether_device=…` (die App
-  braucht es nicht). Der Schlüssel steht nur in dieser Antwort; der Server speichert nur seinen Hash. Gerätename: `Android-App`.
-- 400 `client: "android"` über http (der Code bleibt dabei gültig) · 401 Code falsch oder abgelaufen · 403 Fernzugriff aus ·
+- 200 `remote-pair.json`: `{ "ok": true, "key": "<64 hex>" }`, ohne `Set-Cookie`. Der Schlüssel steht nur in dieser
+  Antwort; der Server speichert nur seinen Hash und merkt sich das Gerät als App-Gerät (Schlüssel nur als Bearer über https).
+  Gerätename: `Android-App`.
+- 400 `client: "android"` über http (ein richtiger Code ist danach verbraucht, er war im Klartext unterwegs; am Rechner
+  steht ein neuer) · 401 Code falsch oder abgelaufen · 403 Fernzugriff aus ·
   413 Körper zu groß · 429 Drosselung (5 Fehlversuche je Adresse und Minute; 20 je Stunde insgesamt sperren bis zum Aus/Ein)
-- Ohne `client` bleibt die Antwort `{ "ok": true }` (Browser).
+- Ohne `client` bleibt die Antwort `{ "ok": true }` mit Geräte-Cookie (Browser; über https mit `Secure`).
 
 Nach dem Koppeln gelten für die App dieselben Regeln wie für jedes gekoppelte Gerät: höchstens 8 Geräte (das am längsten
-ungenutzte fliegt raus), 30 Tage ungenutzt → verfallen, Entkoppeln nur am Rechner. In allen drei Fällen antwortet jede
+ungenutzte fliegt raus), 30 Tage ungenutzt → verfallen, Entkoppeln am Rechner oder durch die App selbst
+(`DELETE /api/remote/device/self`). In den ersten drei Fällen antwortet jede
 Anfrage mit 401 `error-unpaired.json` (`{ "error": "Dieses Gerät ist nicht gekoppelt.", "pair": true }`), offene WebSockets
 werden sofort getrennt. Die App behandelt `pair: true` als „neu koppeln“.
 
@@ -77,7 +80,7 @@ Alle mit `Authorization: Bearer`. Beispiel-Dateien in Klammern.
 | `POST /api/vault/move` | `{ from, to }` → `{ path }` (`vault-move.json`) | 400 · 403 (Datei → `.chat`, Chat → kein `.chat`) · 409 Ziel existiert |
 | `DELETE /api/vault/file?path=` | `{ trashId }` (in den Papierkorb) | 400 Wurzel · 404 |
 | `GET /api/chats/get?path=` | `ChatFile` mit Live-Stand (`chats-get.json`; mit offener Rückfrage in `pending`: `chats-get-waiting.json`) | 400 keine `.chat` · 404 · 422 beschädigt |
-| `POST /api/chats/send` | `{ path, text, model? }` → `{ messageId }` (`chats-send.json`); arbeitet der Chat schon: **409** `{ queued: true, id }` (eingereiht, kein Fehler) | 400 leer / Modellname · 404 |
+| `POST /api/chats/send` | `{ path, text, model? }` → `{ messageId }` (`chats-send.json`; `via` ignoriert der Server bei Geräten); arbeitet der Chat schon: **409** `{ queued: true, id }` (eingereiht, kein Fehler) | 400 leer / Modellname · 404 |
 | `POST /api/chats/stop` | `{ path }` → `{}` (`chats-stop.json`) | 400 |
 | `POST /api/chats/answer` | `{ path, requestId, answer }` → `{}` (`chats-answer.json`); `answer`: `{ kind: "permission", decision: "allow" \| "always" \| "deny", note? }` oder `{ kind: "question", answers: string[][] }` (je Frage die gewählten Labels) | 400 passt nicht zur Rückfrage · 404 keine offene Rückfrage mit dieser Kennung |
 | `PATCH /api/chats/meta` | `{ path, model?, permission?, icon?, instructions?, effort? }` → `ChatFile` | 400 · 403 (Rechte erhöhen, KI wechseln) |
@@ -87,8 +90,9 @@ Alle mit `Authorization: Bearer`. Beispiel-Dateien in Klammern.
 | `GET /api/search?q=&limit=` | `SearchHit[]` (`search.json`) | – |
 | `GET /api/settings` | `Settings` (`settings.json`) | – |
 | `PUT /api/settings` | `Partial<Settings>` → `Settings` (`settings-put.json`) | 403 gesperrte Felder |
+| `DELETE /api/remote/device/self` | `{ ok: true }` (`remote-device-self.json`): das Gerät meldet sich selbst ab; sein Datensatz, offene WebSockets und Ticket-Adressen enden, der Schlüssel gilt danach nicht mehr (401) | 404 kein gekoppeltes Gerät (z. B. das Fenster am Rechner) |
 
-Unverschlüsselt mit Schlüssel: 401 `error-bearer-over-http.json`. Ohne oder mit unbekanntem Schlüssel: 401 `error-unpaired.json`.
+Unverschlüsselt mit Schlüssel: 401 `error-bearer-over-http.json`. Schlüssel als Cookie: 401 `error-app-key-as-cookie.json`. Ohne oder mit unbekanntem Schlüssel: 401 `error-unpaired.json`.
 
 ## WebSocket `/ws`
 

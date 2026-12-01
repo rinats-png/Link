@@ -74,7 +74,8 @@ export function registerAgents(app: Express, ctx: ServerContext): void {
     if (caller?.kind === 'agent') await engineOf(ctx)?.agentMaySend(b.path, caller.grant.permission());
     if (typeof b.model === 'string' && b.model && !MODEL_RE.test(b.model)) throw new HttpError(400, 'Ungültiger Modellname');
     const result = await chats.send(requireString(b.path, 'path'), typeof b.text === 'string' ? b.text : '', {
-      via: parseVia(b.via),
+      // Where a message came from (flow, schedule, card …) is set by the server's own parts; a phone's message is just typed.
+      via: caller?.kind === 'device' ? undefined : parseVia(b.via),
       attachments: parseAttachments(b.attachments),
       ...(typeof b.model === 'string' && b.model ? { model: b.model } : {}),
     });

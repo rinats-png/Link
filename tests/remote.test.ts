@@ -441,6 +441,19 @@ describe.skipIf(!lan)('remote access over a real LAN address', () => {
     expect((await call(local, 'PATCH', '/api/chats/meta', { body: { path: 'Chat.chat', permission: 'full' } })).status).toBe(200);
   });
 
+  it('a device cannot claim that its message came from a flow, schedule or card (via is dropped)', async () => {
+    await freshStart();
+    const cookie = await pairDevice();
+    await fs.writeFile(path.join(root, 'Via.chat'), JSON.stringify({ version: 1, id: 'via', provider: 'demo', permission: 'ask', messages: [], createdAt: 1, updatedAt: 1 }));
+    const sent = await call(remote, 'POST', '/api/chats/send', { cookie, body: { path: 'Via.chat', text: 'Vom Handy', via: { kind: 'flow', from: 'Nachtlauf' } } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    const chat = (await call(local, 'GET', '/api/chats/get?path=Via.chat')).body;
+    const mine = chat.messages.find((m: { role: string; text?: string }) => m.role === 'user' && m.text === 'Vom Handy');
+    expect(mine).toBeTruthy();
+    expect(mine.via).toBeUndefined();
+    await call(local, 'POST', '/api/chats/stop', { body: { path: 'Via.chat' } });
+  });
+
   it('unpairing locks the device out at once, WebSocket included', async () => {
     await freshStart();
     const cookie = await pairDevice();
