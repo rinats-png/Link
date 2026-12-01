@@ -17,6 +17,7 @@ npm run desktop:build | desktop:dev | desktop:dist | desktop:dist:win   Desktop-
 ```
 Die Electron-Hülle liegt in `desktop/` (`main.ts` Fenster und Server-Wirt, `server-host.ts`, `frames.ts`, `path-env.ts`, `status.ts`,
 `electron-builder.yml`); sie ist in `docs/DESKTOP.md` beschrieben, der Windows-Build in `docs/WINDOWS-BUILD.md`.
+Die Android-App liegt in `android/` (eigenes Gradle-Projekt, Bauen und Abnahme: `docs/ANDROID.md`); ihr Vertrag mit dem Server: `docs/ANDROID-API.md`.
 Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim Start die Adresse zum Anmelden aus
 (`…/auth?token=…`, gilt einmal; danach steht die nächste im Terminal). App-Daten: siehe „App-Daten und Autorität“.
 
@@ -35,7 +36,7 @@ Leere/fehlende Vault wird beim Start aus `seed/` befüllt. Der Server gibt beim 
 | `project/` | Arbeitsordner lesen, einzelne Textdateien bearbeiten, Git-Stand, „Gerade in Arbeit“ | `/api/project/*` |
 | `search/` · `usage/` · `skills/` | Volltextsuche · Verbrauch · Skills | `/api/search` · `/api/usage` · `/api/skills` |
 | `term/` | Terminal über WebSocket | `/ws/term` |
-| `remote/` | Fernzugriff im lokalen Netz und über Tailscale, Kopplung (Browser und Android-App), HTTPS-Zugang | `/api/remote*`, `/pair` |
+| `remote/` | Fernzugriff im lokalen Netz und über Tailscale, Kopplung (Browser und Android-App), HTTPS-Zugang | `/api/remote*` (auch `DELETE /api/remote/device/self`), `/pair` |
 | `health.ts` | Hinweise ohne eigenes Ereignis (gesicherte kaputte Dateien, ausgefallener Watcher) | `/api/health` |
 | `security.ts` · `secrets.ts` | Herkunftsprüfung für `/api` und Upgrades · gemeinsame Liste der Geheimnis-Dateien | — |
 | `hub.ts` · `bus.ts` | WebSocket `/ws` (`hello` beim Verbinden) · interner Ereignisbus (`BusEvents`) | `/ws` |
@@ -157,9 +158,11 @@ Anfrage an `/api`, `/vault-raw` oder einen WebSocket muss es zeigen:
 - **Karte**: ihre Sandbox sendet kein Cookie; `/vault-raw/x.html` leitet auf `/vault-raw/~<Ticket>/x.html` um, das Ticket
   gilt für die Dateien ihres Ordners (im Vault-Wurzelordner nur für die Karte selbst). `?ticket=1` gibt für jede andere
   Datei ein Ticket nur für diese Datei. Entkoppeln eines Geräts und Ausschalten des Fernzugriffs machen alle Tickets ungültig.
-- **Gekoppeltes Gerät**: eigenes Cookie, nie von Loopback (`docs/REMOTE.md`). Die Android-App zeigt denselben Geräte-Schlüssel
-  als `Authorization: Bearer`; das gilt nur auf dem HTTPS-Zugang des Fernzugriffs (TLS-Socket, selbst signiertes Zertifikat
-  aus `<appDir>/remote-cert.pem`, die App pinnt den Fingerabdruck), über http nie (`docs/ANDROID-API.md`).
+- **Gekoppeltes Gerät**: eigenes Cookie (über den HTTPS-Zugang `Secure`), nie von Loopback (`docs/REMOTE.md`). Die Android-App
+  (Gerät mit `kind: "app"`) zeigt ihr Geräte-Token ausschließlich als `Authorization: Bearer`; das gilt nur auf dem HTTPS-Zugang des
+  Fernzugriffs (TLS-Socket, selbst signiertes Zertifikat aus `<appDir>/remote-cert.pem`, die App pinnt den Fingerabdruck), über http
+  und als Cookie nie (`docs/ANDROID-API.md`). Ein Gerät meldet sich mit `DELETE /api/remote/device/self` selbst ab und kann `via`
+  bei `chats/send` nicht setzen. Je Absenderadresse höchstens 16 Verbindungen je Zusatz-Listener, Leerlauf ohne Anfrage endet nach 10 s.
 Routen fragen `callerOf(req)` (`window` | `device` | `agent` | `ticket`). Der Hauptserver bindet nur an `127.0.0.1`.
 
 Dazu wie bisher: `/api` und alle WebSocket-Handshakes nehmen nur Anfragen von der eigenen Seite an (Host, Origin,
@@ -190,7 +193,8 @@ entpackt (`inflate: false`); was ohne Kopplung von außen erreichbar ist, liest 
   den früheren Pfad) und von Hand; eine eingebaute Wiederherstellung gibt es nicht.
 - **Parallele Agenten:** `maxConcurrentAgents: 0` heißt unbegrenzt (Vorgabe). Das Kostenbudget für Flows (`budget.maxCostUsd`) und
   Zeitpläne ist optional und standardmäßig aus; wer Läufe über Nacht laufen lässt, sollte eines setzen.
-- **Fernzugriff ohne HTTPS:** Die Verbindung zum Handy ist unverschlüsselt (`docs/REMOTE.md`); in fremden Netzen VPN verwenden.
+- **Fernzugriff im Browser ohne HTTPS:** Der Browser-Zugang zum Handy ist über http unverschlüsselt (`docs/REMOTE.md`); in fremden Netzen
+  VPN verwenden. Die Android-App (`docs/ANDROID.md`) nutzt den verschlüsselten HTTPS-Zugang.
 
 ## Konventionen
 - Vault-Pfade: POSIX, relativ, ohne führenden Slash; Wurzel = `""`.

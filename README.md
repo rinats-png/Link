@@ -59,7 +59,7 @@ einem kleinen Beispiel gefüllt.
 | Karten | Mini-Apps als eine HTML-Datei, in einer Sandbox ohne Netz, mit eigenem Datenspeicher. |
 | Dock | Terminal (Sitzungen überleben das Neuladen), Projektdateien mit Git-Status, Dateibetrachter. |
 | Überblick | „Braucht dich“ sammelt alle Rückfragen; Verbrauch nach Tag, Modell, Ordner, Chat; Zeitpläne; Volltextsuche; Skills. |
-| Fernzugriff | Im eigenen Netz per Kopplungs-Code und QR, mit Handy-Ansicht. Unverschlüsselt (http) — Details in [`docs/REMOTE.md`](docs/REMOTE.md). |
+| Fernzugriff | Im eigenen Netz per Kopplungs-Code und QR, mit Handy-Ansicht im Browser (unverschlüsselt über http) und der Android-App (verschlüsselt, siehe unten). Details: [`docs/REMOTE.md`](docs/REMOTE.md). |
 
 ## Bilder
 
@@ -92,6 +92,7 @@ server/           Node + TypeScript: vault, agents (Laufzeit, Provider), flows, 
 web/src/          React: app (Shell), canvas (+ flow), views (chat, note, card, image, web, diff),
                   focus, dock, panels, remote, lib, store, styles, ui
 desktop/          Electron-Hülle (Fenster, Server-Wirt, Installer)
+android/          Android-App (Kotlin, Compose; Gradle-Projekt, siehe docs/ANDROID.md)
 bin/              aether-ctl (Kommandozeile für Agenten)
 scripts/          Werkzeuge einrichten, Server und Desktop bündeln, Windows-Build, eigene Dev-Instanzen
 site/             Startseite (statisch)
@@ -101,8 +102,16 @@ docs/             Analyse, Design-Leitfaden, Module, Provider, Flows, Fernzugrif
 ```
 
 Mehr: [`docs/MODULES.md`](docs/MODULES.md) · [`docs/DESIGN.md`](docs/DESIGN.md) · [`docs/PROVIDERS.md`](docs/PROVIDERS.md) ·
-[`docs/FLOWS.md`](docs/FLOWS.md) · [`docs/REMOTE.md`](docs/REMOTE.md) · [`docs/DESKTOP.md`](docs/DESKTOP.md) ·
+[`docs/FLOWS.md`](docs/FLOWS.md) · [`docs/REMOTE.md`](docs/REMOTE.md) · [`docs/ANDROID.md`](docs/ANDROID.md) · [`docs/DESKTOP.md`](docs/DESKTOP.md) ·
 [`docs/WINDOWS-BUILD.md`](docs/WINDOWS-BUILD.md) · [`docs/reviews/`](docs/reviews/)
+
+## Android-App
+
+Eine native App (Kotlin, Jetpack Compose) bedient den Server auf dem Laptop vom Handy aus: Rückfragen beantworten, Chats und Notizen
+lesen und schreiben, im WLAN und von unterwegs über Tailscale. Sie koppelt per QR-Code, vertraut nur dem Zertifikat des Laptops
+(Fingerabdruck) und bleibt eine Ergänzung der Handy-Ansicht, nicht ihr Ersatz. Gebaut und ohne Gerät getestet, noch nicht auf einem
+echten Handy geprüft. Beschreibung: [`docs/ANDROID.md`](docs/ANDROID.md), Prüfplan fürs Handy:
+[`docs/ANDROID-PRUEFPLAN.md`](docs/ANDROID-PRUEFPLAN.md), Schnittstelle: [`docs/ANDROID-API.md`](docs/ANDROID-API.md).
 
 ## Stand und Grenzen
 
@@ -115,7 +124,9 @@ Eine frühe Version, in einer langen Sitzung von mehreren KI-Agenten gebaut. Ehr
   (Mitschnitte ohne Anmeldung, `tests/fixtures/`); nie angemeldet gelaufen.
 - **Linux** ist die Hauptplattform. Für Windows gibt es einen Build (`docs/WINDOWS-BUILD.md`, unter Wine geprüft) und eigene Tests;
   auf echtem Windows und auf macOS ist Aether ungeprüft (Terminal, Pfade, Dateiüberwachung).
-- **Fernzugriff** ist nur im Testbrowser mit Handy-Profil geprüft, nicht mit einem echten Telefon, und unverschlüsselt.
+- **Fernzugriff** ist nur im Testbrowser mit Handy-Profil geprüft, nicht mit einem echten Telefon; im Browser läuft er über http
+  unverschlüsselt. Die Android-App ist mit automatischen Tests und einem Integrationstest gegen einen echten Server geprüft, aber nicht
+  auf einem echten Handy (Prüfplan: `docs/ANDROID-PRUEFPLAN.md`).
 - **Sicherheit:** Drei Reviews mit Behebung liegen in `docs/reviews/`. Ein Agent mit „Alles erlaubt“ darf wirklich
   alles; Aether ist für den eigenen Rechner gedacht, nicht für fremde Nutzer.
 - **Bewusst nicht gebaut:** Plugin-Marktplatz, Spracheingabe, Skins und Wallpaper des Vorbilds, Rangliste, Maskottchen.

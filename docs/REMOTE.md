@@ -6,21 +6,23 @@ dem Aether-Server auf dem Rechner, im eigenen Netz. Code: `server/remote/**`, `w
 
 ## Einschalten
 Einstellungen → **Fernzugriff** (oder Befehl „Fernzugriff …“): Schalter an, QR-Code scannen oder die Adresse eintippen,
-den sechsstelligen Code auf dem Handy eingeben. Das Handy bekommt ein Geräte-Cookie und bleibt gekoppelt.
+den sechsstelligen Code auf dem Handy eingeben. Ein Browser bekommt ein Geräte-Cookie, die Android-App ein Geräte-Token; beide bleiben gekoppelt.
 Aus ist der Normalzustand: Aether hört sonst nur auf `127.0.0.1`. Eingeschaltet öffnet der Server eigene Listener auf den
 Adressen des Rechners im LAN/VPN; eine Firewall (unter Windows der Dialog „Zugriff zulassen“) fragt typischerweise erst dann
 nach, und ein „Abbrechen“ dort sperrt das Handy aus. Schlägt das Einschalten fehl (keine Netzadresse, Port belegt), antwortet
 `PUT /api/remote` mit 500 und schaltet zurück; das Fenster zeigt die Gründe in `problems`.
 
 ## Ehrlich vorweg
-- **Im Browser unverschlüsselt (http).** Die Android-App nutzt einen eigenen, verschlüsselten Zugang (unten, „Android-App“). Jeder im selben WLAN, der den Verkehr mitschneidet, kann ihn lesen, auch das Cookie. Darum nur
-  in Netzen, denen du traust. Nicht in Hotel-, Café- oder Büro-WLAN einschalten.
+- **Im Browser über http unverschlüsselt.** Die Android-App nutzt den verschlüsselten HTTPS-Zugang (unten, „Android-App“); den
+  erreicht auch ein Browser unter `https://<IP>:<HTTPS-Port>/pair`, mit Zertifikatswarnung (selbst signiert). Über http kann jeder im
+  selben WLAN, der den Verkehr mitschneidet, alles lesen, auch das Cookie. Darum nur in Netzen, denen du traust. Nicht in Hotel-,
+  Café- oder Büro-WLAN einschalten.
 - **Ein gekoppeltes Gerät kann alles auslösen, was deine Chats ohnehin dürfen.** Ein Chat mit „Alles erlaubt“ führt auch vom
   Handy aus Befehle aus, und eine Rückfrage „Darf ich das ausführen?“ lässt sich vom Handy aus bejahen. Das Handy kann die
   Rechte eines Chats nicht erhöhen, nur verringern. Koppel nur Geräte, die dir gehören.
-- **Das Cookie kann nicht `Secure` sein** (das gibt es nur über https). Wer im selben Netz mitliest, sieht es und kann das Gerät
-  übernehmen, bis du es entkoppelst. Darum nur in Netzen, denen du traust; für fremde Netze ist ein VPN (z. B. Tailscale)
-  nötig, nicht eine Portfreigabe.
+- **Das Browser-Cookie ist nur über https `Secure`.** Wer sich über den HTTPS-Zugang koppelt, bekommt es mit `Secure` und es geht nie
+  über http. Über http gekoppelt ist es nicht `Secure`: Wer im selben Netz mitliest, sieht es und kann das Gerät übernehmen, bis du
+  es entkoppelst. Für fremde Netze ist ein VPN (z. B. Tailscale) nötig, nicht eine Portfreigabe.
 - **Von unterwegs:** über ein privates Netz wie Tailscale. Dessen Adresse des Rechners (`100.x.y.z:Port`) im Handy öffnen;
   Aether hört auch auf diese Schnittstelle, und die Host-Prüfung lässt die eigenen Schnittstellen-Adressen zu. Nicht
   per Portfreigabe ins offene Internet stellen. Namen (MagicDNS) lässt die Host-Prüfung nicht zu, nur IP-Adressen.
@@ -66,6 +68,12 @@ zählt der letzte Eintrag von `X-Forwarded-For` (den hängt der Proxy an), damit
 | `PUT /api/settings` mit geändertem `defaultPermission`, `defaultProvider`, `defaultModel`, `routing`, `editor` oder `maxConcurrentAgents` | weiten aus, was Agenten dürfen, oder starten Programme (Thema, Akzent, Benachrichtigungen gehen) |
 | jeder WebSocket außer `/ws` | gilt für alles, was nicht vom Rechner kommt, gleich wie der Pfad geschrieben ist |
 
+Ein Gerät kann nicht angeben, woher eine Nachricht kam: bei `POST /api/chats/send` ignoriert der Server `via` (Flow, Zeitplan, Karte,
+Review) von Geräten; die setzen nur die eigenen Teile des Servers.
+
+Randfälle: Ein ungültiger `permission`-Wert von einem Gerät ergibt 403 („nur verringern“), nicht 400; die gesperrten Einstellungen
+vergleicht der Server als JSON-Text, ein `routing` mit anderer Schlüsselreihenfolge zählt deshalb als Änderung (403).
+
 Erlaubt bleibt der Rest: Chats lesen, senden, stoppen, beantworten, Chat-Einstellungen (Modell, Name, Anweisungen), Vault
 lesen und schreiben, bestätigte Flows starten, Suche, Einstellungen (außer den genannten). Auch **Löschen** einer Chat-Datei ist
 erlaubt: sie landet im Papierkorb und lässt sich zurückholen. Selbst wenn ein Gerät eine
@@ -87,21 +95,25 @@ kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
   macht den Code ungültig und gilt für **alle** Adressen, bis die Stunde um ist: auch ein neuer Code hilft in der Zeit nicht
   (Schutz gegen Durchprobieren). Die Antwort sagt dann: Fernzugriff am Rechner aus- und wieder einschalten (setzt die Zähler zurück).
   Die Adresse zählt hinter dem Vite-Entwicklungs-Proxy der letzte `X-Forwarded-For`-Eintrag, also die des Handys, nicht die des Proxys.
-- Erfolg: 32 zufällige Bytes als Cookie `aether_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage). Gespeichert wird
+- Erfolg: 32 zufällige Bytes als Cookie `aether_device` (`HttpOnly`, `SameSite=Strict`, `Path=/`, 180 Tage; über den HTTPS-Zugang
+  zusätzlich `Secure`). Die Android-App bekommt sie als Geräte-Token im JSON, ohne Cookie. Gespeichert wird
   nur der SHA-256-Hash plus Name (grob aus dem User-Agent: iPhone, iPad, Android, Browser), Erstzeitpunkt und „zuletzt
   gesehen“ (höchstens einmal pro Minute aktualisiert). Der Vergleich läuft in konstanter Zeit.
 - Höchstens 8 Geräte; das am längsten ungenutzte fliegt raus. 30 Tage ungenutzt: das Gerät verfällt.
-- Entkoppeln (`DELETE /api/remote/device?id=`, nur am Rechner) sperrt sofort. In allen drei Fällen — entkoppelt, von einem
+- Entkoppeln (`DELETE /api/remote/device?id=` am Rechner, oder `DELETE /api/remote/device/self`: ein gekoppeltes Gerät, auch die App,
+  meldet sich selbst ab) sperrt sofort. In allen drei Fällen — entkoppelt, von einem
   neunten Gerät verdrängt, verfallen — werden die offenen WebSockets des Geräts getrennt (`DeviceStore.onDrop`), und alle
   bis dahin ausgegebenen Ticket-Adressen werden ungültig (ebenso beim Ausschalten).
 - Was ohne Kopplung erreichbar ist (Kopplungsroute, Kopplungsseite, Symbole, Ticket-Adressen), liest höchstens 1 KiB,
-  unkomprimiert, egal mit welcher Methode, Pfad-Schreibweise oder wie der Körper ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64) und Wartezeiten.
+  unkomprimiert, egal mit welcher Methode, Pfad-Schreibweise oder wie der Körper ankommt (413/415). Die Zusatz-Listener begrenzen Verbindungen (64 je Listener, davon höchstens 16 je Absenderadresse) und Wartezeiten
+  (Handshake 10 s; eine Verbindung ohne erste Anfrage endet nach 10 s; Prüfabstand 1 s, damit die Zeitgrenzen greifen).
   Ausschalten schließt die Listener und trennt alle Geräte; die gekoppelten Geräte bleiben gespeichert.
 
 **Android-App** (`docs/ANDROID.md`, Schnittstelle `docs/ANDROID-API.md`):
 - **Zertifikat:** Beim ersten Einschalten erzeugt der Server ein Schlüsselpaar (ECDSA P-256) und ein selbst signiertes
-  Zertifikat (`server/remote/tls.ts`, mit `pkijs`), abgelegt in den App-Daten als `remote-key.pem` und `remote-cert.pem`
-  (Dateirechte 0600, nie in der Vault) und danach wiederverwendet. Passen die Dateien nicht zusammen, entsteht ein neues
+  Zertifikat (`server/remote/tls.ts`, mit `pkijs`, einer direkten Abhängigkeit), 20 Jahre gültig (Beginn einen Tag zurück), abgelegt in
+  den App-Daten als `remote-key.pem` und `remote-cert.pem` (Dateirechte 0600, auch beim Wiederverwenden gesetzt; nie in der Vault)
+  und danach wiederverwendet. TLS mindestens 1.2, Handshake-Zeitgrenze 10 s. Erneuern geht nur durch Löschen der Dateien. Passen die Dateien nicht zusammen, entsteht ein neues
   Paar (die App muss neu koppeln). Das Zertifikat trägt keine Adressen; die App erkennt den Rechner am SHA-256-Fingerabdruck
   (DER), den der QR-Code mitbringt, und vertraut keiner Zertifizierungsstelle.
 - **HTTPS-Zugang:** auf denselben Adressen wie der LAN-Zugang ein zweiter Listener mit eigenem Port (beim ersten Mal Port + 1,
@@ -109,11 +121,15 @@ kommt, grundsätzlich zu. Auch der LAN-Listener leitet nur `/ws` weiter.
   `/ws`. Neue Adressen (Tailscale startet nach Aether, WLAN-Wechsel) zieht derselbe 10-Sekunden-Takt nach wie beim HTTP-Zugang.
   `GET /api/remote` nennt `addresses` (Tailscale-Adressen aus 100.64.0.0/10 mit `tailscale: true`) und `https`
   (`port`, `urls`, `fingerprint`); `appPairUrl` (`aether://pair?v=2&…`, mit Code) nur dem Rechner. Schlägt der Zugang fehl,
-  steht der Grund in `problems`; der Browser-Zugang läuft weiter.
-- **Kopplung:** `POST /api/remote/pair` mit `client: "android"` gibt den Geräte-Schlüssel zusätzlich im JSON zurück (`key`),
-  nur über den HTTPS-Zugang (über http: 400, bevor der Code verbraucht wird). Gerätename `Android-App`.
-- **Anmeldung:** `Authorization: Bearer <Schlüssel>` gilt wie das Cookie, aber **nur** auf dem HTTPS-Zugang (erkannt am
-  TLS-Socket, den nur dieser Listener hat). Über http wird ein Schlüssel abgewiesen (401). Alle Grenzen für Geräte, Drosselung,
+  steht der Grund in `problems`; der Browser-Zugang läuft weiter. Die Kopplungsseite sagt „Die Verbindung ist nicht verschlüsselt“
+  nur über http. `https` in `GET /api/remote` erscheint nur, wenn das Zertifikat bereit ist und mindestens eine HTTPS-Adresse offen ist.
+- **Kopplung:** `POST /api/remote/pair` mit `client: "android"` gibt das Geräte-Token im JSON zurück (`key`), ohne `Set-Cookie`,
+  nur über den HTTPS-Zugang. Über http antwortet der Server 400, und ein richtiger Code ist danach **verbraucht** (er war im Klartext
+  unterwegs; am Rechner steht ein neuer). Gerätename `Android-App`; der Server merkt das Gerät als App-Gerät (`kind: "app"`).
+- **Anmeldung:** `Authorization: Bearer <Token>` gilt wie das Cookie, aber **nur** auf dem HTTPS-Zugang (erkannt am
+  TLS-Socket, den nur dieser Listener hat). Über http wird ein Token abgewiesen (401). Das Token eines App-Geräts gilt ausschließlich
+  als Bearer: als Cookie, auch über https, 401. Schickt jemand Cookie und Bearer zugleich, hat das Cookie Vorrang; ein unbekanntes
+  Cookie ergibt 401 `pair: true`. Alle Grenzen für Geräte, Drosselung,
   Höchstzahl, Verfallen, Entkoppeln gelten unverändert; Entkoppeln trennt auch WebSockets, die mit dem Schlüssel geöffnet
   wurden, und macht Ticket-Adressen ungültig.
 
