@@ -14,8 +14,8 @@ class QrDecoder {
     }
 
     fun decode(luma: ByteArray, width: Int, height: Int, stride: Int = width): String? {
-        val source = PlanarYUVLuminanceSource(luma, stride, height, 0, 0, width, height, false)
         return try {
+            val source = PlanarYUVLuminanceSource(luma, stride, height, 0, 0, width, height, false)
             reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
         } catch (e: Exception) {
             // Not found, unreadable, or ZXing tripping over a damaged frame: wait for the next frame.

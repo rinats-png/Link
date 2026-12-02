@@ -130,16 +130,21 @@ private fun CameraFinder(onResult: (String) -> Unit) {
                         val decoder = QrDecoder()
                         val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                         analysis.setAnalyzer(executor) { image ->
-                            image.use {
-                                val plane = it.planes[0]
-                                val stride = plane.rowStride
-                                val buffer = plane.buffer
-                                val bytes = ByteArray(stride * it.height)
-                                buffer.get(bytes, 0, minOf(buffer.remaining(), bytes.size))
-                                val text = decoder.decode(bytes, it.width, it.height, stride)
-                                if (text != null && text.startsWith("aether://", ignoreCase = true) && done.compareAndSet(false, true)) {
-                                    ContextCompat.getMainExecutor(context).execute { deliver(text) }
+                            // This runs on a camera thread: whatever goes wrong with one frame must not end the app.
+                            try {
+                                image.use {
+                                    val plane = it.planes[0]
+                                    val stride = plane.rowStride
+                                    val buffer = plane.buffer
+                                    val bytes = ByteArray(stride * it.height)
+                                    buffer.get(bytes, 0, minOf(buffer.remaining(), bytes.size))
+                                    val text = decoder.decode(bytes, it.width, it.height, stride)
+                                    if (text != null && text.startsWith("aether://", ignoreCase = true) && done.compareAndSet(false, true)) {
+                                        ContextCompat.getMainExecutor(context).execute { deliver(text) }
+                                    }
                                 }
+                            } catch (_: Exception) {
+                                // next frame
                             }
                         }
                         provider.unbindAll()
