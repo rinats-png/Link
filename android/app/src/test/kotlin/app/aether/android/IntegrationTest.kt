@@ -94,7 +94,8 @@ class IntegrationTest {
                 val messageId = repo.send(chat.path, "Eine frage bitte").messageId!!
                 withTimeout(30_000) { while (repo.chat(chat.path).pending.isNullOrEmpty()) delay(50) }
                 val question = repo.chat(chat.path).pending!!.single() as AgentRequest.Question
-                assertTrue(events.any { it is ServerEvent.ChatStatus && it.path == chat.path && it.status == "waiting" })
+                // The status event and the pending request travel separately; either may land first.
+                withTimeout(5_000) { while (events.none { it is ServerEvent.ChatStatus && it.path == chat.path && it.status == "waiting" }) delay(25) }
                 repo.answer(chat.path, question.id, AgentAnswer.Question(listOf(listOf("Schlicht"))))
 
                 withTimeout(30_000) {

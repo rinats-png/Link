@@ -4,9 +4,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
-import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 
 /** Finds a QR code in a greyscale frame (the camera's Y plane). [stride] is the row length in bytes. */
@@ -19,9 +17,8 @@ class QrDecoder {
         val source = PlanarYUVLuminanceSource(luma, stride, height, 0, 0, width, height, false)
         return try {
             reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
-        } catch (e: NotFoundException) {
-            null
-        } catch (e: ReaderException) {
+        } catch (e: Exception) {
+            // Not found, unreadable, or ZXing tripping over a damaged frame: wait for the next frame.
             null
         } finally {
             reader.reset()

@@ -57,6 +57,18 @@ class AppGraph(private val context: Context) {
 
 class AetherApplication : Application() {
     val graph by lazy { AppGraph(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Keeps the last crash on the phone (never sent anywhere) so the next start can show it.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { crashFile(this).writeText(error.stackTraceToString().take(8_000)) }
+            previous?.uncaughtException(thread, error)
+        }
+    }
 }
+
+fun crashFile(context: Context) = java.io.File(context.filesDir, "last-crash.txt")
 
 val Context.aetherGraph: AppGraph get() = (applicationContext as AetherApplication).graph

@@ -86,7 +86,28 @@ private fun CameraFinder(onResult: (String) -> Unit) {
     val deliver by rememberUpdatedState(onResult)
     val done = remember { AtomicBoolean(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
+    val alive = remember { AtomicBoolean(true) }
+    var bound by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            alive.set(false)
+            runCatching { bound?.unbindAll() }
+            executor.shutdown()
+        }
+    }
+
+    val message = failure
+    if (message != null) {
+        Box(Modifier.fillMaxSize()) {
+            EmptyState(
+                AetherIcons.Camera, "Kamera lässt sich nicht starten",
+                "$message Kopiere am Laptop die Kopplungsadresse und füge sie auf der vorigen Seite ein.",
+                Modifier.align(Alignment.Center),
+            )
+        }
+        return
+    }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         AndroidView(
@@ -95,25 +116,38 @@ private fun CameraFinder(onResult: (String) -> Unit) {
                 val view = PreviewView(ctx)
                 val future = ProcessCameraProvider.getInstance(ctx)
                 future.addListener({
-                    val provider = future.get()
-                    val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                    val decoder = QrDecoder()
-                    val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-                    analysis.setAnalyzer(executor) { image ->
-                        image.use {
-                            val plane = it.planes[0]
-                            val stride = plane.rowStride
-                            val buffer = plane.buffer
-                            val bytes = ByteArray(stride * it.height)
-                            buffer.get(bytes, 0, minOf(buffer.remaining(), bytes.size))
-                            val text = decoder.decode(bytes, it.width, it.height, stride)
-                            if (text != null && text.startsWith("aether://", ignoreCase = true) && done.compareAndSet(false, true)) {
-                                ContextCompat.getMainExecutor(context).execute { deliver(text) }
+                    if (!alive.get()) return@addListener
+                    // A missing or busy camera must end in a message, never in a crash.
+                    try {
+                        val provider = future.get()
+                        val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
+                            .firstOrNull { runCatching { provider.hasCamera(it) }.getOrDefault(false) }
+                        if (selector == null) {
+                            failure = "Dieses Gerät meldet keine Kamera."
+                            return@addListener
+                        }
+                        val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+                        val decoder = QrDecoder()
+                        val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                        analysis.setAnalyzer(executor) { image ->
+                            image.use {
+                                val plane = it.planes[0]
+                                val stride = plane.rowStride
+                                val buffer = plane.buffer
+                                val bytes = ByteArray(stride * it.height)
+                                buffer.get(bytes, 0, minOf(buffer.remaining(), bytes.size))
+                                val text = decoder.decode(bytes, it.width, it.height, stride)
+                                if (text != null && text.startsWith("aether://", ignoreCase = true) && done.compareAndSet(false, true)) {
+                                    ContextCompat.getMainExecutor(context).execute { deliver(text) }
+                                }
                             }
                         }
+                        provider.unbindAll()
+                        provider.bindToLifecycle(owner, selector, preview, analysis)
+                        bound = provider
+                    } catch (e: Exception) {
+                        failure = "Fehler: ${e.javaClass.simpleName}."
                     }
-                    provider.unbindAll()
-                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 }, ContextCompat.getMainExecutor(ctx))
                 view
             },

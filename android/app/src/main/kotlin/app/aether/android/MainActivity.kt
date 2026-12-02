@@ -1,5 +1,8 @@
 package app.aether.android
 
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -34,6 +37,7 @@ class MainActivity : FragmentActivity() {
         val store = ThemeStore(applicationContext)
         val guard = BiometricGuard(this)
         if (savedInstanceState == null) openChat.value = intent.getStringExtra(Notifier.ExtraChat)
+        if (savedInstanceState == null) showLastCrash()
         setContent {
             val id by store.paletteId.collectAsStateWithLifecycle(DefaultPaletteId)
             val chat by openChat.collectAsStateWithLifecycle()
@@ -60,6 +64,20 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    private fun showLastCrash() {
+        val file = crashFile(this)
+        val text = runCatching { file.readText() }.getOrNull() ?: return
+        file.delete()
+        AlertDialog.Builder(this)
+            .setTitle("Aether ist abgestürzt")
+            .setMessage("Kopiere den Bericht und schick ihn an den Entwickler.\n\n" + text.take(1_500))
+            .setPositiveButton("Bericht kopieren") { _, _ ->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Aether-Absturz", text))
+            }
+            .setNegativeButton("Schließen", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
