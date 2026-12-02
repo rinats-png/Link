@@ -116,7 +116,10 @@ mit `pid`, `serverPid`, `port`, `url`, `vault`, `version`, `startedAt`), die Skr
 
 Keine für die App selbst. Für echte Agenten: Claude Code (`claude`, angemeldet), Codex (`codex login`), Gemini CLI (`gemini`) bzw.
 Grok (`grok login`); Git empfohlen. Fehlt ein KI-Programm, steht es in den Einstellungen als „nicht installiert“, fehlt nur die Anmeldung
-als „nicht angemeldet“, jeweils mit Hinweis; fehlt Git, erscheint ein Hinweis
+als „nicht angemeldet“, jeweils mit Hinweis und dem Knopf „Einrichten“ bzw. „Anmelden“: er öffnet das Terminal des Docks, tippt
+Installation und Anmeldung ein (`web/src/lib/setup.ts`) und fragt den Server alle 5 s, bis die KI bereit ist (höchstens 10 Minuten).
+Unter Windows geht vorher `Set-ExecutionPolicy -Scope Process Bypass` voraus, nur für dieses Terminal, weil PowerShell die `.ps1`-Starter von npm
+sonst blockiert. Auf dem Handy-Zugang fehlt der Knopf (das Terminal gehört dem Fenster am Rechner). Fehlt Git, erscheint ein Hinweis
 in der Seitenleiste. Der Demo-Agent funktioniert immer.
 
 ## Bekannte Grenzen

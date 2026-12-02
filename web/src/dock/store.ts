@@ -31,6 +31,8 @@ interface DockState {
   terms: Record<string, TermRef[]>;
   activeTerm: Record<string, string>;
   counter: Record<string, number>;
+  /** Lines to type into a terminal as soon as it is connected (not persisted). */
+  queued: Record<string, string[]>;
   viewer: { files: ViewerFile[]; active: string | null };
   /** Jump request for the viewer (line is 1-based); consumed by the editor. */
   goto: { key: string; line: number; nonce: number } | null;
@@ -45,6 +47,10 @@ interface DockState {
 
   ensureTerm(scope: string): void;
   newTerm(scope: string): void;
+  /** A new terminal that runs `lines` (one command each) once its shell is up. */
+  runInNewTerm(scope: string, lines: string[]): void;
+  /** The lines waiting for this terminal, once. */
+  takeQueued(id: string): string[] | undefined;
   closeTerm(scope: string, id: string): void;
   /** Replaces a finished terminal by a fresh one in the same place. */
   restartTerm(scope: string, id: string): void;
@@ -66,6 +72,7 @@ export const useDock = create<DockState>()(
       terms: {},
       activeTerm: {},
       counter: {},
+      queued: {},
       viewer: { files: [], active: null },
       goto: null,
       picker: false,
@@ -90,6 +97,20 @@ export const useDock = create<DockState>()(
             counter: { ...s.counter, [scope]: n },
           };
         });
+      },
+      runInNewTerm(scope, lines) {
+        get().newTerm(scope);
+        const id = get().activeTerm[scope]!;
+        set((s) => ({ queued: { ...s.queued, [id]: lines } }));
+      },
+      takeQueued(id) {
+        const lines = get().queued[id];
+        if (!lines) return undefined;
+        set((s) => {
+          const { [id]: _taken, ...rest } = s.queued;
+          return { queued: rest };
+        });
+        return lines;
       },
       closeTerm(scope, id) {
         set((s) => {
@@ -157,7 +178,7 @@ export const useDock = create<DockState>()(
       partialize: (s) => ({ open: s.open, width: s.width, tab: s.tab, terms: s.terms, activeTerm: s.activeTerm, counter: s.counter, viewer: s.viewer }),
       merge: (saved, current) => {
         const p = (saved ?? {}) as Partial<DockState>;
-        return { ...current, ...p, width: clampWidth(p.width ?? current.width), picker: false, goto: null };
+        return { ...current, ...p, width: clampWidth(p.width ?? current.width), picker: false, goto: null, queued: {} };
       },
     },
   ),

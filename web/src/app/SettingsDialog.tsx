@@ -11,7 +11,7 @@ import { RemoteSettings } from '../remote/RemoteSettings';
 import { closeSettings, useShell, type SettingsSection } from './shell';
 import { useModal } from '../ui/useModal';
 import { readiness, READINESS_LABEL } from '../lib/providers';
-import { ReadyChip, StepText, useProviders as useKiProviders } from './KiStatus';
+import { ReadyChip, SetupActions, StepText, useProviders as useKiProviders } from './KiStatus';
 import { PRODUCT_NAME } from '../lib/product';
 import { PERMISSION_LABEL, toneVar } from '../views/chat/util';
 
@@ -386,6 +386,8 @@ function ProvidersSection() {
                 <span>
                   <StepText provider={p} />
                 </span>
+                {/* The dialog covers the dock: close it so the terminal is seen. */}
+                <SetupActions provider={p} onStart={closeSettings} />
               </span>
               <ReadyChip provider={p} />
             </li>

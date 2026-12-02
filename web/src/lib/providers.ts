@@ -20,13 +20,17 @@ export function nextStep(p: ProviderInfo): string {
   const r = readiness(p);
   if (p.id === 'demo') return 'Antwortet ohne Konto mit vorbereiteten Antworten – zum Ausprobieren.';
   if (p.id === 'claude') {
-    if (r === 'ready') return 'Gefunden. Falls sie nach einer Anmeldung fragt: einmal `claude` im Terminal starten.';
-    return 'Claude Code installieren (claude.com/claude-code), einmal `claude` im Terminal starten und anmelden, dann „Neu prüfen“.';
+    if (r === 'ready') return 'Gefunden. Fragt sie nach einer Anmeldung, hilft „Anmelden“.';
+    return 'Claude Code ist nicht installiert. „Einrichten“ installiert es und öffnet die Anmeldung im Browser.';
   }
   if (p.id === 'codex') {
     if (r === 'ready') return 'Gefunden und angemeldet.';
-    if (r === 'logged-out') return 'Im Terminal `codex login` ausführen, dann „Neu prüfen“.';
-    return 'Codex installieren (`npm i -g @openai/codex`), im Terminal `codex login` ausführen, dann „Neu prüfen“.';
+    if (r === 'logged-out') return 'Codex ist nicht angemeldet. „Anmelden“ öffnet die Anmeldung im Browser.';
+    return 'Codex ist nicht installiert. „Einrichten“ installiert es und öffnet die Anmeldung im Browser.';
+  }
+  if (r === 'logged-out' && (p.id === 'gemini' || p.id === 'grok')) return `${p.name} ist nicht angemeldet. „Anmelden“ führt durch die Anmeldung im Browser.`;
+  if (r === 'missing' && (p.id === 'gemini' || p.id === 'grok') && /nicht gefunden/i.test(p.hint ?? '')) {
+    return `${p.name} ist nicht installiert. „Einrichten“ installiert es und führt durch die Anmeldung im Browser.`;
   }
   return p.hint ?? (r === 'ready' ? 'Gefunden.' : 'Auf diesem Rechner nicht gefunden.');
 }

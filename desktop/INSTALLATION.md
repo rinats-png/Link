@@ -36,9 +36,11 @@ funktioniert sofort. Für echte KI-Agenten brauchst du die jeweiligen Programme 
 - **Grok** (optional, `grok`): `npm i -g @xai-official/grok`, dann `grok login` (oder `XAI_API_KEY` setzen).
 - **Git** (empfohlen, https://git-scm.com): ohne Git gibt es keine Schattenkopien, Diffs und kein Rückgängig für Agenten-Züge.
 
-Nach einer Installation Aether einmal neu starten. Welche KI gefunden wurde, steht in Aether unter
-**Einstellungen** in der Liste der KIs („nicht installiert“ oder „nicht angemeldet“ mit Hinweis, falls etwas fehlt); fehlt Git, erscheint
-ein Hinweis unten in der Seitenleiste.
+**Der einfache Weg:** In Aether steht auf der Startseite (und unter Einstellungen → KIs) bei jeder KI, ob sie bereit ist. Fehlt eine,
+klickst du auf **„Einrichten“** (oder **„Anmelden“**): Aether öffnet rechts das Terminal, tippt die Befehle für dich ein und führt sie aus.
+Die Anmeldung öffnet sich im Browser; sobald sie durch ist, springt die KI von selbst auf „bereit“. Die Installation braucht
+**Node.js** (https://nodejs.org, einmal installieren; bei Bedarf Aether danach neu starten). Du brauchst außerdem ein Konto bei der jeweiligen KI.
+Fehlt Git, erscheint ein Hinweis unten in der Seitenleiste.
 
 ## Wo deine Daten liegen
 

@@ -1679,3 +1679,26 @@
     display: none;
   }
 }
+
+/* ───────────── KI einrichten ───────────── */
+
+.setup {
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+.setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.setup-row a {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.setup-lines {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}

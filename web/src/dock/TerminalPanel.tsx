@@ -61,6 +61,9 @@ function TermView({ scope, id, visible, onSimple }: { scope: string; id: string;
       sock.onopen = () => {
         set('live');
         sock.send(JSON.stringify({ resize: [term.cols, term.rows] }));
+        // Commands queued by a button ("Einrichten"): typed once, visibly, as if the user had entered them.
+        const queued = useDock.getState().takeQueued(id);
+        if (queued) setTimeout(() => sock.readyState === WebSocket.OPEN && sock.send(enc.encode(queued.join('\r') + '\r')), 700);
       };
       sock.onmessage = (m) => {
         if (typeof m.data !== 'string') return term.write(new Uint8Array(m.data as ArrayBuffer));
